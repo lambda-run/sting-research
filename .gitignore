@@ -42,7 +42,6 @@ bench/agent-ex/deps/
 bench/agent-pony/bin/
 bench/agent-pony/_corral/
 bench/agent-pony/_repos/
-bench/agent-erl/minagent-erl
 bench/agent-nim/minagent-nim
 bench/agent-nim/*.c
 bench/agent-nim/nimcache/
