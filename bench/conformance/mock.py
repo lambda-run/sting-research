@@ -25,8 +25,16 @@ TOOLS = [
 ] + [
     [tc(3 + i, "bash", {"cmd": "yes conformance-padding | head -c 200000"})]
     for i in range(5)  # 5 x 30KB retained tool output > 120KB budget -> F5 must fire
+]  # 5 x 30KB retained tool output > 120KB budget -> F5 must fire
+BIGARG = "X" * 40000  # a fat tool-call ARGUMENT (lives in assistant msg, content=None)
+TOOLS = TOOLS + [
+    [tc(8, "write", {"path": "big.txt", "content": BIGARG})],  # 40KB argument...
 ] + [
-    [tc(8, "write", {"path": "marker.txt", "content": "conformance"})],
+    # ...then enough small turns that the big-arg assistant msg ages PAST the
+    # protected last-6 window, so R7.2 step-1 argument truncation actually fires
+    [tc(9 + i, "bash", {"cmd": "echo tick"})] for i in range(5)
+] + [
+    [tc(20, "write", {"path": "marker.txt", "content": "conformance"})],
     None,
 ]
 QUICK = [None]

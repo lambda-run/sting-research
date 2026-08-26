@@ -24,8 +24,16 @@ for d in dirs[1:]:
     if len(caps[ref]) != len(caps[d]):
         print(f"MISMATCH count: {ref}={len(caps[ref])} {d}={len(caps[d])}")
         fail = 1
-# compaction profile must be byte-length-identical across languages
-prof = {d: [len(m.get("content") or "") for m in caps[d][-1]["messages"]] for d in dirs}
+# compaction profile: content lengths AND per-tool_call argument lengths,
+# byte-length-identical across languages (R7.2 makes args part of the wire state)
+def profile(req):
+    out=[]
+    for m in req["messages"]:
+        out.append(("c", len(m.get("content") or "")))
+        for tc in (m.get("tool_calls") or []):
+            out.append(("a", len(tc["function"]["arguments"])))
+    return out
+prof = {d: profile(caps[d][-1]) for d in dirs}
 for d in dirs[1:]:
     if prof[d] != prof[ref]:
         print(f"MISMATCH compaction-profile: {ref}={prof[ref]} vs {d}={prof[d]}")

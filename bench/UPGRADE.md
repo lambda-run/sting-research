@@ -110,3 +110,42 @@ bytes. Live budget: ONE live run, --fleet 2 max, to prove real-endpoint TLS
 pooling works. Dependency changes ARE allowed this round (e.g. a different
 HTTP client for pooling/h2) — binary size is tracked, keep release flags.
 Report: marginal MB/agent at each N, transport mode achieved, binary delta.
+
+## 10. ROUND 7 — red-team fixes (agent-rs), + one spec correction for ALL
+Red-team report: docs/redteam-agent-rs.md. Fixes for agent-rs:
+
+R7.1 (HIGH, agent-rs): confine file tools (read/write/edit) to the workdir.
+     Reject a `path` that is absolute or contains a `..` component before
+     cwd.join, returning a tool error the model sees. "relative path" is the
+     advertised contract; make it true. Add offline tests: ../escape, /abs,
+     both rejected; a normal relative path still works. bash stays unconfined
+     (arbitrary-exec by design).
+
+R7.2 (HIGH, SPEC — affects every agent): F5's budget must count
+     tool_call arguments, not just message.content. UPGRADE.md §3 said
+     "content bytes"; that lets a big write/edit payload (which lives in
+     assistant tool_calls[].arguments, content=None) evade compaction
+     unboundedly. CORRECTED RULE: the budget measure = sum over messages of
+     len(content) + sum over tool_calls of len(name)+len(arguments). Step 1
+     also truncates old assistant tool-call arguments (older than the last 6)
+     to 500 bytes + "...[compacted]" on the arguments string, same as tool
+     results. This changes the canonical compaction profile — I will
+     re-derive it from the reference (agent-go) and re-verify all six.
+
+R7.3 (MED, agent-rs): per-agent jittered backoff — full jitter
+     base/2 + rand(0..=base/2), seeded per agent/thread — so a fleet hitting
+     429 together doesn't retry in lockstep.
+
+R7.4 (LOW, agent-rs): don't sleep after the final attempt
+     (guard: if attempt+1 < MAX_ATTEMPTS).
+
+R7.5 (LOW, agent-rs): SSE no-progress guard in assemble_sse — bail if no
+     data: line advances state within N seconds, in addition to the 180s wall.
+
+R7.6 (LOW, agent-rs): make fleet isolation real — either catch_unwind per
+     agent body, or convert the spawn .expect into an exit-1 for that slot;
+     note the interaction with panic=abort.
+
+Freeze note: R7.2 deliberately CHANGES the wire (compaction) contract — it is
+a spec correction, re-baselined for all six. R7.1/3/4/5/6 are agent-rs-only
+and must NOT change single-agent non-stream wire bytes except where R7.2 does.
