@@ -63,3 +63,24 @@ once under budget. Rationale: compaction must be a deterministic function of
 the message list, byte-identical across languages; lazy truncation made Go/Rust
 retain 30KB that Elixir (correctly) truncated. Reference behavior = the spec
 text, not any implementation.
+
+## 8. ROUND 3 — idiomatic pass (behavior frozen)
+Directories renamed: bench/minimal-<lang>/ is now bench/agent-<lang>/.
+Goal: make each implementation exemplary, idiomatic code for its language —
+the code a fluent practitioner would write — WITHOUT changing behavior.
+
+Hard freeze (verified mechanically by the team lead after your pass):
+- request bytes: tools array, system prompt, message shapes, compaction
+  profile must stay byte-identical (six-way conformance diff)
+- behavior: all 22 validation checks must still pass
+- CLI, env vars, exit codes, [mem] line: unchanged
+
+In scope: naming, module/file organization, error-handling style, standard
+idioms (Result/Option combinators, OCaml modules/interfaces, OTP conventions,
+Pony capability hygiene, C const-correctness/ownership comments), dead code,
+comment quality, build hygiene (warnings clean at high levels), formatting via
+the language's canonical formatter (gofmt/rustfmt/ocamlformat if cheap/mix
+format/clang-format with a checked-in style). LOC may go UP if idiom demands
+it — this round optimizes for the reader, not the line count.
+Out of scope: new features, dependency changes, performance work.
+Offline tests must pass after; do NOT spend live runs.

@@ -1,12 +1,14 @@
 (library
- (name lib)
- (modules lib)
+ (name agent)
+ (modules util message tools compact)
  (libraries yojson unix))
+
 (executable
  (name main)
  (modules main)
- (libraries lib yojson curl unix))
+ (libraries agent yojson curl unix))
+
 (test
- (name test_compact)
- (modules test_compact)
- (libraries lib yojson unix))
+ (name test_agent)
+ (modules test_agent)
+ (libraries agent yojson unix))

@@ -1,6 +1,8 @@
-// minimal: an agent is HTTP + tool calling + JSON. This is that claim, literally.
-// stdlib only, no deps. Same task, same model, same scoring as the pi runs.
-// v2: adds the edit tool (F6) and deterministic context compaction (F5).
+// Command minagent2 is a minimal coding agent: the claim that an agent is
+// just HTTP + tool calling + JSON, taken literally. It speaks the OpenRouter
+// chat-completions protocol with only the standard library, exposes four
+// tools (bash, read, write, edit), and loops until the model answers without
+// a tool call or the turn limit is hit.
 package main
 
 import (
@@ -14,135 +16,207 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
 
-// ---- the entire wire model, mapped to structs ----
+const (
+	defaultEndpoint = "https://openrouter.ai/api/v1/chat/completions"
 
-type Msg struct {
+	toolOutputLimit = 30000 // bytes of tool output relayed to the model
+	logArgLimit     = 120   // bytes of tool arguments echoed to stderr
+	maxBackoff      = 30 * time.Second
+)
+
+// Compaction contract (UPGRADE.md §3, §7). All values are load-bearing for
+// cross-language byte-identical requests; do not tune casually.
+const (
+	budget      = 120000 // max total message-content bytes per request
+	keepTail    = 6      // trailing messages compaction never touches
+	toolKeep    = 500    // bytes kept from a compacted tool output
+	marker      = "[compacted: earlier turns removed]"
+	truncMark   = "...[compacted]"
+	truncSuffix = "...[truncated]"
+)
+
+// ---- wire model ----
+//
+// Field order mirrors the JSON the API emits; encoding/json preserves struct
+// order, so reordering fields would change the request bytes.
+
+// Message is one chat message: system, user, assistant, or tool result.
+type Message struct {
 	Role       string     `json:"role"`
 	Content    string     `json:"content,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
+// FunctionCall names the tool the model invoked and its raw JSON arguments.
+type FunctionCall struct {
+	Name string `json:"name"`
+	Args string `json:"arguments"`
+}
+
+// ToolCall is one tool invocation requested by the model.
 type ToolCall struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
-	Fn   struct {
-		Name string `json:"name"`
-		Args string `json:"arguments"`
-	} `json:"function"`
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function FunctionCall `json:"function"`
 }
 
+// FunctionSpec advertises one callable tool to the model.
+type FunctionSpec struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Parameters  any    `json:"parameters"`
+}
+
+// Tool wraps a FunctionSpec in the required {"type":"function"} envelope.
 type Tool struct {
-	Type string `json:"type"`
-	Fn   struct {
-		Name string `json:"name"`
-		Desc string `json:"description"`
-		Params any  `json:"parameters"`
-	} `json:"function"`
+	Type     string       `json:"type"`
+	Function FunctionSpec `json:"function"`
 }
 
-type Req struct {
-	Model    string `json:"model"`
-	Messages []Msg  `json:"messages"`
-	Tools    []Tool `json:"tools,omitempty"`
+// Request is a chat-completions request.
+type Request struct {
+	Model    string    `json:"model"`
+	Messages []Message `json:"messages"`
+	Tools    []Tool    `json:"tools,omitempty"`
 }
 
-type Resp struct {
-	Choices []struct {
-		Message      Msg    `json:"message"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Error *struct {
-		Message string `json:"message"`
-		Code    int    `json:"code"`
-	} `json:"error"`
+// Choice is one completion alternative; we only ever read the first.
+type Choice struct {
+	Message      Message `json:"message"`
+	FinishReason string  `json:"finish_reason"`
+}
+
+// APIError is a body-level error, which can arrive on an HTTP 200.
+type APIError struct {
+	Message string `json:"message"`
+	Code    int    `json:"code"`
+}
+
+// Response is a chat-completions reply.
+type Response struct {
+	Choices []Choice  `json:"choices"`
+	Error   *APIError `json:"error"`
 }
 
 // ---- tools ----
 
-func schema(props map[string]string, req ...string) any {
-	p := map[string]any{}
-	for k, d := range props {
-		p[k] = map[string]any{"type": "string", "description": d}
+// stringParams builds a JSON-schema object whose properties are all strings.
+// Properties marshal in sorted key order, so the wire bytes are deterministic.
+func stringParams(props map[string]string, required ...string) map[string]any {
+	ps := make(map[string]any, len(props))
+	for name, desc := range props {
+		ps[name] = map[string]any{"type": "string", "description": desc}
 	}
-	return map[string]any{"type": "object", "properties": p, "required": req}
+	return map[string]any{"type": "object", "properties": ps, "required": required}
 }
 
-func tool(name, desc string, params any) Tool {
-	var t Tool
-	t.Type = "function"
-	t.Fn.Name, t.Fn.Desc, t.Fn.Params = name, desc, params
-	return t
-}
-
+// tools is advertised on every request; order and wording are frozen by the
+// cross-language conformance diff.
 var tools = []Tool{
-	tool("bash", "Run a shell command in the working directory.",
-		schema(map[string]string{"cmd": "the command"}, "cmd")),
-	tool("read", "Read a file.",
-		schema(map[string]string{"path": "relative path"}, "path")),
-	tool("write", "Write a file, replacing it entirely.",
-		schema(map[string]string{"path": "relative path", "content": "full contents"}, "path", "content")),
-	tool("edit", "Replace an exact string in a file. The old string must appear exactly once.",
-		schema(map[string]string{"path": "relative path", "old_string": "exact text to replace",
-			"new_string": "replacement text"}, "path", "old_string", "new_string")),
+	{Type: "function", Function: FunctionSpec{
+		Name:        "bash",
+		Description: "Run a shell command in the working directory.",
+		Parameters:  stringParams(map[string]string{"cmd": "the command"}, "cmd"),
+	}},
+	{Type: "function", Function: FunctionSpec{
+		Name:        "read",
+		Description: "Read a file.",
+		Parameters:  stringParams(map[string]string{"path": "relative path"}, "path"),
+	}},
+	{Type: "function", Function: FunctionSpec{
+		Name:        "write",
+		Description: "Write a file, replacing it entirely.",
+		Parameters: stringParams(map[string]string{
+			"path": "relative path", "content": "full contents"}, "path", "content"),
+	}},
+	{Type: "function", Function: FunctionSpec{
+		Name:        "edit",
+		Description: "Replace an exact string in a file. The old string must appear exactly once.",
+		Parameters: stringParams(map[string]string{
+			"path": "relative path", "old_string": "exact text to replace",
+			"new_string": "replacement text"}, "path", "old_string", "new_string"),
+	}},
 }
 
+// dispatch runs one tool call and returns its result as the string relayed to
+// the model. Tool failures are reported in-band, never as Go errors: the model
+// is expected to read them and adapt.
 func dispatch(cwd, name, argsJSON string) string {
-	var a map[string]string
-	if err := json.Unmarshal([]byte(argsJSON), &a); err != nil {
+	var args map[string]string
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 		return "bad arguments: " + err.Error()
 	}
 	switch name {
 	case "bash":
-		c := exec.Command("bash", "-c", a["cmd"])
-		c.Dir = cwd
-		out, err := c.CombinedOutput()
-		if err != nil {
-			return fmt.Sprintf("exit error: %v\n%s", err, out)
-		}
-		return string(out)
+		return runBash(cwd, args["cmd"])
 	case "read":
-		b, err := os.ReadFile(filepath.Join(cwd, a["path"]))
-		if err != nil {
-			return "error: " + err.Error()
-		}
-		return string(b)
+		return readFile(cwd, args["path"])
 	case "write":
-		if err := os.WriteFile(filepath.Join(cwd, a["path"]), []byte(a["content"]), 0o644); err != nil {
-			return "error: " + err.Error()
-		}
-		return "wrote " + a["path"]
+		return writeFile(cwd, args["path"], args["content"])
 	case "edit":
-		p := filepath.Join(cwd, a["path"])
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return "error: " + err.Error()
-		}
-		s := string(b)
-		switch n := strings.Count(s, a["old_string"]); {
-		case n == 0:
-			return "error: old_string not found"
-		case n > 1:
-			return fmt.Sprintf("error: old_string is not unique (%d matches)", n)
-		}
-		if err := os.WriteFile(p, []byte(strings.Replace(s, a["old_string"], a["new_string"], 1)), 0o644); err != nil {
-			return "error: " + err.Error()
-		}
-		return "edited " + a["path"]
+		return editFile(cwd, args["path"], args["old_string"], args["new_string"])
+	default:
+		return "unknown tool " + name
 	}
-	return "unknown tool " + name
+}
+
+func runBash(cwd, cmd string) string {
+	c := exec.Command("bash", "-c", cmd)
+	c.Dir = cwd
+	out, err := c.CombinedOutput()
+	if err != nil {
+		return fmt.Sprintf("exit error: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func readFile(cwd, path string) string {
+	b, err := os.ReadFile(filepath.Join(cwd, path))
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return string(b)
+}
+
+func writeFile(cwd, path, content string) string {
+	if err := os.WriteFile(filepath.Join(cwd, path), []byte(content), 0o644); err != nil {
+		return "error: " + err.Error()
+	}
+	return "wrote " + path
+}
+
+// editFile replaces old with new in the file at path, requiring old to occur
+// exactly once so a fuzzy or ambiguous patch can never be applied silently.
+func editFile(cwd, path, old, new string) string {
+	p := filepath.Join(cwd, path)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	s := string(b)
+	switch n := strings.Count(s, old); {
+	case n == 0:
+		return "error: old_string not found"
+	case n > 1:
+		return fmt.Sprintf("error: old_string is not unique (%d matches)", n)
+	}
+	if err := os.WriteFile(p, []byte(strings.Replace(s, old, new, 1)), 0o644); err != nil {
+		return "error: " + err.Error()
+	}
+	return "edited " + path
 }
 
 // ---- context compaction (F5) ----
 
-const budget = 120000
-const marker = "[compacted: earlier turns removed]"
-
-func size(ms []Msg) int {
+// contentLen is the compaction size measure: total content bytes across
+// messages (tool-call arguments are deliberately not counted; see spec §3).
+func contentLen(ms []Message) int {
 	n := 0
 	for _, m := range ms {
 		n += len(m.Content)
@@ -150,45 +224,114 @@ func size(ms []Msg) int {
 	return n
 }
 
-// compact is a pure function keeping total message content under budget.
-// Step 1 truncates ALL tool outputs older than the last 6 messages,
-// unconditionally (§7: no budget gate, no early exit); step 2, only if over
-// budget, drops the oldest (assistant, tool*) turn groups, leaving one marker.
-// Never removed: the system message, the first user message, the last 6.
-func compact(ms []Msg) []Msg {
-	out := append([]Msg(nil), ms...)
-	for i := 0; i < len(out)-6; i++ {
-		if out[i].Role == "tool" && len(out[i].Content) > 500 {
-			out[i].Content = out[i].Content[:500] + "...[compacted]"
+// compact is a pure function bounding total message content near budget.
+// Step 1 truncates ALL tool outputs older than the last keepTail messages,
+// unconditionally (§7: no budget gate, no early exit). Step 2, only if still
+// over budget, removes the oldest (assistant, tool*) turn groups and leaves a
+// single marker message in their place. Never removed: the system message,
+// the first user message, the last keepTail messages.
+func compact(ms []Message) []Message {
+	out := slices.Clone(ms)
+	for i := 0; i < len(out)-keepTail; i++ {
+		if out[i].Role == "tool" && len(out[i].Content) > toolKeep {
+			out[i].Content = out[i].Content[:toolKeep] + truncMark
 		}
 	}
-	if size(out) <= budget {
+	if contentLen(out) <= budget {
 		return out
 	}
-	i := 2 // past system + first user
-	already := i < len(out) && out[i].Content == marker
-	if already {
+
+	i := 2 // past the system message and the first user message
+	hasMarker := i < len(out) && out[i].Content == marker
+	if hasMarker {
 		i++
 	}
 	dropped := false
-	for size(out) > budget && i < len(out)-6 && out[i].Role == "assistant" {
+	for contentLen(out) > budget && i < len(out)-keepTail && out[i].Role == "assistant" {
 		j := i + 1
 		for j < len(out) && out[j].Role == "tool" {
 			j++
 		}
-		if j > len(out)-6 { // group reaches into the protected tail
+		if j > len(out)-keepTail { // group reaches into the protected tail
 			break
 		}
-		out = append(out[:i], out[j:]...)
+		out = slices.Delete(out, i, j)
 		dropped = true
 	}
-	if dropped && !already {
-		out = append(out[:i], append([]Msg{{Role: "user", Content: marker}}, out[i:]...)...)
+	if dropped && !hasMarker {
+		out = slices.Insert(out, i, Message{Role: "user", Content: marker})
 	}
 	return out
 }
 
-// ---- the loop ----
+// ---- API client ----
+
+// call POSTs body to the endpoint, retrying with exponential backoff on
+// transport errors, HTTP 429/5xx, undecodable bodies, and body-level 429s.
+// Any other body-level API error is permanent and fails immediately.
+//
+// The Response is declared per attempt on purpose: Unmarshal leaves fields
+// absent from the incoming JSON untouched, so reusing one value across
+// attempts once kept a stale Error alive forever (validator scenario V5).
+func call(c *http.Client, endpoint, key string, body []byte, retries int) (Response, error) {
+	var lastErr error
+	for attempt := 0; attempt <= retries; attempt++ {
+		var r Response
+		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return Response{}, fmt.Errorf("build request: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.Do(req)
+		if err != nil {
+			lastErr = err
+			backoff(attempt)
+			continue
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			lastErr = fmt.Errorf("http %d: %s", resp.StatusCode, truncate(string(raw), logArgLimit))
+			backoff(attempt)
+			continue
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			lastErr = fmt.Errorf("decode: %w", err)
+			backoff(attempt)
+			continue
+		}
+		if r.Error != nil {
+			lastErr = fmt.Errorf("api %d: %s", r.Error.Code, r.Error.Message)
+			if r.Error.Code == http.StatusTooManyRequests {
+				backoff(attempt)
+				continue
+			}
+			return Response{}, lastErr
+		}
+		return r, nil
+	}
+	return Response{}, lastErr
+}
+
+// backoff sleeps 2^attempt seconds, capped at maxBackoff.
+func backoff(attempt int) {
+	d := time.Duration(1<<uint(attempt)) * time.Second
+	if d > maxBackoff {
+		d = maxBackoff
+	}
+	time.Sleep(d)
+}
+
+// truncate caps s at max bytes, appending a marker when it had to cut.
+func truncate(s string, max int) string {
+	if len(s) > max {
+		return s[:max] + truncSuffix
+	}
+	return s
+}
+
+// ---- the agent loop ----
 
 func main() {
 	cwd := flag.String("C", ".", "working directory")
@@ -202,11 +345,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "no OPENROUTER_API_KEY")
 		os.Exit(1)
 	}
-	url := os.Getenv("OPENROUTER_URL") // §6 conformance hook
-	if url == "" {
-		url = "https://openrouter.ai/api/v1/chat/completions"
+	endpoint := os.Getenv("OPENROUTER_URL") // §6 conformance hook
+	if endpoint == "" {
+		endpoint = defaultEndpoint
 	}
-	msgs := []Msg{
+
+	msgs := []Message{
 		{Role: "system", Content: "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."},
 		{Role: "user", Content: strings.Join(flag.Args(), " ")},
 	}
@@ -214,8 +358,8 @@ func main() {
 
 	for turn := 0; turn < *maxTurns; turn++ {
 		msgs = compact(msgs)
-		body, _ := json.Marshal(Req{Model: *model, Messages: msgs, Tools: tools})
-		r, err := call(client, url, key, body, *retries)
+		body, _ := json.Marshal(Request{Model: *model, Messages: msgs, Tools: tools})
+		r, err := call(client, endpoint, key, body, *retries)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "failed:", err)
 			os.Exit(1)
@@ -225,18 +369,19 @@ func main() {
 			os.Exit(1)
 		}
 		m := r.Choices[0].Message
-		m.Role = "assistant"
+		m.Role = "assistant" // some providers omit it; the echo back must not
 		msgs = append(msgs, m)
 
-		if len(m.ToolCalls) == 0 {
+		if len(m.ToolCalls) == 0 { // no tool call means the model is done
 			fmt.Println(m.Content)
 			report()
 			return
 		}
 		for _, tc := range m.ToolCalls {
-			out := dispatch(*cwd, tc.Fn.Name, tc.Fn.Args)
-			fmt.Fprintf(os.Stderr, "· %s(%s) -> %d bytes\n", tc.Fn.Name, truncS(tc.Fn.Args, 120), len(out))
-			msgs = append(msgs, Msg{Role: "tool", ToolCallID: tc.ID, Content: truncS(out, 30000)})
+			out := dispatch(*cwd, tc.Function.Name, tc.Function.Args)
+			fmt.Fprintf(os.Stderr, "· %s(%s) -> %d bytes\n",
+				tc.Function.Name, truncate(tc.Function.Args, logArgLimit), len(out))
+			msgs = append(msgs, Message{Role: "tool", ToolCallID: tc.ID, Content: truncate(out, toolOutputLimit)})
 		}
 	}
 	fmt.Fprintln(os.Stderr, "turn limit")
@@ -244,62 +389,7 @@ func main() {
 	os.Exit(1)
 }
 
-// call POSTs body and retries on transport errors, HTTP 429/5xx, and body-level
-// 429s. r is declared per attempt: Unmarshal leaves fields absent from the new
-// JSON untouched, so reusing r across attempts kept a stale r.Error forever.
-func call(c *http.Client, url, key string, body []byte, retries int) (Resp, error) {
-	var lastErr error
-	for attempt := 0; attempt <= retries; attempt++ {
-		var r Resp
-		req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+key)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := c.Do(req)
-		if err != nil {
-			lastErr = err
-			backoff(attempt)
-			continue
-		}
-		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode == 429 || resp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("http %d: %s", resp.StatusCode, truncS(string(raw), 120))
-			backoff(attempt)
-			continue
-		}
-		if err := json.Unmarshal(raw, &r); err != nil {
-			lastErr = fmt.Errorf("decode: %v", err)
-			backoff(attempt)
-			continue
-		}
-		if r.Error != nil {
-			lastErr = fmt.Errorf("api %d: %s", r.Error.Code, r.Error.Message)
-			if r.Error.Code == 429 {
-				backoff(attempt)
-				continue
-			}
-			return Resp{}, lastErr
-		}
-		return r, nil
-	}
-	return Resp{}, lastErr
-}
-
-func backoff(attempt int) {
-	d := time.Duration(1<<uint(attempt)) * time.Second
-	if d > 30*time.Second {
-		d = 30 * time.Second
-	}
-	time.Sleep(d)
-}
-
-func truncS(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "...[truncated]"
-	}
-	return s
-}
-
+// report prints the [mem] line the benchmark harness scrapes.
 func report() {
 	b, _ := os.ReadFile("/proc/self/smaps_rollup")
 	var rss, pss int

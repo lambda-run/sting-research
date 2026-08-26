@@ -1,61 +1,102 @@
-// minagent-c: an agent is HTTP + tool calling + JSON. This is that claim, in C.
-// v2: adds edit tool (F6) and deterministic context compaction (F5) per UPGRADE.md.
+/* minagent-c: an agent is HTTP + tool calling + JSON. This is that claim, in C.
+ *
+ * Contract: bench/spec/ (tools.json, system-prompt.txt) plus bench/minimal-go
+ * semantics with the v2 features from UPGRADE.md — the edit tool (F6),
+ * deterministic history compaction (F5, §7 ruling), and the OPENROUTER_URL
+ * conformance hook (§6).
+ *
+ * Ownership convention: a function documented as returning an OWNED value
+ * transfers ownership to the caller (release with free() or json_decref());
+ * everything else is borrowed and must not be released. jansson calls follow
+ * jansson's own convention: *_new variants steal the reference passed in.
+ *
+ * Error style: early return. Each function releases what it owns before
+ * returning; nothing relies on goto chains.
+ */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <jansson.h>
 #include <malloc.h>
 #include <netdb.h>
+#include <openssl/ssl.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
-#include <openssl/ssl.h>
-#include <jansson.h>
+#include <unistd.h>
 
-#define HOST "openrouter.ai"
-#define URLPATH "/api/v1/chat/completions"
-#define SYSPROMPT "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
-#define BUDGET 120000
-#define MARK "[compacted: earlier turns removed]"
+#define DEFAULT_HOST "openrouter.ai"
+#define DEFAULT_PATH "/api/v1/chat/completions"
+#define SYSTEM_PROMPT                                                                              \
+	"You are a coding agent. Use the tools to inspect and edit files in the working "          \
+	"directory. When the task is done, reply with a short summary and no tool call."
+#define DEFAULT_MODEL      "stealth/ox-alpha"
+#define MAX_TURNS          20
+#define MAX_RETRIES        8
+#define TOOL_RESULT_CAP    30000  /* bytes of tool output sent back to the model */
+#define ARGS_TRACE_CAP     120    /* bytes of tool arguments echoed to stderr */
+#define COMPACT_BUDGET     120000 /* F5: total content bytes that trigger step 2 */
+#define COMPACT_TOOL_CAP   500    /* F5 step 1: old tool results shrink to this */
+#define COMPACT_KEEP_LAST  6      /* F5: messages at the tail that are never touched */
+#define COMPACT_MARK       "[compacted: earlier turns removed]"
+#define IO_TIMEOUT_SECONDS 180
 
-static SSL_CTX *g_ctx;
-static json_t *g_msgs, *g_tools; // freed in report() so [mem] shows real residency
+/* Endpoint, overridable via OPENROUTER_URL (conformance hook, UPGRADE.md §6). */
+static char g_host[256] = DEFAULT_HOST; /* name for DNS and SNI */
+static char g_port[16] = "443";
+static char g_hosthdr[280] = DEFAULT_HOST; /* authority as given, for the Host header */
+static const char *g_path = DEFAULT_PATH;
+static bool g_tls = true;
 
-// endpoint, overridable via OPENROUTER_URL (conformance hook, UPGRADE.md §6)
-static char g_host[256] = HOST, g_port[16] = "443", g_hosthdr[280] = HOST;
-static const char *g_path = URLPATH;
-static int g_tls = 1;
+static SSL_CTX *g_ssl_ctx;          /* owned; released in mem_report() */
+static json_t *g_history, *g_tools; /* owned; released in mem_report() */
 
-static void set_url(const char *u) { // u must outlive us (it's the env string)
-	if (!strncmp(u, "http://", 7)) { g_tls = 0; u += 7; strcpy(g_port, "80"); }
-	else if (!strncmp(u, "https://", 8)) { g_tls = 1; u += 8; strcpy(g_port, "443"); }
-	const char *sl = strchrnul(u, '/');
-	g_path = *sl ? sl : "/";
-	snprintf(g_hosthdr, sizeof g_hosthdr, "%.*s", (int)(sl - u), u);
-	char *col = strchr(g_hosthdr, ':');
-	if (col) snprintf(g_port, sizeof g_port, "%s", col + 1);
+/* Parses scheme://host[:port][/path] into the g_* endpoint fields.
+ * `url` must outlive the process (it is the environment string). */
+static void endpoint_parse(const char *url) {
+	if (!strncmp(url, "http://", 7)) {
+		g_tls = false;
+		url += 7;
+		strcpy(g_port, "80");
+	} else if (!strncmp(url, "https://", 8)) {
+		g_tls = true;
+		url += 8;
+		strcpy(g_port, "443");
+	}
+	const char *slash = strchrnul(url, '/');
+	g_path = *slash ? slash : "/";
+	snprintf(g_hosthdr, sizeof g_hosthdr, "%.*s", (int)(slash - url), url);
+	char *colon = strchr(g_hosthdr, ':');
+	if (colon) snprintf(g_port, sizeof g_port, "%s", colon + 1);
 	snprintf(g_host, sizeof g_host, "%.*s",
-	         col ? (int)(col - g_hosthdr) : (int)strlen(g_hosthdr), g_hosthdr);
+		 colon ? (int)(colon - g_hosthdr) : (int)strlen(g_hosthdr), g_hosthdr);
 }
 
-// ---- small helpers ----
+/* ---- small helpers ---- */
 
-typedef struct { char *p; size_t len, cap; } Buf; // growable, always NUL-terminated
+/* Growable byte buffer; buf.p is owned by the holder and always
+ * NUL-terminated, so it doubles as a C string. */
+typedef struct {
+	char *p;
+	size_t len, cap;
+} Buf;
 
-static void bput(Buf *b, const void *d, size_t n) {
+static void buf_append(Buf *b, const void *data, size_t n) {
 	if (b->len + n + 1 > b->cap) {
 		b->cap = b->cap ? b->cap : 8192;
 		while (b->cap < b->len + n + 1) b->cap *= 2;
 		b->p = realloc(b->p, b->cap);
 	}
-	memcpy(b->p + b->len, d, n);
+	memcpy(b->p + b->len, data, n);
 	b->p[b->len += n] = 0;
 }
 
-static char *afmt(const char *fmt, ...) { // malloc'd sprintf
+/* Owned printf-style string. */
+static char *str_fmt(const char *fmt, ...) {
 	va_list ap;
 	char *s = NULL;
 	va_start(ap, fmt);
@@ -64,120 +105,152 @@ static char *afmt(const char *fmt, ...) { // malloc'd sprintf
 	return s;
 }
 
-static char *truncs(const char *s, size_t n, const char *tag) { // cap at n bytes + "...[tag]"
-	if (strlen(s) <= n) return strdup(s);
-	while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--; // don't split UTF-8
-	return afmt("%.*s...[%s]", (int)n, s, tag);
+/* Owned copy of `s`, capped at `cap` bytes plus a "...[tag]" suffix when cut.
+ * The cut backs off to a UTF-8 boundary so the result stays valid. */
+static char *str_trunc(const char *s, size_t cap, const char *tag) {
+	if (strlen(s) <= cap) return strdup(s);
+	while (cap && ((unsigned char)s[cap] & 0xC0) == 0x80) cap--;
+	return str_fmt("%.*s...[%s]", (int)cap, s, tag);
 }
 
-static json_t *jstr(const char *s) { // json_string that survives non-UTF-8 bytes
+/* Owned json string that never fails: invalid UTF-8 degrades to '?'. */
+static json_t *json_str_lossy(const char *s) {
 	json_t *j = json_string(s);
 	if (j) return j;
-	char *c = strdup(s);
-	for (char *p = c; *p; p++)
+	char *clean = strdup(s);
+	for (char *p = clean; *p; p++)
 		if ((unsigned char)*p >= 0x80) *p = '?';
-	j = json_string(c);
-	free(c);
+	j = json_string(clean);
+	free(clean);
 	return j;
 }
 
-static const char *jsv(json_t *o, const char *k) { // string field, or NULL
-	return json_string_value(json_object_get(o, k));
+/* Borrowed string field of a json object, or NULL. */
+static const char *json_get_str(const json_t *obj, const char *key) {
+	return json_string_value(json_object_get(obj, key));
 }
 
-// ---- HTTP/1.1 over TLS, by hand ----
+/* ---- HTTP/1.1 over TLS, by hand ---- */
 
-static void dechunk(const char *p, size_t len, Buf *out) {
+/* Decodes a Transfer-Encoding: chunked body from [p, p+len) into `out`.
+ * The source buffer is NUL-terminated overall, so strtoul cannot run away;
+ * a truncated tail is copied as-is and left for the JSON decoder to reject. */
+static void chunked_decode(const char *p, size_t len, Buf *out) {
 	const char *end = p + len;
 	while (p < end) {
-		unsigned long n = strtoul(p, NULL, 16); // buffer is NUL-terminated overall
+		unsigned long n = strtoul(p, NULL, 16);
 		const char *nl = memmem(p, (size_t)(end - p), "\r\n", 2);
 		if (!nl || n == 0) return;
 		p = nl + 2;
 		if ((size_t)(end - p) < n) n = (unsigned long)(end - p);
-		bput(out, p, n);
-		p += n + 2; // chunk data + trailing CRLF
+		buf_append(out, p, n);
+		p += n + 2; /* chunk data + trailing CRLF */
 	}
 }
 
-static int net_talk(const char *req, size_t reqlen, Buf *out) {
-	struct addrinfo hints = {0}, *res = NULL, *ai;
+/* Owned connected socket to g_host:g_port with I/O timeouts, or -1. */
+static int tcp_connect(void) {
+	struct addrinfo hints = {0}, *res = NULL;
 	hints.ai_socktype = SOCK_STREAM;
-	int fd = -1, rc = -1;
 	if (getaddrinfo(g_host, g_port, &hints, &res)) return -1;
-	for (ai = res; ai && fd < 0; ai = ai->ai_next) {
+	int fd = -1;
+	for (const struct addrinfo *ai = res; ai && fd < 0; ai = ai->ai_next) {
 		fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
 		if (fd < 0) continue;
-		struct timeval tv = {180, 0};
+		const struct timeval tv = {IO_TIMEOUT_SECONDS, 0};
 		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-		if (connect(fd, ai->ai_addr, ai->ai_addrlen)) { close(fd); fd = -1; }
+		if (connect(fd, ai->ai_addr, ai->ai_addrlen)) {
+			close(fd);
+			fd = -1;
+		}
 	}
 	freeaddrinfo(res);
-	if (fd < 0) return -1;
+	return fd;
+}
+
+/* Plain-HTTP request/response over `fd` (only for the OPENROUTER_URL mock
+ * hook): write all of `req`, read to EOF into `out`. 0 on success. */
+static int plain_exchange(int fd, const char *req, size_t reqlen, Buf *out) {
+	size_t off = 0;
+	ssize_t n = 1;
 	char tmp[16384];
-	if (!g_tls) { // plain HTTP: only for the OPENROUTER_URL mock hook
-		size_t off = 0;
-		ssize_t n = 1;
-		while (off < reqlen && (n = write(fd, req + off, reqlen - off)) > 0) off += (size_t)n;
-		while (n > 0 && (n = read(fd, tmp, sizeof tmp)) > 0) bput(out, tmp, (size_t)n);
-		if (n == 0) rc = 0;
-		close(fd);
-		return rc;
-	}
-	SSL *ssl = SSL_new(g_ctx);
+	while (off < reqlen && (n = write(fd, req + off, reqlen - off)) > 0) off += (size_t)n;
+	while (n > 0 && (n = read(fd, tmp, sizeof tmp)) > 0) buf_append(out, tmp, (size_t)n);
+	return n == 0 ? 0 : -1;
+}
+
+/* Same over TLS, with SNI and certificate + hostname verification.
+ * 0 on success — including an unclean EOF after data arrived, which a
+ * truncated body turns into a JSON decode failure retried upstream. */
+static int tls_exchange(int fd, const char *req, size_t reqlen, Buf *out) {
+	SSL *ssl = SSL_new(g_ssl_ctx);
 	SSL_set_tlsext_host_name(ssl, g_host);
 	SSL_set1_host(ssl, g_host);
 	SSL_set_fd(ssl, fd);
+	int rc = -1;
 	if (SSL_connect(ssl) == 1) {
 		size_t off = 0;
 		int n = 1;
+		char tmp[16384];
 		while (off < reqlen && (n = SSL_write(ssl, req + off, (int)(reqlen - off))) > 0)
 			off += (size_t)n;
 		while (n > 0 && (n = SSL_read(ssl, tmp, sizeof tmp)) > 0)
-			bput(out, tmp, (size_t)n);
-		int e = SSL_get_error(ssl, n);
-		// clean close, or unclean EOF after data: accept; a truncated body
-		// fails JSON decode and is retried upstream
-		if (e == SSL_ERROR_ZERO_RETURN || (e == SSL_ERROR_SYSCALL && out->len > 0)) rc = 0;
+			buf_append(out, tmp, (size_t)n);
+		int err = SSL_get_error(ssl, n);
+		if (err == SSL_ERROR_ZERO_RETURN || (err == SSL_ERROR_SYSCALL && out->len > 0))
+			rc = 0;
 	}
 	SSL_free(ssl);
-	close(fd);
 	return rc;
 }
 
-// POST body to the API; malloc'd (de-chunked) response body, or NULL on
-// network/TLS error, with the HTTP status in *status.
-static char *http_post(const char *key, const char *body, int *status) {
+/* POSTs `body` to the configured endpoint. Returns the OWNED response body
+ * (chunked transfer decoded) and sets *status, or NULL on any transport
+ * error. Connection: close per request keeps the framing trivial. */
+static char *api_post(const char *key, const char *body, int *status) {
 	Buf req = {0}, raw = {0};
-	char *hdr = afmt("POST %s HTTP/1.1\r\nHost: %s\r\n"
-	                 "Authorization: Bearer %s\r\nContent-Type: application/json\r\n"
-	                 "Content-Length: %zu\r\nConnection: close\r\n\r\n",
-	                 g_path, g_hosthdr, key, strlen(body));
-	bput(&req, hdr, strlen(hdr));
-	bput(&req, body, strlen(body));
+	char *hdr = str_fmt("POST %s HTTP/1.1\r\nHost: %s\r\n"
+			    "Authorization: Bearer %s\r\nContent-Type: application/json\r\n"
+			    "Content-Length: %zu\r\nConnection: close\r\n\r\n",
+			    g_path, g_hosthdr, key, strlen(body));
+	buf_append(&req, hdr, strlen(hdr));
+	buf_append(&req, body, strlen(body));
 	free(hdr);
-	int rc = net_talk(req.p, req.len, &raw);
+	int fd = tcp_connect(), rc = -1;
+	if (fd >= 0) {
+		rc = g_tls ? tls_exchange(fd, req.p, req.len, &raw)
+			   : plain_exchange(fd, req.p, req.len, &raw);
+		close(fd);
+	}
 	free(req.p);
-	if (rc != 0 || raw.len == 0) { free(raw.p); return NULL; }
-	char *hend = memmem(raw.p, raw.len, "\r\n\r\n", 4);
-	if (!hend || sscanf(raw.p, "HTTP/%*s %d", status) != 1) { free(raw.p); return NULL; }
-	char *bstart = hend + 4;
-	size_t blen = raw.len - (size_t)(bstart - raw.p);
-	*hend = 0; // headers are now a C string
+	if (rc != 0 || raw.len == 0) {
+		free(raw.p);
+		return NULL;
+	}
+	char *headers_end = memmem(raw.p, raw.len, "\r\n\r\n", 4);
+	if (!headers_end || sscanf(raw.p, "HTTP/%*s %d", status) != 1) {
+		free(raw.p);
+		return NULL;
+	}
+	const char *body_start = headers_end + 4;
+	size_t body_len = raw.len - (size_t)(body_start - raw.p);
+	*headers_end = 0; /* the headers are now a C string */
 	Buf out = {0};
 	if (strcasestr(raw.p, "transfer-encoding:") && strcasestr(raw.p, "chunked"))
-		dechunk(bstart, blen, &out);
-	else
-		bput(&out, bstart, blen);
-	if (!out.p) bput(&out, "", 0);
+		chunked_decode(body_start, body_len, &out);
+	else buf_append(&out, body_start, body_len);
+	if (!out.p) buf_append(&out, "", 0);
 	free(raw.p);
 	return out.p;
 }
 
-// ---- tools ----
+/* ---- tools ---- */
 
-static char *run_bash(const char *cwd, const char *cmd) {
+/* Runs `cmd` via bash -c in `cwd`. Owned combined stdout+stderr; a nonzero
+ * exit is reported in-band with an "exit error:" prefix, as the Go original
+ * formats it. */
+static char *tool_bash(const char *cwd, const char *cmd) {
 	int fds[2];
 	if (pipe(fds)) return strdup("error: pipe failed");
 	pid_t pid = fork();
@@ -194,175 +267,201 @@ static char *run_bash(const char *cwd, const char *cmd) {
 	Buf b = {0};
 	char tmp[8192];
 	ssize_t n;
-	while ((n = read(fds[0], tmp, sizeof tmp)) > 0) bput(&b, tmp, (size_t)n);
+	while ((n = read(fds[0], tmp, sizeof tmp)) > 0) buf_append(&b, tmp, (size_t)n);
 	close(fds[0]);
 	int st = 0;
 	waitpid(pid, &st, 0);
-	if (!b.p) bput(&b, "", 0);
+	if (!b.p) buf_append(&b, "", 0);
 	if (!st) return b.p;
-	char *r = WIFEXITED(st) ? afmt("exit error: exit status %d\n%s", WEXITSTATUS(st), b.p)
-	                        : afmt("exit error: signal %d\n%s", st & 0x7f, b.p);
+	char *r = WIFEXITED(st) ? str_fmt("exit error: exit status %d\n%s", WEXITSTATUS(st), b.p)
+				: str_fmt("exit error: signal %d\n%s", st & 0x7f, b.p);
 	free(b.p);
 	return r;
 }
 
-static char *slurp(const char *cwd, const char *rel, size_t *len) { // NULL on error (errno set)
-	char *p = afmt("%s/%s", cwd, rel);
-	FILE *f = fopen(p, "rb");
-	free(p);
+/* Owned contents of cwd/rel (with *len when wanted), or NULL with errno set. */
+static char *file_read(const char *cwd, const char *rel, size_t *len) {
+	char *path = str_fmt("%s/%s", cwd, rel);
+	FILE *f = fopen(path, "rb");
+	free(path);
 	if (!f) return NULL;
 	Buf b = {0};
 	char tmp[8192];
 	size_t n;
-	bput(&b, "", 0);
-	while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) bput(&b, tmp, n);
+	buf_append(&b, "", 0);
+	while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) buf_append(&b, tmp, n);
 	fclose(f);
 	if (len) *len = b.len;
 	return b.p;
 }
 
-static int spew(const char *cwd, const char *rel, const char *d, size_t n) {
-	char *p = afmt("%s/%s", cwd, rel);
-	FILE *f = fopen(p, "wb");
-	free(p);
+/* Replaces cwd/rel with `data`. 0 on success, -1 with errno set. */
+static int file_write(const char *cwd, const char *rel, const char *data, size_t n) {
+	char *path = str_fmt("%s/%s", cwd, rel);
+	FILE *f = fopen(path, "wb");
+	free(path);
 	if (!f) return -1;
-	size_t w = fwrite(d, 1, n, f);
-	return (fclose(f) || w != n) ? -1 : 0;
+	size_t written = fwrite(data, 1, n, f);
+	return (fclose(f) || written != n) ? -1 : 0;
 }
 
-static char *do_edit(const char *cwd, const char *rel, const char *old, const char *new_) {
-	size_t flen, ol = strlen(old);
-	char *f = slurp(cwd, rel, &flen);
-	if (!f) return afmt("error: %s: %s", rel, strerror(errno));
-	int cnt = 0;
+/* F6: replaces the single exact occurrence of `old` in cwd/rel with `new_`.
+ * Owned result string; 0 or >1 occurrences are reported as errors in-band. */
+static char *tool_edit(const char *cwd, const char *rel, const char *old, const char *new_) {
+	size_t flen, oldlen = strlen(old);
+	char *contents = file_read(cwd, rel, &flen);
+	if (!contents) return str_fmt("error: %s: %s", rel, strerror(errno));
+	int count = 0;
 	char *hit = NULL;
-	if (ol)
-		for (char *q = f; (q = strstr(q, old)); q += ol)
-			if (!cnt++) hit = q;
-	if (cnt != 1) {
-		free(f);
-		return cnt ? afmt("error: old_string is not unique (%d matches)", cnt)
-		           : strdup("error: old_string not found");
+	if (oldlen)
+		for (char *q = contents; (q = strstr(q, old)); q += oldlen)
+			if (!count++) hit = q;
+	if (count != 1) {
+		free(contents);
+		return count ? str_fmt("error: old_string is not unique (%d matches)", count)
+			     : strdup("error: old_string not found");
 	}
 	Buf b = {0};
-	bput(&b, f, (size_t)(hit - f));
-	bput(&b, new_, strlen(new_));
-	bput(&b, hit + ol, flen - (size_t)(hit - f) - ol);
-	free(f);
-	int rc = spew(cwd, rel, b.p, b.len);
+	buf_append(&b, contents, (size_t)(hit - contents));
+	buf_append(&b, new_, strlen(new_));
+	buf_append(&b, hit + oldlen, flen - (size_t)(hit - contents) - oldlen);
+	free(contents);
+	int rc = file_write(cwd, rel, b.p, b.len);
 	free(b.p);
-	return rc ? afmt("error: write %s failed", rel) : afmt("edited %s", rel);
+	return rc ? str_fmt("error: write %s failed", rel) : str_fmt("edited %s", rel);
 }
 
-static char *dispatch(const char *cwd, const char *name, const char *args_json) {
+/* Executes one tool call. Owned result string, never NULL; every failure is
+ * reported in-band so the model can react to it. */
+static char *tool_dispatch(const char *cwd, const char *name, const char *args_json) {
 	json_error_t jerr;
-	json_t *a = json_loads(args_json, 0, &jerr);
-	if (!a || !json_is_object(a)) {
-		if (a) json_decref(a);
-		return afmt("bad arguments: %s", jerr.text);
+	json_t *args = json_loads(args_json, 0, &jerr);
+	if (!args || !json_is_object(args)) {
+		if (args) json_decref(args);
+		return str_fmt("bad arguments: %s", jerr.text);
 	}
-	const char *cmd = jsv(a, "cmd"), *content = jsv(a, "content");
-	const char *path = jsv(a, "path") ?: "", *old = jsv(a, "old_string"), *new_ = jsv(a, "new_string");
+	const char *cmd = json_get_str(args, "cmd"), *content = json_get_str(args, "content");
+	const char *path = json_get_str(args, "path") ?: "";
+	const char *old = json_get_str(args, "old_string"),
+		   *new_ = json_get_str(args, "new_string");
 	char *out;
-	if (!strcmp(name, "bash")) out = run_bash(cwd, cmd ? cmd : "");
+	if (!strcmp(name, "bash")) out = tool_bash(cwd, cmd ? cmd : "");
 	else if (!strcmp(name, "read"))
-		out = (out = slurp(cwd, path, NULL)) ? out : afmt("error: %s: %s", path, strerror(errno));
+		out = (out = file_read(cwd, path, NULL))
+			  ? out
+			  : str_fmt("error: %s: %s", path, strerror(errno));
 	else if (!strcmp(name, "write"))
-		out = spew(cwd, path, content ? content : "", content ? strlen(content) : 0)
-		          ? afmt("error: %s: %s", path, strerror(errno)) : afmt("wrote %s", path);
-	else if (!strcmp(name, "edit")) out = do_edit(cwd, path, old ? old : "", new_ ? new_ : "");
-	else out = afmt("unknown tool %s", name);
-	json_decref(a);
+		out = file_write(cwd, path, content ? content : "", content ? strlen(content) : 0)
+			  ? str_fmt("error: %s: %s", path, strerror(errno))
+			  : str_fmt("wrote %s", path);
+	else if (!strcmp(name, "edit"))
+		out = tool_edit(cwd, path, old ? old : "", new_ ? new_ : "");
+	else out = str_fmt("unknown tool %s", name);
+	json_decref(args);
 	return out;
 }
 
-// name, description, then prop-name/prop-description pairs (all required)
-static const char *TOOLS[][10] = {
-	{"bash", "Run a shell command in the working directory.", "cmd", "the command", 0},
-	{"read", "Read a file.", "path", "relative path", 0},
-	{"write", "Write a file, replacing it entirely.",
-	 "path", "relative path", "content", "full contents", 0},
-	{"edit", "Replace an exact string in a file. The old string must appear exactly once.",
-	 "path", "relative path", "old_string", "exact text to replace",
-	 "new_string", "replacement text", 0},
+/* Tool table: name, description, then property-name/description pairs.
+ * Every property is a required string — exactly bench/spec/tools.json. */
+static const char *const TOOL_DEFS[][10] = {
+    {"bash", "Run a shell command in the working directory.", "cmd", "the command", NULL},
+    {"read", "Read a file.", "path", "relative path", NULL},
+    {"write", "Write a file, replacing it entirely.", "path", "relative path", "content",
+     "full contents", NULL},
+    {"edit", "Replace an exact string in a file. The old string must appear exactly once.", "path",
+     "relative path", "old_string", "exact text to replace", "new_string", "replacement text",
+     NULL},
 };
 
-static json_t *build_tools(void) {
-	json_t *ts = json_array();
-	for (size_t i = 0; i < sizeof TOOLS / sizeof *TOOLS; i++) {
-		json_t *props = json_object(), *req = json_array();
-		for (int k = 2; TOOLS[i][k]; k += 2) {
-			json_object_set_new(props, TOOLS[i][k],
-				json_pack("{s:s,s:s}", "type", "string", "description", TOOLS[i][k + 1]));
-			json_array_append_new(req, json_string(TOOLS[i][k]));
+/* Owned tools array for the request body, built once. */
+static json_t *tools_build(void) {
+	json_t *tools = json_array();
+	for (size_t i = 0; i < sizeof TOOL_DEFS / sizeof *TOOL_DEFS; i++) {
+		const char *const *def = TOOL_DEFS[i];
+		json_t *props = json_object(), *required = json_array();
+		for (int k = 2; def[k]; k += 2) {
+			json_object_set_new(
+			    props, def[k],
+			    json_pack("{s:s,s:s}", "type", "string", "description", def[k + 1]));
+			json_array_append_new(required, json_string(def[k]));
 		}
-		json_array_append_new(ts, json_pack("{s:s,s:{s:s,s:s,s:{s:s,s:o,s:o}}}",
-			"type", "function", "function", "name", TOOLS[i][0], "description", TOOLS[i][1],
-			"parameters", "type", "object", "properties", props, "required", req));
+		json_array_append_new(tools, json_pack("{s:s,s:{s:s,s:s,s:{s:s,s:o,s:o}}}", "type",
+						       "function", "function", "name", def[0],
+						       "description", def[1], "parameters", "type",
+						       "object", "properties", props, "required",
+						       required));
 	}
-	return ts;
+	return tools;
 }
 
-// ---- F5: deterministic compaction (pure function of the message list) ----
+/* ---- F5: deterministic compaction (a pure function of the message list) ---- */
 
-static int isrole(json_t *ms, size_t i, const char *r) {
-	const char *v = jsv(json_array_get(ms, i), "role");
-	return v && !strcmp(v, r);
+static bool msg_has_role(const json_t *history, size_t i, const char *role) {
+	const char *v = json_get_str(json_array_get(history, i), "role");
+	return v && !strcmp(v, role);
 }
 
-static size_t content_bytes(json_t *ms) {
-	size_t t = 0, i;
+static size_t history_content_bytes(const json_t *history) {
+	size_t total = 0, i;
 	json_t *m;
-	json_array_foreach(ms, i, m) {
-		const char *c = jsv(m, "content");
-		if (c) t += strlen(c);
+	json_array_foreach(history, i, m) {
+		const char *c = json_get_str(m, "content");
+		if (c) total += strlen(c);
 	}
-	return t;
+	return total;
 }
 
-static void compact(json_t *ms) {
-	// step 1 (§7): ALWAYS shrink every tool result older than the last 6
-	// messages — unconditional, even when the history is under budget
-	for (size_t i = 0; i + 6 < json_array_size(ms); i++) {
-		if (!isrole(ms, i, "tool")) continue;
-		const char *c = jsv(json_array_get(ms, i), "content");
-		if (!c || strlen(c) <= 500) continue;
-		char *t = truncs(c, 500, "compacted");
-		json_object_set_new(json_array_get(ms, i), "content", jstr(t));
-		free(t);
+static void history_compact(json_t *history) {
+	/* Step 1 (§7 ruling): ALWAYS shrink every tool result older than the
+	 * last COMPACT_KEEP_LAST messages — unconditionally, even when the
+	 * history is under budget. Determinism requires it. */
+	for (size_t i = 0; i + COMPACT_KEEP_LAST < json_array_size(history); i++) {
+		if (!msg_has_role(history, i, "tool")) continue;
+		const char *c = json_get_str(json_array_get(history, i), "content");
+		if (!c || strlen(c) <= COMPACT_TOOL_CAP) continue;
+		char *cut = str_trunc(c, COMPACT_TOOL_CAP, "compacted");
+		json_object_set_new(json_array_get(history, i), "content", json_str_lossy(cut));
+		free(cut);
 	}
-	// step 2: only if still over budget, drop oldest (assistant, tool*) groups
-	// after the first user message, leaving one marker; never touch system,
-	// first user, or the last 6
-	if (content_bytes(ms) <= BUDGET) return;
-	const char *c2 = jsv(json_array_get(ms, 2), "content");
-	int marked = c2 && !strcmp(c2, MARK);
-	while (content_bytes(ms) > BUDGET) {
-		size_t n = json_array_size(ms);
-		if (n <= 6) break;
-		size_t keep = n - 6, lo = 2 + (size_t)marked, hi = lo + 1;
-		if (lo >= keep || !isrole(ms, lo, "assistant")) break;
-		while (hi < keep && isrole(ms, hi, "tool")) hi++;
-		if (hi < n && isrole(ms, hi, "tool")) break; // group straddles the protected tail
-		for (size_t k = hi; k-- > lo;) json_array_remove(ms, k);
+	/* Step 2: only if still over budget, drop the oldest (assistant, tool*)
+	 * groups after the first user message, leaving a single marker; the
+	 * system message, first user message, and last COMPACT_KEEP_LAST
+	 * messages are never removed, and a group is never split. */
+	if (history_content_bytes(history) <= COMPACT_BUDGET) return;
+	const char *at2 = json_get_str(json_array_get(history, 2), "content");
+	bool marked = at2 && !strcmp(at2, COMPACT_MARK);
+	while (history_content_bytes(history) > COMPACT_BUDGET) {
+		size_t n = json_array_size(history);
+		if (n <= COMPACT_KEEP_LAST) break;
+		size_t protected_from = n - COMPACT_KEEP_LAST;
+		size_t lo = marked ? 3 : 2, hi = lo + 1;
+		if (lo >= protected_from || !msg_has_role(history, lo, "assistant")) break;
+		while (hi < protected_from && msg_has_role(history, hi, "tool")) hi++;
+		if (hi < n && msg_has_role(history, hi, "tool"))
+			break; /* group straddles the tail */
+		for (size_t k = hi; k-- > lo;) json_array_remove(history, k);
 		if (!marked) {
-			json_array_insert_new(ms, 2, json_pack("{s:s,s:s}", "role", "user", "content", MARK));
-			marked = 1;
+			json_array_insert_new(
+			    history, 2,
+			    json_pack("{s:s,s:s}", "role", "user", "content", COMPACT_MARK));
+			marked = true;
 		}
 	}
 }
 
-// ---- the loop ----
+/* ---- the loop ---- */
 
-static void backoff(int attempt) {
-	sleep(attempt >= 5 ? 30 : (1u << attempt)); // min(2^attempt, 30)
+static void retry_backoff(int attempt) {
+	sleep(attempt >= 5 ? 30 : (1u << (unsigned)attempt)); /* min(2^attempt, 30) */
 }
 
-static void report(void) {
-	json_decref(g_msgs);      // release what we can so [mem] shows real residency
+/* Prints the [mem] line to stderr. Releases everything still held first so
+ * the numbers reflect real residency, not never-freed caches. */
+static void mem_report(void) {
+	json_decref(g_history);
 	json_decref(g_tools);
-	SSL_CTX_free(g_ctx);
-	OPENSSL_cleanup();        // we exit right after; drop the library's tables too
+	SSL_CTX_free(g_ssl_ctx);
+	OPENSSL_cleanup(); /* we exit right after; drop the library's tables too */
 	malloc_trim(0);
 	FILE *f = fopen("/proc/self/smaps_rollup", "r");
 	long rss = 0, pss = 0;
@@ -374,64 +473,71 @@ static void report(void) {
 		}
 		fclose(f);
 	}
-	fprintf(stderr, "[mem] RSS=%.1fM PSS=%.1fM\n", rss / 1024.0, pss / 1024.0);
+	fprintf(stderr, "[mem] RSS=%.1fM PSS=%.1fM\n", (double)rss / 1024.0, (double)pss / 1024.0);
 }
 
 #ifndef TEST
+
 int main(int argc, char **argv) {
-	const char *cwd = ".", *model = "stealth/ox-alpha";
-	int i = 1;
-	for (; i < argc; i++) {
-		if (!strcmp(argv[i], "-C") && i + 1 < argc) cwd = argv[++i];
-		else if (!strcmp(argv[i], "-m") && i + 1 < argc) model = argv[++i];
+	const char *cwd = ".", *model = DEFAULT_MODEL;
+	int argi = 1;
+	for (; argi < argc; argi++) {
+		if (!strcmp(argv[argi], "-C") && argi + 1 < argc) cwd = argv[++argi];
+		else if (!strcmp(argv[argi], "-m") && argi + 1 < argc) model = argv[++argi];
 		else break;
 	}
 	const char *key = getenv("OPENROUTER_API_KEY");
-	if (!key || !*key) { fprintf(stderr, "no OPENROUTER_API_KEY\n"); return 1; }
+	if (!key || !*key) {
+		fprintf(stderr, "no OPENROUTER_API_KEY\n");
+		return 1;
+	}
 	Buf prompt = {0};
-	bput(&prompt, "", 0);
-	for (; i < argc; i++) {
-		if (prompt.len) bput(&prompt, " ", 1);
-		bput(&prompt, argv[i], strlen(argv[i]));
+	buf_append(&prompt, "", 0);
+	for (; argi < argc; argi++) {
+		if (prompt.len) buf_append(&prompt, " ", 1);
+		buf_append(&prompt, argv[argi], strlen(argv[argi]));
 	}
 	signal(SIGPIPE, SIG_IGN);
 	const char *url = getenv("OPENROUTER_URL");
-	if (url && *url) set_url(url);
+	if (url && *url) endpoint_parse(url);
 	if (g_tls) {
-		g_ctx = SSL_CTX_new(TLS_client_method());
-		SSL_CTX_set_default_verify_paths(g_ctx);
-		SSL_CTX_set_verify(g_ctx, SSL_VERIFY_PEER, NULL);
+		g_ssl_ctx = SSL_CTX_new(TLS_client_method());
+		SSL_CTX_set_default_verify_paths(g_ssl_ctx);
+		SSL_CTX_set_verify(g_ssl_ctx, SSL_VERIFY_PEER, NULL);
 	}
 
-	g_msgs = json_array();
-	json_array_append_new(g_msgs, json_pack("{s:s,s:s}", "role", "system", "content", SYSPROMPT));
-	json_t *um = json_pack("{s:s}", "role", "user");
-	json_object_set_new(um, "content", jstr(prompt.p));
-	json_array_append_new(g_msgs, um);
+	g_history = json_array();
+	json_array_append_new(g_history,
+			      json_pack("{s:s,s:s}", "role", "system", "content", SYSTEM_PROMPT));
+	json_t *user_msg = json_pack("{s:s}", "role", "user");
+	json_object_set_new(user_msg, "content", json_str_lossy(prompt.p));
+	json_array_append_new(g_history, user_msg);
 	free(prompt.p);
-	g_tools = build_tools();
+	g_tools = tools_build();
 
-	for (int turn = 0; turn < 20; turn++) {
-		compact(g_msgs);
-		json_t *reqj = json_pack("{s:s,s:O,s:O}", "model", model, "messages", g_msgs, "tools", g_tools);
-		char *body = json_dumps(reqj, JSON_COMPACT);
-		json_decref(reqj);
+	for (int turn = 0; turn < MAX_TURNS; turn++) {
+		history_compact(g_history);
+		json_t *req = json_pack("{s:s,s:O,s:O}", "model", model, "messages", g_history,
+					"tools", g_tools);
+		char *body = json_dumps(req, JSON_COMPACT);
+		json_decref(req);
+
 		json_t *resp = NULL;
 		char lasterr[512] = "";
-		for (int attempt = 0; attempt <= 8; attempt++) {
+		for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
 			int status = 0;
-			char *raw = http_post(key, body, &status);
+			char *raw = api_post(key, body, &status);
 			if (!raw) {
 				snprintf(lasterr, sizeof lasterr, "network error");
-				backoff(attempt);
+				retry_backoff(attempt);
 				continue;
 			}
 			if (status == 429 || status >= 500) {
-				char *t = truncs(raw, 120, "truncated");
-				snprintf(lasterr, sizeof lasterr, "http %d: %s", status, t);
-				free(t);
+				char *cut = str_trunc(raw, ARGS_TRACE_CAP, "truncated");
+				snprintf(lasterr, sizeof lasterr, "http %d: %s", status, cut);
+				free(cut);
 				free(raw);
-				backoff(attempt);
+				retry_backoff(attempt);
 				continue;
 			}
 			json_error_t jerr;
@@ -439,122 +545,155 @@ int main(int argc, char **argv) {
 			free(raw);
 			if (!resp) {
 				snprintf(lasterr, sizeof lasterr, "decode: %s", jerr.text);
-				backoff(attempt);
+				retry_backoff(attempt);
 				continue;
 			}
-			json_t *err = json_object_get(resp, "error");
-			if (json_is_object(err)) {
-				int code = (int)json_integer_value(json_object_get(err, "code"));
-				const char *em = json_string_value(json_object_get(err, "message"));
-				snprintf(lasterr, sizeof lasterr, "api %d: %s", code, em ? em : "");
+			json_t *api_err = json_object_get(resp, "error");
+			if (json_is_object(api_err)) {
+				int code =
+				    (int)json_integer_value(json_object_get(api_err, "code"));
+				const char *msg = json_get_str(api_err, "message");
+				snprintf(lasterr, sizeof lasterr, "api %d: %s", code,
+					 msg ? msg : "");
 				json_decref(resp);
 				resp = NULL;
 				if (code != 429) break;
-				backoff(attempt);
+				retry_backoff(attempt);
 				continue;
 			}
 			lasterr[0] = 0;
 			break;
 		}
 		free(body);
-		if (!resp) { fprintf(stderr, "failed: %s\n", lasterr); return 1; }
+		if (!resp) {
+			fprintf(stderr, "failed: %s\n", lasterr);
+			return 1;
+		}
 		json_t *choices = json_object_get(resp, "choices");
-		if (json_array_size(choices) == 0) { fprintf(stderr, "no choices\n"); return 1; }
-		json_t *m = json_object_get(json_array_get(choices, 0), "message");
-		const char *content = jsv(m, "content");
-		json_t *tcs = json_object_get(m, "tool_calls");
-		size_t ntc = json_is_array(tcs) ? json_array_size(tcs) : 0;
+		if (json_array_size(choices) == 0) {
+			fprintf(stderr, "no choices\n");
+			return 1;
+		}
+		json_t *msg = json_object_get(json_array_get(choices, 0), "message");
+		const char *content = json_get_str(msg, "content");
+		json_t *calls = json_object_get(msg, "tool_calls");
+		size_t ncalls = json_is_array(calls) ? json_array_size(calls) : 0;
 
-		// re-echo only the fields the wire model defines (as the Go structs do)
-		json_t *am = json_pack("{s:s}", "role", "assistant");
-		if (content && *content) json_object_set_new(am, "content", jstr(content));
-		json_array_append_new(g_msgs, am);
-		if (ntc == 0) {
+		/* Re-echo only the fields the wire model defines, as the Go
+		 * reference structs do — provider extras are dropped. */
+		json_t *assistant = json_pack("{s:s}", "role", "assistant");
+		if (content && *content)
+			json_object_set_new(assistant, "content", json_str_lossy(content));
+		json_array_append_new(g_history, assistant);
+		if (ncalls == 0) {
 			printf("%s\n", content ? content : "");
 			json_decref(resp);
-			report();
+			mem_report();
 			return 0;
 		}
-		json_t *clean = json_array();
-		json_object_set_new(am, "tool_calls", clean); // filled below, in place
-		for (size_t k = 0; k < ntc; k++) {
-			json_t *tc = json_array_get(tcs, k), *fn = json_object_get(tc, "function");
-			const char *id = jsv(tc, "id") ?: "";
-			const char *nm = jsv(fn, "name") ?: "";
-			const char *ar = jsv(fn, "arguments") ?: "";
-			json_array_append_new(clean, json_pack("{s:s,s:s,s:{s:s,s:s}}",
-				"id", id, "type", "function", "function", "name", nm, "arguments", ar));
-			char *out = dispatch(cwd, nm, ar);
-			char *ashort = truncs(ar, 120, "truncated");
-			fprintf(stderr, "\xc2\xb7 %s(%s) -> %zu bytes\n", nm, ashort, strlen(out));
-			free(ashort);
-			char *tout = truncs(out, 30000, "truncated");
+		json_t *echoed = json_array();
+		json_object_set_new(assistant, "tool_calls", echoed); /* filled below, in place */
+		for (size_t k = 0; k < ncalls; k++) {
+			json_t *call = json_array_get(calls, k),
+			       *fn = json_object_get(call, "function");
+			const char *id = json_get_str(call, "id") ?: "";
+			const char *name = json_get_str(fn, "name") ?: "";
+			const char *args = json_get_str(fn, "arguments") ?: "";
+			json_array_append_new(echoed, json_pack("{s:s,s:s,s:{s:s,s:s}}", "id", id,
+								"type", "function", "function",
+								"name", name, "arguments", args));
+			char *out = tool_dispatch(cwd, name, args);
+			char *args_cut = str_trunc(args, ARGS_TRACE_CAP, "truncated");
+			fprintf(stderr, "\xc2\xb7 %s(%s) -> %zu bytes\n", name, args_cut,
+				strlen(out));
+			free(args_cut);
+			char *result = str_trunc(out, TOOL_RESULT_CAP, "truncated");
 			free(out);
-			json_t *tm = json_pack("{s:s,s:s}", "role", "tool", "tool_call_id", id);
-			json_object_set_new(tm, "content", jstr(tout));
-			free(tout);
-			json_array_append_new(g_msgs, tm);
+			json_t *tool_msg =
+			    json_pack("{s:s,s:s}", "role", "tool", "tool_call_id", id);
+			json_object_set_new(tool_msg, "content", json_str_lossy(result));
+			free(result);
+			json_array_append_new(g_history, tool_msg);
 		}
 		json_decref(resp);
 	}
 	fprintf(stderr, "turn limit\n");
-	report();
+	mem_report();
 	return 1;
 }
 
-#else // ---- offline tests: gcc -DTEST; no network ----
+#else /* ---- offline tests: gcc -DTEST; no network ---- */
 
 static int fails;
-#define CHECK(cond, what) do { if (!(cond)) { fails++; fprintf(stderr, "FAIL: %s\n", what); } } while (0)
+#define CHECK(cond, what)                                                                          \
+	do {                                                                                       \
+		if (!(cond)) {                                                                     \
+			fails++;                                                                   \
+			fprintf(stderr, "FAIL: %s\n", what);                                       \
+		}                                                                                  \
+	} while (0)
 
 static json_t *mkmsg(const char *role, const char *content) {
 	return json_pack("{s:s,s:s}", "role", role, "content", content);
 }
 
 int main(void) {
-	(void)http_post; (void)build_tools; (void)backoff; (void)report; (void)set_url;
+	(void)api_post;
+	(void)tools_build;
+	(void)retry_backoff;
+	(void)mem_report;
+	(void)endpoint_parse;
 	const char *d = "/tmp/minagent-c-test";
-	// F6: edit tool
-	CHECK(!system("mkdir -p /tmp/minagent-c-test && printf 'aaa bbb ccc bbb\\n' > /tmp/minagent-c-test/f.txt"), "setup");
-	char *r = dispatch(d, "edit", "{\"path\":\"f.txt\",\"old_string\":\"ccc\",\"new_string\":\"XX\"}");
+
+	/* F6: edit tool */
+	CHECK(!system("mkdir -p /tmp/minagent-c-test && printf 'aaa bbb ccc bbb\\n' > "
+		      "/tmp/minagent-c-test/f.txt"),
+	      "setup");
+	char *r = tool_dispatch(
+	    d, "edit", "{\"path\":\"f.txt\",\"old_string\":\"ccc\",\"new_string\":\"XX\"}");
 	CHECK(!strcmp(r, "edited f.txt"), "edit: unique match");
 	free(r);
-	char *f = slurp(d, "f.txt", NULL);
+	char *f = file_read(d, "f.txt", NULL);
 	CHECK(f && !strcmp(f, "aaa bbb XX bbb\n"), "edit: file content after edit");
 	free(f);
-	r = dispatch(d, "edit", "{\"path\":\"f.txt\",\"old_string\":\"zzz\",\"new_string\":\"y\"}");
+	r = tool_dispatch(d, "edit",
+			  "{\"path\":\"f.txt\",\"old_string\":\"zzz\",\"new_string\":\"y\"}");
 	CHECK(!strcmp(r, "error: old_string not found"), "edit: not found");
 	free(r);
-	r = dispatch(d, "edit", "{\"path\":\"f.txt\",\"old_string\":\"bbb\",\"new_string\":\"y\"}");
+	r = tool_dispatch(d, "edit",
+			  "{\"path\":\"f.txt\",\"old_string\":\"bbb\",\"new_string\":\"y\"}");
 	CHECK(!strcmp(r, "error: old_string is not unique (2 matches)"), "edit: not unique");
 	free(r);
-	r = dispatch(d, "edit", "{\"path\":\"nope.txt\",\"old_string\":\"a\",\"new_string\":\"b\"}");
+	r = tool_dispatch(d, "edit",
+			  "{\"path\":\"nope.txt\",\"old_string\":\"a\",\"new_string\":\"b\"}");
 	CHECK(!strncmp(r, "error: ", 7), "edit: missing file");
 	free(r);
 
-	// F5 case 0 (§7): step 1 is unconditional — old tool results shrink even
-	// when the whole history is far under budget
+	/* F5 case 0 (§7): step 1 is unconditional — old tool results shrink
+	 * even when the whole history is far under budget */
 	char kb[1001];
 	memset(kb, 'y', 1000);
 	kb[1000] = 0;
 	json_t *ms0 = json_array();
 	json_array_append_new(ms0, mkmsg("system", "sys"));
 	json_array_append_new(ms0, mkmsg("user", "first task"));
-	for (int i = 0; i < 5; i++) { // 10 msgs total, ~5KB << BUDGET
+	for (int i = 0; i < 5; i++) { /* 12 msgs total, ~5KB << budget */
 		json_array_append_new(ms0, mkmsg("assistant", "calling tool"));
 		json_array_append_new(ms0, mkmsg("tool", kb));
 	}
-	compact(ms0);
-	const char *c0 = jsv(json_array_get(ms0, 3), "content");
-	CHECK(c0 && strlen(c0) == 514 && strstr(c0, "...[compacted]"), "0: old tool shrunk under budget");
-	c0 = jsv(json_array_get(ms0, 5), "content");
+	history_compact(ms0);
+	const char *c0 = json_get_str(json_array_get(ms0, 3), "content");
+	CHECK(c0 && strlen(c0) == 514 && strstr(c0, "...[compacted]"),
+	      "0: old tool shrunk under budget");
+	c0 = json_get_str(json_array_get(ms0, 5), "content");
 	CHECK(c0 && strlen(c0) == 514, "0: last pre-window tool shrunk too");
-	c0 = jsv(json_array_get(ms0, 7), "content");
+	c0 = json_get_str(json_array_get(ms0, 7), "content");
 	CHECK(c0 && strlen(c0) == 1000, "0: tool inside last 6 untouched");
-	CHECK(json_array_size(ms0) == 12 && !isrole(ms0, 2, "user"), "0: nothing removed, no marker");
+	CHECK(json_array_size(ms0) == 12 && !msg_has_role(ms0, 2, "user"),
+	      "0: nothing removed, no marker");
 	json_decref(ms0);
 
-	// F5 case A: step 1 alone suffices (20 groups x 10KB -> old tools shrink)
+	/* F5 case A: step 1 alone suffices (20 groups x 10KB -> old tools shrink) */
 	char big[10001];
 	memset(big, 'x', 10000);
 	big[10000] = 0;
@@ -566,16 +705,16 @@ int main(void) {
 		json_array_append_new(ms, mkmsg("tool", big));
 	}
 	size_t n0 = json_array_size(ms);
-	compact(ms);
-	CHECK(content_bytes(ms) <= BUDGET, "A: budget respected");
+	history_compact(ms);
+	CHECK(history_content_bytes(ms) <= COMPACT_BUDGET, "A: budget respected");
 	CHECK(json_array_size(ms) == n0, "A: no messages removed");
-	const char *c = jsv(json_array_get(ms, 3), "content");
+	const char *c = json_get_str(json_array_get(ms, 3), "content");
 	CHECK(c && strlen(c) == 514 && strstr(c, "...[compacted]"), "A: old tool truncated");
-	c = jsv(json_array_get(ms, n0 - 1), "content");
+	c = json_get_str(json_array_get(ms, n0 - 1), "content");
 	CHECK(c && strlen(c) == 10000, "A: recent tool untouched");
 	json_decref(ms);
 
-	// F5 case B: step 2 needed (300 groups x 5KB -> still over after step 1)
+	/* F5 case B: step 2 needed (300 groups x 5KB -> still over after step 1) */
 	big[5000] = 0;
 	ms = json_array();
 	json_array_append_new(ms, mkmsg("system", "sys"));
@@ -587,41 +726,43 @@ int main(void) {
 	size_t N = json_array_size(ms);
 	char *last6[6];
 	for (int i = 0; i < 6; i++)
-		last6[i] = json_dumps(json_array_get(ms, N - 6 + i), JSON_COMPACT | JSON_SORT_KEYS);
-	compact(ms);
-	CHECK(content_bytes(ms) <= BUDGET, "B: budget respected");
-	CHECK(isrole(ms, 0, "system"), "B: system kept");
-	c = jsv(json_array_get(ms, 1), "content");
-	CHECK(isrole(ms, 1, "user") && c && !strcmp(c, "first task"), "B: first user kept");
-	c = jsv(json_array_get(ms, 2), "content");
-	CHECK(isrole(ms, 2, "user") && c && !strcmp(c, MARK), "B: marker at index 2");
-	CHECK(isrole(ms, 3, "assistant"), "B: groups still start with assistant");
+		last6[i] = json_dumps(json_array_get(ms, N - 6 + (size_t)i),
+				      JSON_COMPACT | JSON_SORT_KEYS);
+	history_compact(ms);
+	CHECK(history_content_bytes(ms) <= COMPACT_BUDGET, "B: budget respected");
+	CHECK(msg_has_role(ms, 0, "system"), "B: system kept");
+	c = json_get_str(json_array_get(ms, 1), "content");
+	CHECK(msg_has_role(ms, 1, "user") && c && !strcmp(c, "first task"), "B: first user kept");
+	c = json_get_str(json_array_get(ms, 2), "content");
+	CHECK(msg_has_role(ms, 2, "user") && c && !strcmp(c, COMPACT_MARK), "B: marker at index 2");
+	CHECK(msg_has_role(ms, 3, "assistant"), "B: groups still start with assistant");
 	size_t M = json_array_size(ms);
 	CHECK(M < N, "B: messages removed");
-	for (int i = 0; i < 6; i++) { // last 6 byte-identical, in order
-		char *now = json_dumps(json_array_get(ms, M - 6 + i), JSON_COMPACT | JSON_SORT_KEYS);
+	for (int i = 0; i < 6; i++) { /* last 6 byte-identical, in order */
+		char *now = json_dumps(json_array_get(ms, M - 6 + (size_t)i),
+				       JSON_COMPACT | JSON_SORT_KEYS);
 		CHECK(!strcmp(now, last6[i]), "B: last-6 message intact");
 		free(now);
 	}
 	int markers = 0;
 	for (size_t i = 0; i < M; i++) {
-		c = jsv(json_array_get(ms, i), "content");
-		if (c && !strcmp(c, MARK)) markers++;
+		c = json_get_str(json_array_get(ms, i), "content");
+		if (c && !strcmp(c, COMPACT_MARK)) markers++;
 	}
 	CHECK(markers == 1, "B: exactly one marker");
 
-	// F5 case C: recompaction reuses the marker instead of adding another
+	/* F5 case C: recompaction reuses the marker instead of adding another */
 	for (int i = 0; i < 300; i++) {
 		json_array_append_new(ms, mkmsg("assistant", "calling tool"));
 		json_array_append_new(ms, mkmsg("tool", big));
 	}
-	compact(ms);
-	CHECK(content_bytes(ms) <= BUDGET, "C: budget respected");
+	history_compact(ms);
+	CHECK(history_content_bytes(ms) <= COMPACT_BUDGET, "C: budget respected");
 	markers = 0;
 	M = json_array_size(ms);
 	for (size_t i = 0; i < M; i++) {
-		c = jsv(json_array_get(ms, i), "content");
-		if (c && !strcmp(c, MARK)) markers++;
+		c = json_get_str(json_array_get(ms, i), "content");
+		if (c && !strcmp(c, COMPACT_MARK)) markers++;
 	}
 	CHECK(markers == 1, "C: marker not duplicated");
 	json_decref(ms);

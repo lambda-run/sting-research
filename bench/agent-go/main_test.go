@@ -15,15 +15,15 @@ import (
 
 // history builds: system, first user, then n (assistant, tool) turn groups,
 // with the given content sizes for assistant and tool messages.
-func history(n, asstLen, toolLen int) []Msg {
-	ms := []Msg{
+func history(n, asstLen, toolLen int) []Message {
+	ms := []Message{
 		{Role: "system", Content: "sys"},
 		{Role: "user", Content: "task"},
 	}
 	for i := 0; i < n; i++ {
 		ms = append(ms,
-			Msg{Role: "assistant", Content: strings.Repeat("a", asstLen)},
-			Msg{Role: "tool", ToolCallID: fmt.Sprintf("c%d", i), Content: strings.Repeat("t", toolLen)},
+			Message{Role: "assistant", Content: strings.Repeat("a", asstLen)},
+			Message{Role: "tool", ToolCallID: fmt.Sprintf("c%d", i), Content: strings.Repeat("t", toolLen)},
 		)
 	}
 	return ms
@@ -48,7 +48,7 @@ func TestCompactStep1RunsUnderBudget(t *testing.T) {
 	// 10 msgs, ~100KB (under budget); the tool msg at index 3 is older
 	// than the last 6.
 	ms := history(4, 100, 25000)
-	if size(ms) > budget {
+	if contentLen(ms) > budget {
 		t.Fatal("test setup: history must be under budget")
 	}
 	out := compact(ms)
@@ -73,7 +73,7 @@ func TestCompactStep1RunsUnderBudget(t *testing.T) {
 func TestCompactStep1TruncatesOldToolOutput(t *testing.T) {
 	ms := history(10, 10, 20000) // 22 msgs, ~200KB, truncation alone suffices
 	out := compact(ms)
-	if got := size(out); got > budget {
+	if got := contentLen(out); got > budget {
 		t.Fatalf("size %d over budget %d", got, budget)
 	}
 	if len(out) != len(ms) {
@@ -107,7 +107,7 @@ func TestCompactStep2DropsOldestGroups(t *testing.T) {
 	// big assistant messages: step 1 (tool truncation) cannot reach budget
 	ms := history(60, 5000, 600) // ~336KB in assistant content alone
 	out := compact(ms)
-	if got := size(out); got > budget {
+	if got := contentLen(out); got > budget {
 		t.Fatalf("size %d over budget %d", got, budget)
 	}
 	if out[0].Content != "sys" || out[1].Content != "task" {
@@ -152,10 +152,10 @@ func TestCompactStableWhenMarkerPresent(t *testing.T) {
 	out := compact(history(60, 5000, 600))
 	// grow it past budget again, as the live loop would
 	out = append(out,
-		Msg{Role: "assistant", Content: strings.Repeat("a", 5000)},
-		Msg{Role: "tool", ToolCallID: "cX", Content: strings.Repeat("t", 30000)})
+		Message{Role: "assistant", Content: strings.Repeat("a", 5000)},
+		Message{Role: "tool", ToolCallID: "cX", Content: strings.Repeat("t", 30000)})
 	out2 := compact(out)
-	if got := size(out2); got > budget {
+	if got := contentLen(out2); got > budget {
 		t.Fatalf("size %d over budget %d", got, budget)
 	}
 	count := 0
@@ -172,6 +172,7 @@ func TestCompactStableWhenMarkerPresent(t *testing.T) {
 // ---- call: retry loop ----
 
 func replay(t *testing.T, bodies []string, codes []int) (*httptest.Server, *int) {
+	t.Helper()
 	n := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		i := n
@@ -226,6 +227,7 @@ func TestCallFatalAPIErrorDoesNotRetry(t *testing.T) {
 // ---- F6: edit ----
 
 func args(t *testing.T, m map[string]string) string {
+	t.Helper()
 	b, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)

@@ -148,3 +148,42 @@ Numbers (report per UPGRADE.md §5):
 - Layout: live-run scratch moved to bench/runs/pony/ (w1-w3, fleet);
   agent-pony/ is source only. LOC after addenda: main 469 + compact 89 +
   edit 27 = 585 agent, test 227.
+
+## Round 3 (2026-08-26): idiomatic pass, behavior frozen
+
+Did idiomatic Pony fight or help? **It helped, and it came with teeth**: the
+toolchain ships `pony-lint`, a strict official linter (style + safety
+categories), which turned "make it idiomatic" from taste into a checklist.
+56 findings on the round-2 code; now 0 on both packages.
+
+What changed (no wire or behavior change — verified):
+- Reorganized one 469-line main.pony into purpose-named files:
+  `minagent_pony.pony` (package docstring), `main.pony` (CLI entry),
+  `agent.pony` (the Agent actor), `handlers.pony` (the four library
+  callback bridges), plus `compact.pony`/`edit.pony` as before; test
+  package gained `test.pony` (package docstring).
+- Docstrings ("""...""") on every type and public method, replacing //
+  section comments — the Pony convention, enforced by the linter.
+- `\exhaustive\` annotations on the 6 else-less matches (the linter's
+  safety category demands the compiler-checked assertion).
+- Capability hygiene: methods that don't mutate actor state dropped from
+  `fun ref` to default `fun` (box receivers): `_run_bash`, `_run_edit`,
+  `_get`, `_put`, `_shutdown`, `_report_mem`; pure helpers stay `fun tag`.
+- Linter-mandated formatting: multiline call arguments each on their own
+  line after '(', multiline assignment RHS on the line after '=',
+  `\nodoc\` on the test's TestList actor, lambda spacing.
+- Renames for readability: `nw` -> `new_string`, `tcs` -> `calls`,
+  `e` -> `group_end`, `pm` -> `monitor`.
+
+Frozen-behavior proof: all 9 mock-captured request bodies byte-identical
+(cmp) to the pre-refactor baseline; diff.py vs cap-go still CONFORMANCE
+PASS; 8/8 offline tests; CLI/exit codes unchanged. No live runs.
+
+LOC: 585 -> 818 agent (idiom optimizes for the reader — mostly docstrings
+and one-arg-per-line call formatting), tests 227 -> 244.
+
+Verdict on the round's question: the capability system that made round 1
+slower to write is exactly what made this round safe — every loosened or
+tightened cap is compiler-checked, so a pure-refactor round carries
+near-zero regression risk, and the linter's opinionated style left few
+judgment calls.

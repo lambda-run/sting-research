@@ -1,0 +1,127 @@
+let ( // ) = Filename.concat
+
+type t = Bash | Read | Write | Edit
+
+let of_name = function
+  | "bash" -> Some Bash
+  | "read" -> Some Read
+  | "write" -> Some Write
+  | "edit" -> Some Edit
+  | _ -> None
+
+(* ---- request schemas (spec/tools.json is the canonical form) ---- *)
+
+let schema ~props ~required : Yojson.Safe.t =
+  `Assoc
+    [ ("type", `String "object");
+      ( "properties",
+        `Assoc
+          (List.map
+             (fun (name, desc) ->
+               ( name,
+                 `Assoc
+                   [ ("type", `String "string"); ("description", `String desc) ]
+               ))
+             props) );
+      ("required", `List (List.map (fun r -> `String r) required)) ]
+
+let spec ~name ~desc ~params : Yojson.Safe.t =
+  `Assoc
+    [ ("type", `String "function");
+      ( "function",
+        `Assoc
+          [ ("name", `String name);
+            ("description", `String desc);
+            ("parameters", params) ] ) ]
+
+let specs : Yojson.Safe.t =
+  `List
+    [ spec ~name:"bash" ~desc:"Run a shell command in the working directory."
+        ~params:(schema ~props:[ ("cmd", "the command") ] ~required:[ "cmd" ]);
+      spec ~name:"read" ~desc:"Read a file."
+        ~params:
+          (schema ~props:[ ("path", "relative path") ] ~required:[ "path" ]);
+      spec ~name:"write" ~desc:"Write a file, replacing it entirely."
+        ~params:
+          (schema
+             ~props:[ ("path", "relative path"); ("content", "full contents") ]
+             ~required:[ "path"; "content" ]);
+      spec ~name:"edit"
+        ~desc:
+          "Replace an exact string in a file. The old string must appear \
+           exactly once."
+        ~params:
+          (schema
+             ~props:
+               [ ("path", "relative path");
+                 ("old_string", "exact text to replace");
+                 ("new_string", "replacement text") ]
+             ~required:[ "path"; "old_string"; "new_string" ]) ]
+
+(* ---- execution ---- *)
+
+let run_bash ~cwd cmd =
+  (* run under bash with cwd set; capture stdout and stderr combined *)
+  let ic =
+    Unix.open_process_in
+      (Printf.sprintf "cd %s && exec bash -c %s 2>&1" (Filename.quote cwd)
+         (Filename.quote cmd))
+  in
+  let buf = Buffer.create 4096 and chunk = Bytes.create 65536 in
+  let rec slurp () =
+    let n = input ic chunk 0 (Bytes.length chunk) in
+    if n > 0 then (
+      Buffer.add_subbytes buf chunk 0 n;
+      slurp ())
+  in
+  slurp ();
+  let out = Buffer.contents buf in
+  match Unix.close_process_in ic with
+  | Unix.WEXITED 0 -> out
+  | Unix.WEXITED n -> Printf.sprintf "exit error: exit status %d\n%s" n out
+  | Unix.WSIGNALED n | Unix.WSTOPPED n ->
+      Printf.sprintf "exit error: signal %d\n%s" n out
+
+let edit ~cwd ~path ~old_string ~new_string =
+  match Util.read_file (cwd // path) with
+  | exception Sys_error e -> "error: " ^ e
+  | text -> (
+      (* non-overlapping match positions, oldest first *)
+      let len = String.length old_string in
+      let hits = ref [] and i = ref 0 in
+      while len > 0 && !i + len <= String.length text do
+        if String.sub text !i len = old_string then (
+          hits := !i :: !hits;
+          i := !i + len)
+        else incr i
+      done;
+      match !hits with
+      | [] -> "error: old_string not found"
+      | [ pos ] ->
+          Util.write_file (cwd // path)
+            (String.sub text 0 pos ^ new_string
+            ^ String.sub text (pos + len) (String.length text - pos - len));
+          "edited " ^ path
+      | many ->
+          Printf.sprintf "error: old_string is not unique (%d matches)"
+            (List.length many))
+
+let dispatch ~cwd ~name ~args_json =
+  match Yojson.Safe.from_string args_json with
+  | exception Yojson.Json_error e -> "bad arguments: " ^ e
+  | args -> (
+      let arg key = Message.string_member key args in
+      match of_name name with
+      | Some Bash -> run_bash ~cwd (arg "cmd")
+      | Some Read -> (
+          try Util.read_file (cwd // arg "path")
+          with Sys_error e -> "error: " ^ e)
+      | Some Write -> (
+          try
+            Util.write_file (cwd // arg "path") (arg "content");
+            "wrote " ^ arg "path"
+          with Sys_error e -> "error: " ^ e)
+      | Some Edit ->
+          edit ~cwd ~path:(arg "path") ~old_string:(arg "old_string")
+            ~new_string:(arg "new_string")
+      | None -> "unknown tool " ^ name)

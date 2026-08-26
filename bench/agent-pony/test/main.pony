@@ -1,13 +1,15 @@
-// Offline tests for the pure v2 features (UPGRADE.md): F5 Compact, F6 Edit.
-// No network. Build: corral run -- ponyc -Dopenssl_3.0.x test -o bin
 use "pony_test"
 use "json"
 use agent = "../minagent-pony"
 
-actor Main is TestList
-  new create(env: Env) => PonyTest(env, this)
+actor \nodoc\ Main is TestList
+  new create(env: Env) =>
+    PonyTest(env, this)
 
   fun tag tests(test: PonyTest) =>
+    """
+    Register the Compact and Edit test cases.
+    """
     test(_TestCompactUnderBudget)
     test(_TestCompactStep1Unconditional)
     test(_TestCompactStep1)
@@ -43,8 +45,11 @@ primitive _Fix
     while i < (big + small) do
       msgs = msgs
         .push(msg("assistant", "calling tool " + i.string()))
-        .push(msg("tool", "output " + i.string() + " " +
-          filler(if i < big then big_bytes else small_bytes end)))
+        .push(
+          msg(
+            "tool",
+            "output " + i.string() + " " +
+            filler(if i < big then big_bytes else small_bytes end)))
       i = i + 1
     end
     msgs
@@ -115,8 +120,9 @@ class iso _TestCompactStep1 is UnitTest
     let out = agent.Compact(msgs, 6000)
     h.assert_eq[USize](msgs.size(), out.size())
     h.assert_eq[USize](0, _Fix.markers(out))
-    h.assert_true(_Fix.bytes(out) <= 6000, "budget respected, got " +
-      _Fix.bytes(out).string())
+    h.assert_true(
+      _Fix.bytes(out) <= 6000,
+      "budget respected, got " + _Fix.bytes(out).string())
     // an old tool message is truncated and marked
     h.assert_true(_Fix.content(out, 3).contains("...[compacted]"))
     h.assert_eq[USize](514, _Fix.content(out, 3).size())
@@ -135,8 +141,9 @@ class iso _TestCompactStep2 is UnitTest
     // oldest big groups must drop (each removes ~528 bytes).
     let msgs = _Fix.history(10, 2000, 3, 10)
     let out = agent.Compact(msgs, 3000)
-    h.assert_true(_Fix.bytes(out) <= 3000, "budget respected, got " +
-      _Fix.bytes(out).string())
+    h.assert_true(
+      _Fix.bytes(out) <= 3000,
+      "budget respected, got " + _Fix.bytes(out).string())
     h.assert_true(out.size() < msgs.size())
     // protected: system, first user; marker inserted exactly once, at 2
     h.assert_eq[String]("system", _Fix.role(out, 0))

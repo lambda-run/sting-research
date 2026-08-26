@@ -1,5 +1,6 @@
 CC      = gcc
-CFLAGS  = -O2 -Wall -Wextra $(shell pkg-config --cflags openssl jansson)
+WARN    = -Wall -Wextra -Wconversion -Wshadow
+CFLAGS  = -O2 -std=gnu17 $(WARN) $(shell pkg-config --cflags openssl jansson)
 LDLIBS  = $(shell pkg-config --libs openssl jansson)
 
 minagent-c: main.c
@@ -9,7 +10,10 @@ test: main.c
 	$(CC) -DTEST $(CFLAGS) -o test-c main.c $(LDLIBS)
 	./test-c
 
+format:
+	clang-format -i main.c
+
 clean:
 	rm -f minagent-c test-c
 
-.PHONY: test clean
+.PHONY: test format clean

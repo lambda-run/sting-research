@@ -13,7 +13,7 @@ defmodule MinagentTest do
     dir
   end
 
-  defp edit(dir, args), do: Minagent.dispatch(dir, "edit", Jason.encode!(args))
+  defp edit(dir, args), do: Minagent.Tools.dispatch(dir, "edit", Jason.encode!(args))
 
   # ---- F6: edit ----
 
@@ -27,8 +27,13 @@ defmodule MinagentTest do
   test "edit rejects missing, ambiguous, and absent-file cases", ctx do
     dir = tmp!(ctx)
     File.write!(Path.join(dir, "f.txt"), "x y x")
-    assert edit(dir, %{path: "f.txt", old_string: "zzz", new_string: "q"}) == "error: old_string not found"
-    assert edit(dir, %{path: "f.txt", old_string: "x", new_string: "q"}) == "error: old_string is not unique (2 matches)"
+
+    assert edit(dir, %{path: "f.txt", old_string: "zzz", new_string: "q"}) ==
+             "error: old_string not found"
+
+    assert edit(dir, %{path: "f.txt", old_string: "x", new_string: "q"}) ==
+             "error: old_string is not unique (2 matches)"
+
     assert edit(dir, %{path: "nope.txt", old_string: "x", new_string: "q"}) =~ "error:"
     # untouched on failure
     assert File.read!(Path.join(dir, "f.txt")) == "x y x"
@@ -44,25 +49,46 @@ defmodule MinagentTest do
 
     groups =
       for i <- 1..n do
-        [%{"role" => "assistant", "content" => String.duplicate("a", asst_bytes),
-           "tool_calls" => [%{"id" => "c#{i}", "type" => "function", "function" => %{"name" => "bash", "arguments" => "{}"}}]},
-         %{"role" => "tool", "tool_call_id" => "c#{i}", "content" => String.duplicate("t", tool_bytes)}]
+        [
+          %{
+            "role" => "assistant",
+            "content" => String.duplicate("a", asst_bytes),
+            "tool_calls" => [
+              %{
+                "id" => "c#{i}",
+                "type" => "function",
+                "function" => %{"name" => "bash", "arguments" => "{}"}
+              }
+            ]
+          },
+          %{
+            "role" => "tool",
+            "tool_call_id" => "c#{i}",
+            "content" => String.duplicate("t", tool_bytes)
+          }
+        ]
       end
 
-    tail = for j <- 1..6, do: %{"role" => rem(j, 2) |> then(&if(&1 == 0, do: "tool", else: "assistant")), "content" => "recent #{j}"}
+    tail =
+      for j <- 1..6,
+          do: %{
+            "role" => rem(j, 2) |> then(&if(&1 == 0, do: "tool", else: "assistant")),
+            "content" => "recent #{j}"
+          }
+
     {sys, u1, groups, tail}
   end
 
   test "under budget: unchanged" do
     {sys, u1, groups, tail} = fake(3, 100, 100)
     msgs = history(sys, u1, groups, tail)
-    assert Minagent.compact(msgs) == msgs
+    assert Minagent.Compactor.compact(msgs) == msgs
   end
 
   test "step 1 alone: old tool contents truncated, no turns removed" do
     {sys, u1, groups, tail} = fake(30, 50, 5000)
     msgs = history(sys, u1, groups, tail)
-    out = Minagent.compact(msgs)
+    out = Minagent.Compactor.compact(msgs)
 
     assert csize(out) <= @budget
     assert length(out) == length(msgs)
@@ -71,7 +97,10 @@ defmodule MinagentTest do
     refute Enum.any?(out, &(&1 == @marker))
 
     old_tools = out |> Enum.drop(2) |> Enum.drop(-6) |> Enum.filter(&(&1["role"] == "tool"))
-    assert old_tools != [] and Enum.all?(old_tools, &String.ends_with?(&1["content"], "...[compacted]"))
+
+    assert old_tools != [] and
+             Enum.all?(old_tools, &String.ends_with?(&1["content"], "...[compacted]"))
+
     assert Enum.all?(old_tools, &(byte_size(&1["content"]) == 500 + byte_size("...[compacted]")))
   end
 
@@ -79,7 +108,7 @@ defmodule MinagentTest do
     # assistant content is not touched by step 1, so step 2 must kick in
     {sys, u1, groups, tail} = fake(50, 3000, 100)
     msgs = history(sys, u1, groups, tail)
-    out = Minagent.compact(msgs)
+    out = Minagent.Compactor.compact(msgs)
 
     assert csize(out) <= @budget
     assert hd(out) == sys and Enum.at(out, 1) == u1
@@ -97,9 +126,9 @@ defmodule MinagentTest do
   test "compaction is deterministic (pure)" do
     {sys, u1, groups, tail} = fake(50, 3000, 100)
     msgs = history(sys, u1, groups, tail)
-    assert Minagent.compact(msgs) == Minagent.compact(msgs)
+    assert Minagent.Compactor.compact(msgs) == Minagent.Compactor.compact(msgs)
     # idempotent on its own output as long as it stays under budget
-    out = Minagent.compact(msgs)
-    assert Minagent.compact(out) == out
+    out = Minagent.Compactor.compact(msgs)
+    assert Minagent.Compactor.compact(out) == out
   end
 end
