@@ -13,6 +13,15 @@
 import std/[json, os, strutils, posix]
 import std/httpclient
 
+# glibc allocator tuning (see tuneAllocator / report). M_ARENA_MAX caps the
+# number of per-thread arenas — glibc otherwise spins up as many as 8×ncores,
+# and a fleet with one thread per agent pays a fresh arena's reserved pages for
+# each. malloc_trim returns free-list pages to the OS so the reported residency
+# reflects live data, not chunks a burst (a 200KB tool result) left behind.
+const M_ARENA_MAX = 0xFFFFFFF8'i32  # glibc mallopt param -8
+proc mallopt(param, value: cint): cint {.importc, header: "<malloc.h>".}
+proc malloc_trim(pad: csize_t): cint {.importc, header: "<malloc.h>", discardable.}
+
 const
   defaultEndpoint = "https://openrouter.ai/api/v1/chat/completions"
   systemPrompt = "You are a coding agent. Use the tools to inspect and edit " &
@@ -439,7 +448,9 @@ type Config = object
   stream: bool
 
 proc report(f: File) =
-  ## Prints the [mem] line the benchmark harness scrapes.
+  ## Prints the [mem] line the benchmark harness scrapes. Trims free-list pages
+  ## first so the numbers are live residency, not allocator slack.
+  malloc_trim(0)
   var rss, pss = 0
   try:
     for line in lines("/proc/self/smaps_rollup"):
@@ -526,6 +537,13 @@ proc runFleet(cfg: Config, prompt: string, n: int, dir: string): int =
 # ---- entry point ----
 
 proc main() =
+  # Cap glibc arenas before any worker thread allocates: one shared arena keeps
+  # a large fleet's per-thread allocator footprint flat (the lock contention is
+  # irrelevant to these short, I/O-bound bursts). Overridable via the standard
+  # MALLOC_ARENA_MAX environment variable, which glibc still honors.
+  if getEnv("MALLOC_ARENA_MAX").len == 0:
+    discard mallopt(M_ARENA_MAX, 1)
+
   var cwd = "."
   var model = defaultModel
   var stream = false
