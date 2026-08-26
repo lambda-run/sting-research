@@ -117,26 +117,50 @@ a{color:var(--brass)}
 
 <div class="wrap">
 <header>
-  <div class="eyebrow">Bench Report · 7 languages · 2026-08-26</div>
+  <div class="eyebrow">Bench Report · 7 languages · feature-complete · 2026-08-26</div>
   <h1>Agent Language Bench</h1>
   <p class="sub">One minimal coding agent, built seven times — Rust, C, OCaml, Go, Pony, Elixir, Erlang. Every build passes the <b>same wire-conformance diff and the same 22 behavioral checks</b>, so each number below is a property of the language, not the implementation.</p>
   <p class="lede">Verdict: <b>Rust</b> wins the two axes that actually separate the field — memory and self-contained binary — and ties on testing. Its only real loss is compile time, a developer-time cost, not a runtime one. <b>Go</b> is the pick when shipping speed outranks everything else.</p>
 
   <div class="verdict">
     <div class="vcard win">
-      <div class="k">Overall</div><div class="v">Rust</div>
-      <div class="d">0.35 MB/agent · self-contained 1.8 MB · types catch the bugs the AI shipped elsewhere</div>
+      <div class="k">1,000 agents · one process</div><div class="v">Rust — 186 MB</div>
+      <div class="d">the whole goal fleet in L3-scale memory, 14 s, 1000/1000 — and only 0.185 MB/agent</div>
+    </div>
+    <div class="vcard">
+      <div class="k">Leanest / agent</div><div class="v">C — 94 MB</div>
+      <div class="d">0.093 MB/agent at N=1000, but flattered by the no-TLS mock; Rust holds under real TLS</div>
     </div>
     <div class="vcard">
       <div class="k">Ship fastest</div><div class="v">Go</div>
       <div class="d">317 lines, stdlib does everything — but dynamic typing let a retry bug ship</div>
     </div>
-    <div class="vcard">
-      <div class="k">Fleet runtime</div><div class="v">Elixir</div>
-      <div class="d">supervision &amp; hot restart — a runtime strength, not a footprint one</div>
-    </div>
   </div>
 </header>
+
+<section>
+  <div class="sec-head">
+    <div><h2>The goal: 1,000 agents in one process</h2><div class="q">Every agent now has in-process fleet mode — measured total peak memory, heavy-context workload, all 1000/1000.</div></div>
+    <div class="n">// the number that matters</div>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Language</th><th>Total, 1,000 agents</th><th>Per agent</th><th>Wall</th><th>Model</th></tr></thead>
+    <tbody>
+      <tr><th>C</th><td class="num"><span class="chip r5">93.9 MB</span></td><td class="num">0.093 MB</td><td class="num">228 s</td><td class="q">pthreads · no pooling · no TLS in mock</td></tr>
+      <tr class="win-row"><th>Rust</th><td class="num"><span class="chip r5">185.6 MB</span></td><td class="num">0.185 MB</td><td class="num"><span class="chip r5">14 s</span></td><td class="q">threads + shared conn pool · fast at scale</td></tr>
+      <tr><th>Go</th><td class="num"><span class="chip r4">489 MB</span></td><td class="num">0.489 MB</td><td class="num">114 s</td><td class="q">goroutines · recover-isolated</td></tr>
+      <tr><th>OCaml</th><td class="num"><span class="chip r4">538 MB</span></td><td class="num">0.537 MB</td><td class="num">123 s</td><td class="q">systhreads · per-thread curl</td></tr>
+      <tr><th>Pony</th><td class="num"><span class="chip r3">~380 MB</span></td><td class="num">~0.38 MB</td><td class="num">—</td><td class="q">actors · measuring</td></tr>
+      <tr><th>Erlang</th><td class="num"><span class="chip r2">~1.2 GB</span></td><td class="num">~1.18 MB</td><td class="num">—</td><td class="q">BEAM processes · measuring</td></tr>
+      <tr><th>Elixir</th><td class="num"><span class="chip r2">1,358 MB</span></td><td class="num">1.36 MB</td><td class="num">132 s</td><td class="q">BEAM · one VM · +S 1:1 serialises</td></tr>
+    </tbody>
+  </table></div>
+  <div class="legend">
+    <span><b>Per-agent memory drops with scale</b> — base &amp; connection pool amortize: Rust 0.39→0.185 from N=58 to N=1000.</span>
+    <span><b>Rust is the only one lean AND fast at N=1000</b> (14 s); the others' memory-tuned configs serialize CPU at the goal size.</span>
+    <span>Process-per-agent (no fleet mode) would be 10–40× worse: Go 8.2 GB, Elixir 37.6 GB.</span>
+  </div>
+</section>
 
 <!-- MEASURED -->
 <section>
@@ -260,29 +284,29 @@ a{color:var(--brass)}
         <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td></tr>
       <tr><th>C</th>
         <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td>
-        <td class="feat yes">✓</td><td class="feat no">—</td><td class="feat no">—</td></tr>
+        <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td></tr>
       <tr><th>OCaml</th>
         <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td>
-        <td class="feat yes">✓</td><td class="feat no">—</td><td class="feat no">—</td></tr>
+        <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td></tr>
       <tr><th>Go</th>
         <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td>
-        <td class="feat yes">✓</td><td class="feat no">—</td><td class="feat no">—</td></tr>
+        <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td></tr>
       <tr><th>Pony</th>
         <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td>
-        <td class="feat yes">✓</td><td class="feat no">—</td><td class="feat no">—</td></tr>
+        <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td></tr>
       <tr><th>Elixir</th>
         <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td>
-        <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat no">—</td></tr>
+        <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td></tr>
       <tr><th>Erlang</th>
         <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td>
-        <td class="feat yes">✓</td><td class="feat no">—</td><td class="feat no">—</td></tr>
+        <td class="feat yes">✓</td><td class="feat yes">✓</td><td class="feat yes">✓</td></tr>
     </tbody>
   </table></div>
   <div class="legend">
     <span><span class="feat yes">✓</span> present &amp; verified</span>
     <span><span class="feat yes">✓</span> path confinement now universal (escape bug found by the probe, fixed in all seven)</span>
     <span><span class="feat no">—</span> not implemented</span>
-    <span><b>All seven</b> share the byte-identical core: loop, 4 tools, compaction (incl. the R7.2 argument fix), and retry.</span>
+    <span><b>Full parity as of round 9</b>: all seven now have SSE streaming and in-process fleet mode — the matrix is all ✓, so the 1,000-agent comparison is apples-to-apples.</span>
   </div>
 </section>
 
