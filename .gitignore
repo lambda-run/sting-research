@@ -24,3 +24,4 @@ bench/conformance/vc
 bench/conformance/out-*
 bench/conformance/.lock
 *.log
+.claude/worktrees/
