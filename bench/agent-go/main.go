@@ -506,17 +506,13 @@ func assembleSSE(stream io.Reader) (Response, error) {
 
 // backoff sleeps 2^attempt seconds, capped at maxBackoff.
 func backoff(attempt int) {
-	d := time.Duration(1<<uint(attempt)) * time.Second
-	if d > maxBackoff {
-		d = maxBackoff
-	}
-	time.Sleep(d)
+	time.Sleep(min(time.Duration(1<<uint(attempt))*time.Second, maxBackoff))
 }
 
-// truncate caps s at max bytes, appending a marker when it had to cut.
-func truncate(s string, max int) string {
-	if len(s) > max {
-		return s[:max] + truncSuffix
+// truncate caps s at limit bytes, appending a marker when it had to cut.
+func truncate(s string, limit int) string {
+	if len(s) > limit {
+		return s[:limit] + truncSuffix
 	}
 	return s
 }
