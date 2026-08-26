@@ -140,7 +140,7 @@ footer b{color:var(--muted)}
   <div class="scroll"><table>
     <thead><tr><th>Axis</th><th>Rust</th><th>C</th><th>OCaml</th><th>Go</th><th>Pony</th><th>Elixir</th><th>Erlang</th><th>Nim*</th></tr></thead>
     <tbody>
-      <tr><th>Memory (fleet)</th><td><span class="s g10">10</span></td><td><span class="s g8">9</span></td><td><span class="s g6">6.5</span></td><td><span class="s g6">7</span></td><td><span class="s g4">3.5</span></td><td><span class="s g4">4</span></td><td><span class="s g4">4.5</span></td><td><span class="s g8">8.5</span></td></tr>
+      <tr><th>Memory (fleet)</th><td><span class="s g10">10</span></td><td><span class="s g8">9</span></td><td><span class="s g6">6.5</span></td><td><span class="s g6">7</span></td><td><span class="s g4">3.5</span></td><td><span class="s g4">4</span></td><td><span class="s g4">4.5</span></td><td><span class="s g4">4.5</span></td></tr>
       <tr><th>Artifact size</th><td><span class="s g8">9</span></td><td><span class="s g6">7</span></td><td><span class="s g6">6.5</span></td><td><span class="s g6">7</span></td><td><span class="s g6">6.5</span></td><td><span class="s g4">4.5</span></td><td><span class="s g4">5</span></td><td><span class="s g8">8</span></td></tr>
       <tr><th>Compile time</th><td><span class="s g2">3</span></td><td><span class="s g10">10</span></td><td><span class="s g8">9.5</span></td><td><span class="s g6">7</span></td><td><span class="s g4">5.5</span></td><td><span class="s g8">8</span></td><td><span class="s g10">10</span></td><td><span class="s g6">6</span></td></tr>
       <tr><th>Dev ease</th><td><span class="s g6">7</span></td><td><span class="s g4">5</span></td><td><span class="s g6">7.5</span></td><td><span class="s g8">9</span></td><td><span class="s g4">4.5</span></td><td><span class="s g8">8</span></td><td><span class="s g4">4</span></td><td><span class="s g6">6.5</span></td></tr>
@@ -154,7 +154,7 @@ footer b{color:var(--muted)}
   <div class="notes">
     <div class="note"><h4>The Pony correction</h4><p>Its actor model — per-actor GC, no global pause, static data-race freedom — is a genuine <b>9/10</b>, buried before. But its memory at N=1000 is the <b>worst measured</b> (1.44 MB/agent). Strong on model, weak on memory; the two are scored separately now.</p></div>
     <div class="note"><h4>Type completeness splits the field</h4><p>OCaml 10, Rust 9.5 (sum types, exhaustive matching, no null) vs Go 4, C 2, Elixir/Erlang 3.5 (dynamic). This is <b>why Go shipped a retry bug</b> the typed languages couldn't — and why Rust caught its own.</p></div>
-    <div class="note"><h4>Nim, the eighth</h4><p>Compiles through C: <b>178 KB binary, 2.3 MB solo</b> — C/Rust tier on footprint, with real memory safety. Conformance PASS, 22/22. Its 1,000-fleet number is measuring now.</p></div>
+    <div class="note"><h4>Nim, the eighth</h4><p>Compiles through C: <b>170 KB binary, 2.4 MB solo</b> — C/Rust tier <i>solo</i>, ARC memory management with value-semantics clarity. But at fleet scale <b>1.0 MB/agent (measured N=200)</b> — per-thread TLS client — so ~1 GB extrapolated at N=1000, mid-pack; the 1000-thread model strained in testing. Solo footprint ≠ fleet density. Conformance PASS, 22/22. "Between Rust and C: closer to C on numbers, closer to Rust on ergonomics."</p></div>
   </div>
 </section>
 
@@ -170,6 +170,6 @@ footer b{color:var(--muted)}
 
 <footer>
   <p><b>Verdict.</b> Feature-parity is settled — all eight do the job. That leaves memory, run/spawn, and iteration, where <b>Rust wins two of three</b> and loses only compile time, a one-time development cost now that the design is proven. Choose <b>Go</b> while the agent is still changing shape; choose <b>Rust</b> to run the fleet. The BEAM pair (Elixir, Erlang) win on fault-tolerance if uptime outranks footprint.</p>
-  <p style="color:var(--faint);font-size:12.5px;margin-top:9px">Measured on one 16-core Linux box, 2026-08-26. Full data: MEASUREMENTS.md (M1–M17); ratings: docs/rating-audit.md (independent). *Nim added this round; fleet number pending.</p>
+  <p style="color:var(--faint);font-size:12.5px;margin-top:9px">Measured on one 16-core Linux box, 2026-08-26. Full data: MEASUREMENTS.md (M1–M17); ratings: docs/rating-audit.md (independent). *Nim added this round; solo 2.4MB (C-tier), fleet ~1MB/agent (mid-pack).</p>
 </footer>
 </div>

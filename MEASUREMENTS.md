@@ -375,9 +375,20 @@ The pass rate (1000/1000) and per-agent trend are the solid signal.
 Nim (agent-nim): compiles through C via gcc, ARC/ORC memory. Conformance PASS,
 22/22, source-pure. Binary 178 KB, solo PSS 2.3 MB — C/Rust tier on footprint
 with real memory safety (a middle path between C's manual memory and Rust's
-borrow checker). N=1000 fleet number measuring separately. Answers the user's
-"Nim is surprisingly good sometimes" — on footprint, confirmed: it lands with
-the native-thread leaders, not the runtime-heavy pack.
+borrow checker). Answers "Nim is surprisingly good sometimes":
+SOLO footprint confirmed C-tier (2.4M). But FLEET is a different story —
+measured N=200 = 200MB, exactly 1.0 MB/agent (per-thread OpenSSL TLS client
+dominates), extrapolating to ~1GB at N=1000 (mid-pack, ~BEAM tier); the
+thread-per-agent model STRAINED at N=1000 (two 1000-agent runs failed/timed out,
+where Rust's shared-pool threads do 1000 in 14s). Build flags that won:
+`nim c -d:release -d:danger --opt:size --mm:arc --threads:on -d:ssl -d:useMalloc
+--passC:-flto --passL:-flto --passL:-s` (ARC beat ORC: acyclic data, no cycle
+collector needed). 170KB binary, 429 LOC. Verdict: "between Rust and C — closer
+to C on solo numbers, closer to Rust on ergonomics (ARC = deterministic
+manual-free memory, value-semantics clarity), at the cost of one sharp stdlib
+edge" (Nim 1.6 startProcess is fork-based and deadlocks under threads; fixed
+with posix_spawn — a genuine footgun the C impl sidesteps). So: great SOLO agent,
+mid-pack at fleet density.
 
 C arena/typed-handle rewrite (conformance PASS + 22/22 held; internal
 memory-layer change, wire frozen). The structures.md answer to "can C have type
