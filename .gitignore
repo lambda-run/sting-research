@@ -25,3 +25,34 @@ bench/conformance/out-*
 bench/conformance/.lock
 *.log
 .claude/worktrees/
+
+# --- built agent binaries (rebuildable from source) ---
+bench/agent-go/agent-go
+bench/agent-go/minimal
+bench/agent-go/minagent
+bench/agent-go/minagent2
+bench/agent-rs/target/
+bench/agent-c/minagent-c
+bench/agent-c/test-c
+bench/agent-ml/minagent-ml
+bench/agent-ml/_build/
+bench/agent-ex/minagent-ex
+bench/agent-ex/_build/
+bench/agent-ex/deps/
+bench/agent-pony/bin/
+bench/agent-pony/_corral/
+bench/agent-pony/_repos/
+bench/agent-erl/minagent-erl
+bench/agent-nim/minagent-nim
+bench/agent-nim/*.c
+bench/agent-nim/nimcache/
+# --- conformance/validation scratch (harness .py stays tracked) ---
+bench/conformance/cf-*/
+bench/conformance/pe-fleet/
+bench/conformance/cw-*/
+bench/conformance/vwork-*/
+bench/conformance/vcap-*/
+bench/conformance/work-*/
+bench/conformance/cap-*/
+bench/conformance/out-*
+bench/conformance/vout.txt
