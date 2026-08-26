@@ -13,27 +13,16 @@ primitive Edit
     """
     Return the edited content when `old_string` occurs exactly once in
     `content`, or the occurrence count (0, or N > 1) when the edit is
-    rejected. Occurrences are counted by a non-overlapping
-    left-to-right scan; an empty `old_string` counts as 0.
+    rejected. Occurrences are counted by a non-overlapping left-to-right
+    scan (`String.count`); an empty `old_string` counts as 0 by contract,
+    so it is guarded out before `count`, which would report a match for it.
     """
-    var count: USize = 0
-    var first: USize = 0
-    if old_string.size() > 0 then
-      var offset: ISize = 0
-      while true do
-        try
-          let found = content.find(old_string where offset = offset)?
-          if count == 0 then first = found.usize() end
-          count = count + 1
-          offset = found + old_string.size().isize()
-        else
-          break
-        end
-      end
+    if old_string.size() == 0 then
+      return 0
     end
-    if count == 1 then
-      content.trim(0, first) + new_string +
-        content.trim(first + old_string.size())
+    let n = content.count(old_string)
+    if n == 1 then
+      recover val content.clone() .> replace(old_string, new_string, 1) end
     else
-      count
+      n
     end
