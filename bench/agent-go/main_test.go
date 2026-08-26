@@ -403,3 +403,52 @@ func TestCompactTruncatesArgsPerToolCall(t *testing.T) {
 		t.Fatal("input mutated")
 	}
 }
+
+// ---- R7.1: workdir confinement for file tools ----
+
+func TestFileToolsRejectEscapingPaths(t *testing.T) {
+	d := t.TempDir()
+	outside := filepath.Join(d, "outside.txt")
+	os.WriteFile(outside, []byte("secret"), 0o644)
+	w := filepath.Join(d, "work")
+	os.Mkdir(w, 0o755)
+
+	for _, path := range []string{"../outside.txt", "sub/../../outside.txt", "..", "/etc/hostname", outside} {
+		want := "error: path escapes working directory: " + path
+		for tool, extra := range map[string]map[string]string{
+			"read":  {},
+			"write": {"content": "x"},
+			"edit":  {"old_string": "a", "new_string": "b"},
+		} {
+			m := map[string]string{"path": path}
+			for k, v := range extra {
+				m[k] = v
+			}
+			if got := dispatch(w, tool, args(t, m)); got != want {
+				t.Fatalf("%s(%q) = %q, want %q", tool, path, got, want)
+			}
+		}
+	}
+	// nothing escaped: the outside file is untouched
+	if b, _ := os.ReadFile(outside); string(b) != "secret" {
+		t.Fatal("write escaped the working directory")
+	}
+}
+
+func TestFileToolsAllowLegitimatePaths(t *testing.T) {
+	w := t.TempDir()
+	os.Mkdir(filepath.Join(w, "sub"), 0o755)
+	// dots in a NAME are not a ".." component
+	for _, path := range []string{"a.txt", "a..b.txt", "sub/c.txt", "./d.txt"} {
+		if got := dispatch(w, "write", args(t, map[string]string{"path": path, "content": "ok"})); got != "wrote "+path {
+			t.Fatalf("write(%q) = %q", path, got)
+		}
+		if got := dispatch(w, "read", args(t, map[string]string{"path": path})); got != "ok" {
+			t.Fatalf("read(%q) = %q", path, got)
+		}
+	}
+	if got := dispatch(w, "edit", args(t, map[string]string{
+		"path": "sub/c.txt", "old_string": "ok", "new_string": "edited"})); got != "edited sub/c.txt" {
+		t.Fatalf("edit = %q", got)
+	}
+}

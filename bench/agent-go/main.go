@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -176,8 +177,23 @@ func runBash(cwd, cmd string) string {
 	return string(out)
 }
 
+// safeJoin honors the advertised "relative path" contract for the file tools
+// (R7.1): it rejects absolute paths and any ".." component BEFORE joining, so
+// the model cannot reach outside the working directory. The error text is the
+// in-band tool result the model sees. bash stays unconfined by design.
+func safeJoin(cwd, path string) (string, error) {
+	if filepath.IsAbs(path) || slices.Contains(strings.Split(path, "/"), "..") {
+		return "", fmt.Errorf("error: path escapes working directory: %s", path)
+	}
+	return filepath.Join(cwd, path), nil
+}
+
 func readFile(cwd, path string) string {
-	b, err := os.ReadFile(filepath.Join(cwd, path))
+	p, err := safeJoin(cwd, path)
+	if err != nil {
+		return err.Error()
+	}
+	b, err := os.ReadFile(p)
 	if err != nil {
 		return "error: " + err.Error()
 	}
@@ -185,7 +201,11 @@ func readFile(cwd, path string) string {
 }
 
 func writeFile(cwd, path, content string) string {
-	if err := os.WriteFile(filepath.Join(cwd, path), []byte(content), 0o644); err != nil {
+	p, err := safeJoin(cwd, path)
+	if err != nil {
+		return err.Error()
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 		return "error: " + err.Error()
 	}
 	return "wrote " + path
@@ -194,7 +214,10 @@ func writeFile(cwd, path, content string) string {
 // editFile replaces old with new in the file at path, requiring old to occur
 // exactly once so a fuzzy or ambiguous patch can never be applied silently.
 func editFile(cwd, path, old, new string) string {
-	p := filepath.Join(cwd, path)
+	p, err := safeJoin(cwd, path)
+	if err != nil {
+		return err.Error()
+	}
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return "error: " + err.Error()
@@ -365,7 +388,24 @@ func truncate(s string, max int) string {
 
 // ---- the agent loop ----
 
+// tuneRuntime applies the §11 footprint defaults for this tiny
+// single-goroutine process: one P, and GC driven purely by a small soft
+// memory limit instead of the proportional GOGC target (measured: peak RSS
+// ~12MB -> ~8MB solo, ~6.4MB -> ~2.7MB per-agent fleet PSS). Explicit
+// GOMAXPROCS/GOGC/GOMEMLIMIT environment variables always win; the limit is
+// soft, so worst case is extra GC work, never an OOM.
+func tuneRuntime() {
+	if os.Getenv("GOMAXPROCS") == "" {
+		runtime.GOMAXPROCS(1)
+	}
+	if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetGCPercent(-1)
+		debug.SetMemoryLimit(4 << 20)
+	}
+}
+
 func main() {
+	tuneRuntime()
 	cwd := flag.String("C", ".", "working directory")
 	model := flag.String("m", "stealth/ox-alpha", "model")
 	maxTurns := flag.Int("turns", 20, "max turns")

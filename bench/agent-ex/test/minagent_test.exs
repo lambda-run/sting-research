@@ -51,6 +51,36 @@ defmodule MinagentTest do
     assert File.read!(Path.join(dir, "f.txt")) == "x y x"
   end
 
+  test "R7.1: file tools reject paths that escape the workdir; bash stays unconfined", ctx do
+    dir = tmp!(ctx)
+    File.write!(Path.join(dir, "f.txt"), "hello")
+    call = fn tool, args -> Minagent.Tools.dispatch(dir, tool, Jason.encode!(args)) end
+
+    for {tool, extra} <- [
+          {"read", %{}},
+          {"write", %{content: "pwned"}},
+          {"edit", %{old_string: "a", new_string: "b"}}
+        ],
+        bad <- ["../escape.txt", "/tmp/abs-escape.txt", "sub/../../escape.txt"] do
+      assert call.(tool, Map.put(extra, :path, bad)) ==
+               "error: path escapes working directory: " <> bad
+    end
+
+    refute File.exists?(Path.join(Path.dirname(dir), "escape.txt"))
+    refute File.exists?("/tmp/abs-escape.txt")
+
+    # legit relative paths still work, including nested ones
+    File.mkdir_p!(Path.join(dir, "sub"))
+    assert call.("write", %{path: "sub/g.txt", content: "ok"}) == "wrote sub/g.txt"
+    assert call.("read", %{path: "sub/g.txt"}) == "ok"
+
+    assert call.("edit", %{path: "f.txt", old_string: "hello", new_string: "hi"}) ==
+             "edited f.txt"
+
+    # bash is unconfined by design
+    assert call.("bash", %{cmd: "echo -n confined-no"}) == "confined-no"
+  end
+
   # ---- F5: compaction ----
 
   defp history(sys, u1, groups, tail), do: [sys, u1] ++ List.flatten(groups) ++ tail

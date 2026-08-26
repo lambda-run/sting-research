@@ -331,6 +331,20 @@ static char *tool_edit(const char *cwd, const char *rel, const char *old, const 
 	return rc ? str_fmt("error: write %s failed", rel) : str_fmt("edited %s", rel);
 }
 
+/* R7.1: the file tools are confined to the working directory. A path escapes
+ * when it is absolute or any component is ".."; anything else joins under
+ * cwd. (bash is deliberately unconfined, as in every other agent.) */
+static bool path_escapes(const char *rel) {
+	if (rel[0] == '/') return true;
+	for (const char *p = rel; *p;) {
+		const char *seg = p;
+		while (*p && *p != '/') p++;
+		if (p - seg == 2 && seg[0] == '.' && seg[1] == '.') return true;
+		while (*p == '/') p++;
+	}
+	return false;
+}
+
 /* Executes one tool call. Owned result string, never NULL; every failure is
  * reported in-band so the model can react to it. */
 static char *tool_dispatch(const char *cwd, const char *name, const char *args_json) {
@@ -344,8 +358,11 @@ static char *tool_dispatch(const char *cwd, const char *name, const char *args_j
 	const char *path = json_get_str(args, "path") ?: "";
 	const char *old = json_get_str(args, "old_string"),
 		   *new_ = json_get_str(args, "new_string");
+	bool file_tool = !strcmp(name, "read") || !strcmp(name, "write") || !strcmp(name, "edit");
 	char *out;
 	if (!strcmp(name, "bash")) out = tool_bash(cwd, cmd ? cmd : "");
+	else if (file_tool && path_escapes(path))
+		out = strdup("error: path escapes working directory");
 	else if (!strcmp(name, "read"))
 		out = (out = file_read(cwd, path, NULL))
 			  ? out
@@ -697,6 +714,24 @@ int main(void) {
 	r = tool_dispatch(d, "edit",
 			  "{\"path\":\"nope.txt\",\"old_string\":\"a\",\"new_string\":\"b\"}");
 	CHECK(!strncmp(r, "error: ", 7), "edit: missing file");
+	free(r);
+
+	/* R7.1: file tools stay confined to the -C directory */
+	unlink("/tmp/escape.txt");
+	r = tool_dispatch(d, "write", "{\"path\":\"../escape.txt\",\"content\":\"x\"}");
+	CHECK(!strcmp(r, "error: path escapes working directory"), "confine: ../ write rejected");
+	free(r);
+	CHECK(access("/tmp/escape.txt", F_OK) != 0, "confine: nothing written outside workdir");
+	r = tool_dispatch(d, "read", "{\"path\":\"/etc/passwd\"}");
+	CHECK(!strcmp(r, "error: path escapes working directory"),
+	      "confine: absolute read rejected");
+	free(r);
+	r = tool_dispatch(d, "edit",
+			  "{\"path\":\"a/../f.txt\",\"old_string\":\"a\",\"new_string\":\"b\"}");
+	CHECK(!strcmp(r, "error: path escapes working directory"), "confine: inner .. rejected");
+	free(r);
+	r = tool_dispatch(d, "read", "{\"path\":\"./f.txt\"}");
+	CHECK(r && !strncmp(r, "aaa", 3), "confine: legit relative path still works");
 	free(r);
 
 	/* F5 case 0 (§7): step 1 is unconditional — old tool results shrink

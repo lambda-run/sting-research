@@ -74,36 +74,53 @@ defmodule Minagent.Tools do
   end
 
   defp run("read", cwd, args) do
-    case File.read(Path.join(cwd, args["path"] || "")) do
-      {:ok, contents} -> contents
-      {:error, reason} -> file_error(reason)
-    end
+    confined(cwd, args["path"] || "", fn path ->
+      case File.read(path) do
+        {:ok, contents} -> contents
+        {:error, reason} -> file_error(reason)
+      end
+    end)
   end
 
   defp run("write", cwd, args) do
-    case File.write(Path.join(cwd, args["path"] || ""), args["content"] || "") do
-      :ok -> "wrote " <> args["path"]
-      {:error, reason} -> file_error(reason)
-    end
+    confined(cwd, args["path"] || "", fn path ->
+      case File.write(path, args["content"] || "") do
+        :ok -> "wrote " <> args["path"]
+        {:error, reason} -> file_error(reason)
+      end
+    end)
   end
 
   defp run("edit", cwd, args) do
-    path = Path.join(cwd, args["path"] || "")
     old = args["old_string"] || ""
     new = args["new_string"] || ""
 
-    with {:ok, contents} <- File.read(path),
-         {:unique, [_]} <- {:unique, matches(contents, old)},
-         :ok <- File.write(path, :binary.replace(contents, old, new)) do
-      "edited " <> args["path"]
-    else
-      {:error, reason} -> file_error(reason)
-      {:unique, []} -> "error: old_string not found"
-      {:unique, many} -> "error: old_string is not unique (#{length(many)} matches)"
-    end
+    confined(cwd, args["path"] || "", fn path ->
+      with {:ok, contents} <- File.read(path),
+           {:unique, [_]} <- {:unique, matches(contents, old)},
+           :ok <- File.write(path, :binary.replace(contents, old, new)) do
+        "edited " <> args["path"]
+      else
+        {:error, reason} -> file_error(reason)
+        {:unique, []} -> "error: old_string not found"
+        {:unique, many} -> "error: old_string is not unique (#{length(many)} matches)"
+      end
+    end)
   end
 
   defp run(name, _cwd, _args), do: "unknown tool " <> name
+
+  # R7.1: file tools honor their advertised "relative path" contract — reject
+  # absolute paths and any ".." component before joining onto cwd, so a model
+  # (or a sibling fleet agent's model) cannot reach outside its workdir.
+  # bash stays unconfined by design.
+  defp confined(cwd, raw, fun) do
+    if Path.type(raw) == :relative and ".." not in Path.split(raw) do
+      fun.(Path.join(cwd, raw))
+    else
+      "error: path escapes working directory: " <> raw
+    end
+  end
 
   # :binary.matches/2 rejects an empty pattern; treat it as "not found".
   defp matches(_contents, ""), do: []

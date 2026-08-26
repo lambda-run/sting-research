@@ -19,7 +19,12 @@ defmodule Minagent.MixProject do
     [
       main_module: Minagent,
       name: "minagent-ex",
-      emu_args: "+S 2:2 +sbwt none +sbwtdcpu none +sbwtdio none"
+      # Footprint tuning (§11): one scheduler + one dirty scheduler of each
+      # kind (the agent is IO-bound), no scheduler busy-wait, and small
+      # process/port tables (defaults reserve for 262k processes; a 12-agent
+      # fleet uses ~200). Worth ~20MB PSS vs untuned defaults.
+      emu_args:
+        "+S 1:1 +SDcpu 1:1 +SDio 1 +sbwt none +sbwtdcpu none +sbwtdio none +P 4096 +Q 1024"
     ]
   end
 

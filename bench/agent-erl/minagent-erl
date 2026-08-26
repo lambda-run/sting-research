@@ -1,5 +1,17 @@
 #!/usr/bin/env escript
+%%! +S 1:1 +P 1024 +Q 1024 +A 1 +sbwt none +sbwtdcpu none +sbwtdio none +hms 46 +hmbs 46
 %%% minagent-erl — a minimal coding agent in pure Erlang (no Elixir, no deps).
+%%%
+%%% Footprint (round 8, UPGRADE.md §11): the emulator-args line above trades the
+%%% single-agent process's unused parallelism for a much smaller VM floor. On a
+%%% 16-core box the default 16 schedulers each carve out their own allocator
+%%% carriers; a single-agent, sequential loop needs exactly one. +S 1:1 collapses
+%%% those carve-outs (the dominant win); +P/+Q shrink the pre-allocated process
+%%% and port tables from ~1M/64K entries to 1024 (70 procs, a handful of ports
+%%% suffice); +sbwt* stop schedulers busy-spinning; +hms/+hmbs give processes a
+%%% small minimum heap. None of this touches the wire bytes or tool behaviour —
+%%% only how the BEAM lays out memory. (Shrinking allocator carriers directly,
+%%% e.g. +MBlmbcs, backfires: more, smaller carriers raise PSS, so we don't.)
 %%%
 %%% The claim that an agent is just HTTP + tool-calling + JSON, taken literally
 %%% on the BEAM with only OTP applications loaded: it speaks the OpenRouter

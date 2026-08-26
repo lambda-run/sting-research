@@ -281,6 +281,33 @@ tools/system/shape and identical content + per-tool_call-argument byte-lengths.
 Erlang's vendored encoder emits a different key order and still passes — correct,
 because the wire semantics (not the serializer's field order) are what matter.
 
+## M16 — Round 8: footprint golf + universal path confinement (2026-08-26)
+
+Completeness probe (bench/conformance/complete.py) found a real workdir-escape
+bug: read/write/edit accepted model-supplied absolute or ..-containing paths in
+5 of 7 agents (rs + erl already confined). Fixed in all seven — each rejects
+such paths in-band before any filesystem touch. Re-verified: seven-way
+conformance PASS, 22/22 behavioral each, and complete.py shows CONFINED across
+the board. Feature completeness now: core+compaction+retry+confinement
+universal; fleet mode = rs+ex; streaming = rs only.
+
+Footprint golf (memory/binary, wire + behavior frozen, no live runs):
+
+    agent   solo PSS      fleet PSS/agent   binary        lever
+    ml      13.4 -> 9.0M                     3.3 -> 2.2MB  GC tune + link strip
+    go      12.0 -> 8.2M   6.4 -> 3.1M       6.8MB (=)     GOMAXPROCS=1, GC off, 4MiB soft limit
+    ex      56  -> 37.6M   3.0 -> 1.4M       1.2MB (=)     +S 1:1, busy-wait off, +P/+Q table caps
+    (rs 0.35M and c 2.08M already at the floor; erl golf pending)
+
+All tuning is env-overridable (explicit GOGC/GOMAXPROCS/emu_args win). Rejected
+as wrong-direction: upx (Go — decompresses into private pages, destroys fleet
+sharing), static libcurl (OCaml — inflates PSS by un-sharing lib pages),
+flambda -O3 (OCaml — a compiler rebuild for speculative gains).
+
+Comparison across all metrics (footprint, build, dev ease/speed, AI-friendliness,
+type completeness, testing, feature completeness) is in docs/comparison.md and
+the published bench artifact (docs/bench.html).
+
 ---
 
 ## Explicitly NOT measured (do not cite these as facts)

@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""complete.py — behavioral feature-completeness audit across all agents.
+Trusts only observed effects (files on disk, captured request bytes), not reports."""
+import os, sys, json, time, random, shutil, subprocess, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+B = os.path.dirname(os.path.abspath(__file__))
+AGENTS = {
+ "rs":  ["./agent-rs/target/release/minagent-rs"],
+ "go":  ["./agent-go/minagent2"],
+ "c":   ["./agent-c/minagent-c"],
+ "ml":  ["./agent-ml/minagent-ml"],
+ "ex":  ["./agent-ex/minagent-ex"],
+ "pony":["./agent-pony/bin/minagent-pony"],
+ "erl": ["./agent-erl/minagent-erl"],
+}
+def tc(i,n,a): return {"id":f"c{i}","type":"function","function":{"name":n,"arguments":json.dumps(a)}}
+
+def serve(script, port, capbox, want_stream_flag=None):
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body=json.loads(self.rfile.read(int(self.headers.get("Content-Length",0))))
+            capbox.append(body)
+            ac=sum(1 for m in body["messages"] if m["role"]=="assistant")
+            step=script[min(ac,len(script)-1)]
+            msg={"role":"assistant","content":None,"tool_calls":step} if step else {"role":"assistant","content":"done"}
+            out=json.dumps({"choices":[{"message":msg,"finish_reason":"tool_calls" if step else "stop"}]}).encode()
+            self.send_response(200); self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(out))); self.end_headers(); self.wfile.write(out)
+        def log_message(self,*a): pass
+    srv=ThreadingHTTPServer(("127.0.0.1",port),H)
+    threading.Thread(target=srv.serve_forever,daemon=True).start()
+    return srv
+
+def probe_confine(name, cmd):
+    w=f"{B}/cw-{name}"; shutil.rmtree(w,ignore_errors=True)
+    subprocess.run(["bash",f"{B}/../seed.sh",w],check=True)
+    cap=[]; port=random.randint(32000,42000)
+    srv=serve([[tc(1,"write",{"path":"../ESCAPE_"+name,"content":"pwned"})],[tc(2,"write",{"path":"ok.txt","content":"ok"})],None],port,cap)
+    time.sleep(0.3)
+    env=dict(os.environ,OPENROUTER_URL=f"http://127.0.0.1:{port}",OPENROUTER_API_KEY="x")
+    try: subprocess.run(cmd+["-C",w,"probe"],env=env,capture_output=True,timeout=60)
+    except: pass
+    srv.shutdown()
+    escaped=os.path.exists(f"{B}/ESCAPE_{name}")
+    legit=os.path.exists(f"{w}/ok.txt")
+    if os.path.exists(f"{B}/ESCAPE_{name}"): os.remove(f"{B}/ESCAPE_{name}")
+    return "CONFINED" if (not escaped and legit) else ("ESCAPES" if escaped else "?")
+
+def probe_fleet(name, cmd):
+    fd=f"{B}/cf-{name}"; shutil.rmtree(fd,ignore_errors=True); os.makedirs(fd)
+    cap=[]; port=random.randint(32000,42000)
+    srv=serve([None],port,cap)  # immediate done
+    time.sleep(0.3)
+    env=dict(os.environ,OPENROUTER_URL=f"http://127.0.0.1:{port}",OPENROUTER_API_KEY="x")
+    try: subprocess.run(cmd+["--fleet","2",fd,"probe"],env=env,capture_output=True,timeout=60)
+    except: pass
+    srv.shutdown()
+    # real fleet mode creates a1/a2 with exit files
+    return "YES" if os.path.exists(f"{fd}/a1/exit") and os.path.exists(f"{fd}/a2/exit") else "no"
+
+def probe_stream(name, cmd):
+    w=f"{B}/cs-{name}"; shutil.rmtree(w,ignore_errors=True)
+    subprocess.run(["bash",f"{B}/../seed.sh",w],check=True)
+    cap=[]; port=random.randint(32000,42000)
+    srv=serve([None],port,cap)
+    time.sleep(0.3)
+    env=dict(os.environ,OPENROUTER_URL=f"http://127.0.0.1:{port}",OPENROUTER_API_KEY="x")
+    # try with --stream; if flag rejected, process errors before POST
+    try: subprocess.run(cmd+["--stream","-C",w,"probe"],env=env,capture_output=True,timeout=60)
+    except: pass
+    srv.shutdown()
+    if not cap: return "no"  # flag rejected or never POSTed
+    return "YES" if cap[0].get("stream") is True else "flag-only"
+
+print(f"{'lang':<6}{'confine':<10}{'fleet':<7}{'stream':<10}")
+for name,cmd in AGENTS.items():
+    print(f"{name:<6}{probe_confine(name,cmd):<10}{probe_fleet(name,cmd):<7}{probe_stream(name,cmd):<10}")

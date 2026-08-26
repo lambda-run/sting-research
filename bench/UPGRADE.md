@@ -149,3 +149,16 @@ R7.6 (LOW, agent-rs): make fleet isolation real — either catch_unwind per
 Freeze note: R7.2 deliberately CHANGES the wire (compaction) contract — it is
 a spec correction, re-baselined for all six. R7.1/3/4/5/6 are agent-rs-only
 and must NOT change single-agent non-stream wire bytes except where R7.2 does.
+
+## 11. ROUND 8 — FOOTPRINT golf (memory/binary/startup), behavior + wire frozen
+NOT code-golf — do NOT undo §8's readability. Target the runtime footprint:
+peak memory, artifact size, startup time, whatever your runtime exposes
+(build/link flags, GC/scheduler tuning, lazy-loading, stripping). Keep the code
+readable.
+Hard freeze (I verify mechanically): the conformance byte-length profile
+(six-way diff PASS vs cap-go) and all 22 validation checks UNCHANGED; CLI, env,
+exit codes unchanged. Keep offline unit tests passing (you may tighten them but
+not delete coverage). No new deps, no live runs. Report before/after LOC
+(source only, excl. tests) and before/after solo [mem] PSS from a mock run.
+Don't sacrifice correctness or the freeze for a smaller number — a golf that
+breaks conformance is a fail, not a submission.

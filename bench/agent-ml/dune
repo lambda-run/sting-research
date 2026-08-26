@@ -6,6 +6,9 @@
 (executable
  (name main)
  (modules main)
+ ; -ccopt -s: strip symbols at link time — debug info is a third of the binary
+ (link_flags
+  (-ccopt -s))
  (libraries agent yojson curl unix))
 
 (test

@@ -15,4 +15,9 @@ val specs : Yojson.Safe.t
 
 val dispatch : cwd:string -> name:string -> args_json:string -> string
 (** Execute one tool call. [args_json] is the raw arguments string from the
-    model; every outcome, including bad input, is a result string. *)
+    model; every outcome, including bad input, is a result string.
+
+    The file tools (read/write/edit) are confined to [cwd] (UPGRADE.md §10
+    R7.1): an absolute [path] or one containing a [".."] component is rejected
+    with ["error: path escapes working directory: ..."]. bash is unconfined by
+    design. *)

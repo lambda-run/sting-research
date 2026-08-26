@@ -70,6 +70,16 @@ let specs : Yojson.Safe.t =
 
 (* ---- execution ---- *)
 
+(* R7.1: confine the file tools to the workdir — "relative path" is the
+   advertised contract, so absolute paths and any ".." component are rejected
+   with a tool error before the cwd join. bash stays unconfined by design. *)
+let confined path k =
+  let has_parent_component =
+    List.exists (( = ) "..") (String.split_on_char '/' path)
+  in
+  if Filename.is_relative path && not has_parent_component then k path
+  else "error: path escapes working directory: " ^ path
+
 let run_bash ~cwd cmd =
   (* run under bash with cwd set; capture stdout and stderr combined *)
   let ic =
@@ -123,15 +133,18 @@ let dispatch ~cwd ~name ~args_json =
       let arg key = Message.string_member key args in
       match of_name name with
       | Some Bash -> run_bash ~cwd (arg "cmd")
-      | Some Read -> (
-          try Util.read_file (cwd // arg "path")
-          with Sys_error e -> "error: " ^ e)
-      | Some Write -> (
-          try
-            Util.write_file (cwd // arg "path") (arg "content");
-            "wrote " ^ arg "path"
-          with Sys_error e -> "error: " ^ e)
+      | Some Read ->
+          confined (arg "path") (fun path ->
+              try Util.read_file (cwd // path)
+              with Sys_error e -> "error: " ^ e)
+      | Some Write ->
+          confined (arg "path") (fun path ->
+              try
+                Util.write_file (cwd // path) (arg "content");
+                "wrote " ^ path
+              with Sys_error e -> "error: " ^ e)
       | Some Edit ->
-          edit ~cwd ~path:(arg "path") ~old_string:(arg "old_string")
-            ~new_string:(arg "new_string")
+          confined (arg "path") (fun path ->
+              edit ~cwd ~path ~old_string:(arg "old_string")
+                ~new_string:(arg "new_string"))
       | None -> "unknown tool " ^ name)

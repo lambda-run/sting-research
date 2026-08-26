@@ -21,6 +21,7 @@ actor \nodoc\ Main is TestList
     test(_TestCompactStep1CallArgs)
     test(_TestCompactArgsIdempotent)
     test(_TestEdit)
+    test(_TestPathConfinement)
 
 primitive _Fix
   fun marker(): String => "[compacted: earlier turns removed]"
@@ -362,3 +363,22 @@ class iso _TestEdit is UnitTest
     match agent.Edit("hello world", "world", "pony")
     | let s: String => h.assert_eq[String]("hello pony", s)
     else h.fail("suffix edit failed") end
+
+class iso _TestPathConfinement is UnitTest
+  fun name(): String => "confine/r71-path-escapes"
+
+  fun apply(h: TestHelper) =>
+    // rejected: parent components and absolute paths
+    h.assert_true(agent.PathEscapes("../escape"))
+    h.assert_true(agent.PathEscapes("/abs"))
+    h.assert_true(agent.PathEscapes(".."))
+    h.assert_true(agent.PathEscapes("a/../b"))
+    h.assert_true(agent.PathEscapes("deep/dir/../../.."))
+    h.assert_true(agent.PathEscapes("/etc/passwd"))
+    // allowed: ordinary relative paths, including dot-bearing names
+    h.assert_false(agent.PathEscapes("stats.go"))
+    h.assert_false(agent.PathEscapes("sub/dir/file.txt"))
+    h.assert_false(agent.PathEscapes("..foo"))
+    h.assert_false(agent.PathEscapes("foo.."))
+    h.assert_false(agent.PathEscapes("./here"))
+    h.assert_false(agent.PathEscapes(""))

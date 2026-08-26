@@ -211,6 +211,27 @@ let () =
        {|{"path":"f.txt","old_string":"absent","new_string":"x"}|}
     = "error: old_string not found");
   check "f6 file unchanged on error" (Util.read_file file = "hello there hello");
+  (* R7.1: file tools confined to the workdir; legit relative paths work
+     (covered above), escapes are rejected before the cwd join *)
+  let dispatch t args = Tools.dispatch ~cwd:dir ~name:t ~args_json:args in
+  check "r7.1 write ../ rejected"
+    (dispatch "write" {|{"path":"../sib-escape","content":"corrupted"}|}
+    = "error: path escapes working directory: ../sib-escape");
+  check "r7.1 no file outside the workdir"
+    (not
+       (Sys.file_exists (Filename.concat (Filename.dirname dir) "sib-escape")));
+  check "r7.1 write /abs rejected"
+    (dispatch "write" {|{"path":"/tmp/abs-escape","content":"x"}|}
+    = "error: path escapes working directory: /tmp/abs-escape");
+  check "r7.1 no absolute file created"
+    (not (Sys.file_exists "/tmp/abs-escape"));
+  check "r7.1 read ../ rejected"
+    (dispatch "read" {|{"path":"../../etc/passwd"}|}
+    = "error: path escapes working directory: ../../etc/passwd");
+  check "r7.1 edit inner .. rejected"
+    (dispatch "edit"
+       {|{"path":"sub/../../f.txt","old_string":"a","new_string":"b"}|}
+    = "error: path escapes working directory: sub/../../f.txt");
   (let missing =
      dispatch_edit dir {|{"path":"nope.txt","old_string":"a","new_string":"b"}|}
    in

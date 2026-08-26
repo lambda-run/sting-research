@@ -205,3 +205,27 @@ Mechanical verification against the extended harness (15-request
 scenario, per-argument lengths diffed): final-request profile exactly
 matches the relayed canonical, no step-2 markers, diff.py vs cap-go
 CONFORMANCE PASS. pony-lint clean. No live runs.
+
+## R7.1 (2026-08-26): file tools confined to the workdir
+
+The completeness audit was right: Path.join passed absolute and ".."
+paths straight through, so a model-supplied "../ESCAPE" wrote outside
+-C. Fix, matching the agent-rs reference semantics: `PathEscapes`
+(minagent-pony/path_escapes.pony, pure primitive) rejects a path that is
+absolute or contains a ".." component, checked in read/write/edit
+BEFORE joining; the model sees "error: path escapes working directory:
+<path>". bash stays unconfined by design. read/write got their own
+_run_read/_run_write helpers to host the guard.
+
+Verified offline:
+- 12/12 tests (new confine/r71-path-escapes: ../escape, /abs, ..,
+  a/../b, deep/dir/../../.. rejected; stats.go, sub/dir/file.txt,
+  ..foo, foo.., ./here, "" allowed).
+- End-to-end scratchpad mock driving the real binary with write
+  ../ESCAPE, write /tmp/abs-escape, read ../../etc/hostname: all three
+  rejected with the canonical error, no files created outside the
+  workdir, a legit relative write still lands.
+- Freeze: check.sh pony 15/15 captures, final-request profile still
+  exactly canonical, diff.py vs cap-go CONFORMANCE PASS. pony-lint
+  clean (it demanded the file be named path_escapes.pony after its
+  principal type — nice rule).

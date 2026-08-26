@@ -36,7 +36,11 @@ let http_post ~url ~headers ~body =
       Buffer.add_string response_buf s;
       String.length s);
   Curl.perform c;
-  (Curl.get_responsecode c, Buffer.contents response_buf)
+  let response = Buffer.contents response_buf in
+  (* reset, not clear: drop the buffer's capacity, which otherwise stays at
+     the largest response ever seen *)
+  Buffer.reset response_buf;
+  (Curl.get_responsecode c, response)
 
 let backoff attempt = Unix.sleep (min (1 lsl attempt) 30)
 
@@ -168,6 +172,11 @@ let run_tool_call ~cwd tc : Message.t =
     ]
 
 let () =
+  (* footprint: shrink the 2MB default minor heap to 256KB and cut major-heap
+     slack from 120% to 40% of the live set — the agent spends its life waiting
+     on the network, so GC throughput is irrelevant and a small heap keeps RSS
+     near the live set *)
+  Gc.set { (Gc.get ()) with minor_heap_size = 32 * 1024; space_overhead = 40 };
   let cwd = ref "." and model = ref "stealth/ox-alpha" in
   let max_turns = ref 20 and retries = ref 8 and prompt_words = ref [] in
   Arg.parse

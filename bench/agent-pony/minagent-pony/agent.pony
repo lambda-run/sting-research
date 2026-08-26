@@ -303,17 +303,8 @@ actor Agent
         try nav(k).as_string()? else "" end}
     match name
     | "bash" => _run_bash(id, arg("cmd"))
-    | "read" =>
-      tool_result(
-        id,
-        match _get(arg("path"))
-        | let s: String => s
-        else "error: cannot open " + arg("path") end)
-    | "write" =>
-      tool_result(
-        id,
-        if _put(arg("path"), arg("content")) then "wrote " + arg("path")
-        else "error: cannot write " + arg("path") end)
+    | "read" => _run_read(id, arg("path"))
+    | "write" => _run_write(id, arg("path"), arg("content"))
     | "edit" =>
       _run_edit(id, arg("path"), arg("old_string"), arg("new_string"))
     else
@@ -338,6 +329,35 @@ actor Agent
     | let e: ProcessError => tool_result(id, "exit error: " + e.string())
     end
 
+  fun _run_read(id: String, path: String) =>
+    """
+    The read tool: return the file's contents, confined to the working
+    directory (R7.1).
+    """
+    if PathEscapes(path) then
+      tool_result(id, "error: path escapes working directory: " + path)
+      return
+    end
+    tool_result(
+      id,
+      match _get(path)
+      | let s: String => s
+      else "error: cannot open " + path end)
+
+  fun _run_write(id: String, path: String, content: String) =>
+    """
+    The write tool: replace the file's contents entirely, confined to
+    the working directory (R7.1).
+    """
+    if PathEscapes(path) then
+      tool_result(id, "error: path escapes working directory: " + path)
+      return
+    end
+    tool_result(
+      id,
+      if _put(path, content) then "wrote " + path
+      else "error: cannot write " + path end)
+
   fun _run_edit(
     id: String,
     path: String,
@@ -346,8 +366,13 @@ actor Agent
   =>
     """
     The edit tool (F6): apply the pure `Edit` splice to the file's
-    contents and report success or the spec-mandated error strings.
+    contents, confined to the working directory (R7.1), and report
+    success or the spec-mandated error strings.
     """
+    if PathEscapes(path) then
+      tool_result(id, "error: path escapes working directory: " + path)
+      return
+    end
     let content =
       match _get(path)
       | let s: String => s
