@@ -39,7 +39,7 @@
 #define MAX_RETRIES        8
 #define TOOL_RESULT_CAP    30000  /* bytes of tool output sent back to the model */
 #define ARGS_TRACE_CAP     120    /* bytes of tool arguments echoed to stderr */
-#define COMPACT_BUDGET     120000 /* F5: total content bytes that trigger step 2 */
+#define COMPACT_BUDGET     120000 /* F5: budget-metric bytes that trigger step 2 */
 #define COMPACT_TOOL_CAP   500    /* F5 step 1: old tool results shrink to this */
 #define COMPACT_KEEP_LAST  6      /* F5: messages at the tail that are never touched */
 #define COMPACT_MARK       "[compacted: earlier turns removed]"
@@ -401,36 +401,57 @@ static bool msg_has_role(const json_t *history, size_t i, const char *role) {
 	return v && !strcmp(v, role);
 }
 
-static size_t history_content_bytes(const json_t *history) {
-	size_t total = 0, i;
-	json_t *m;
+/* F5 budget metric (R7.2): message content plus every tool call's function
+ * name and arguments — a fat write/edit payload lives in the arguments. */
+static size_t history_budget_bytes(const json_t *history) {
+	size_t total = 0, i, k;
+	json_t *m, *call;
 	json_array_foreach(history, i, m) {
 		const char *c = json_get_str(m, "content");
 		if (c) total += strlen(c);
+		json_array_foreach(json_object_get(m, "tool_calls"), k, call) {
+			const json_t *fn = json_object_get(call, "function");
+			const char *name = json_get_str(fn, "name");
+			const char *args = json_get_str(fn, "arguments");
+			if (name) total += strlen(name);
+			if (args) total += strlen(args);
+		}
 	}
 	return total;
 }
 
 static void history_compact(json_t *history) {
-	/* Step 1 (§7 ruling): ALWAYS shrink every tool result older than the
-	 * last COMPACT_KEEP_LAST messages — unconditionally, even when the
-	 * history is under budget. Determinism requires it. */
+	/* Step 1 (§7 ruling, extended by §10 R7.2): ALWAYS shrink every tool
+	 * result — and every assistant tool-call argument — older than the last
+	 * COMPACT_KEEP_LAST messages, unconditionally, even when the history is
+	 * under budget. Determinism requires it. */
 	for (size_t i = 0; i + COMPACT_KEEP_LAST < json_array_size(history); i++) {
-		if (!msg_has_role(history, i, "tool")) continue;
-		const char *c = json_get_str(json_array_get(history, i), "content");
-		if (!c || strlen(c) <= COMPACT_TOOL_CAP) continue;
-		char *cut = str_trunc(c, COMPACT_TOOL_CAP, "compacted");
-		json_object_set_new(json_array_get(history, i), "content", json_str_lossy(cut));
-		free(cut);
+		json_t *msg = json_array_get(history, i);
+		const char *c = json_get_str(msg, "content");
+		if (msg_has_role(history, i, "tool") && c && strlen(c) > COMPACT_TOOL_CAP) {
+			char *cut = str_trunc(c, COMPACT_TOOL_CAP, "compacted");
+			json_object_set_new(msg, "content", json_str_lossy(cut));
+			free(cut);
+		}
+		size_t k;
+		json_t *call;
+		json_array_foreach(json_object_get(msg, "tool_calls"), k, call) {
+			json_t *fn = json_object_get(call, "function");
+			const char *args = json_get_str(fn, "arguments");
+			if (!args || strlen(args) <= COMPACT_TOOL_CAP) continue;
+			char *cut = str_trunc(args, COMPACT_TOOL_CAP, "compacted");
+			json_object_set_new(fn, "arguments", json_str_lossy(cut));
+			free(cut);
+		}
 	}
 	/* Step 2: only if still over budget, drop the oldest (assistant, tool*)
 	 * groups after the first user message, leaving a single marker; the
 	 * system message, first user message, and last COMPACT_KEEP_LAST
 	 * messages are never removed, and a group is never split. */
-	if (history_content_bytes(history) <= COMPACT_BUDGET) return;
+	if (history_budget_bytes(history) <= COMPACT_BUDGET) return;
 	const char *at2 = json_get_str(json_array_get(history, 2), "content");
 	bool marked = at2 && !strcmp(at2, COMPACT_MARK);
-	while (history_content_bytes(history) > COMPACT_BUDGET) {
+	while (history_budget_bytes(history) > COMPACT_BUDGET) {
 		size_t n = json_array_size(history);
 		if (n <= COMPACT_KEEP_LAST) break;
 		size_t protected_from = n - COMPACT_KEEP_LAST;
@@ -637,6 +658,15 @@ static json_t *mkmsg(const char *role, const char *content) {
 	return json_pack("{s:s,s:s}", "role", role, "content", content);
 }
 
+/* Assistant message with one write tool call carrying `args`. */
+static json_t *mkcall(const char *args) {
+	json_t *m = json_pack("{s:s}", "role", "assistant");
+	json_object_set_new(m, "tool_calls",
+			    json_pack("[{s:s,s:s,s:{s:s,s:o}}]", "id", "c", "type", "function",
+				      "function", "name", "write", "arguments", json_string(args)));
+	return m;
+}
+
 int main(void) {
 	(void)api_post;
 	(void)tools_build;
@@ -706,7 +736,7 @@ int main(void) {
 	}
 	size_t n0 = json_array_size(ms);
 	history_compact(ms);
-	CHECK(history_content_bytes(ms) <= COMPACT_BUDGET, "A: budget respected");
+	CHECK(history_budget_bytes(ms) <= COMPACT_BUDGET, "A: budget respected");
 	CHECK(json_array_size(ms) == n0, "A: no messages removed");
 	const char *c = json_get_str(json_array_get(ms, 3), "content");
 	CHECK(c && strlen(c) == 514 && strstr(c, "...[compacted]"), "A: old tool truncated");
@@ -729,7 +759,7 @@ int main(void) {
 		last6[i] = json_dumps(json_array_get(ms, N - 6 + (size_t)i),
 				      JSON_COMPACT | JSON_SORT_KEYS);
 	history_compact(ms);
-	CHECK(history_content_bytes(ms) <= COMPACT_BUDGET, "B: budget respected");
+	CHECK(history_budget_bytes(ms) <= COMPACT_BUDGET, "B: budget respected");
 	CHECK(msg_has_role(ms, 0, "system"), "B: system kept");
 	c = json_get_str(json_array_get(ms, 1), "content");
 	CHECK(msg_has_role(ms, 1, "user") && c && !strcmp(c, "first task"), "B: first user kept");
@@ -757,7 +787,7 @@ int main(void) {
 		json_array_append_new(ms, mkmsg("tool", big));
 	}
 	history_compact(ms);
-	CHECK(history_content_bytes(ms) <= COMPACT_BUDGET, "C: budget respected");
+	CHECK(history_budget_bytes(ms) <= COMPACT_BUDGET, "C: budget respected");
 	markers = 0;
 	M = json_array_size(ms);
 	for (size_t i = 0; i < M; i++) {
@@ -767,6 +797,40 @@ int main(void) {
 	CHECK(markers == 1, "C: marker not duplicated");
 	json_decref(ms);
 	for (int i = 0; i < 6; i++) free(last6[i]);
+
+	/* F5 case D (§10 R7.2): tool-call arguments count toward the budget and
+	 * age-truncate like tool results once older than the last 6 */
+	char *fat = malloc(40001);
+	memset(fat, 'z', 40000);
+	fat[40000] = 0;
+	json_t *msd = json_array();
+	json_array_append_new(msd, mkmsg("system", "sys"));
+	json_array_append_new(msd, mkmsg("user", "first task"));
+	json_array_append_new(msd, mkcall(fat)); /* index 2: will age out */
+	json_array_append_new(msd, mkmsg("tool", "wrote x"));
+	for (int i = 0; i < 4; i++) {
+		json_array_append_new(msd, mkmsg("assistant", "calling tool"));
+		json_array_append_new(msd, mkmsg("tool", "ok"));
+	}
+	json_array_append_new(msd, mkcall(fat)); /* index 12: inside last 6 */
+	json_array_append_new(msd, mkmsg("tool", "wrote y"));
+	size_t before = history_budget_bytes(msd);
+	CHECK(before > 80000, "D: arguments counted in budget");
+	history_compact(msd);
+	const json_t *fn = json_object_get(
+	    json_array_get(json_object_get(json_array_get(msd, 2), "tool_calls"), 0), "function");
+	c = json_get_str(fn, "arguments");
+	CHECK(c && strlen(c) == 514 && strstr(c, "...[compacted]"),
+	      "D: old fat argument truncated");
+	fn = json_object_get(
+	    json_array_get(json_object_get(json_array_get(msd, 12), "tool_calls"), 0), "function");
+	c = json_get_str(fn, "arguments");
+	CHECK(c && strlen(c) == 40000, "D: recent fat argument untouched");
+	CHECK(history_budget_bytes(msd) < before, "D: budget shrank");
+	CHECK(json_array_size(msd) == 14 && !msg_has_role(msd, 2, "user"),
+	      "D: nothing removed, no marker");
+	json_decref(msd);
+	free(fat);
 
 	printf(fails ? "FAIL (%d)\n" : "PASS (all offline tests)\n", fails);
 	return fails != 0;

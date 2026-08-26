@@ -13,14 +13,37 @@ let msg r c = Message.make ~role:r ~content:c
 
 let tmsg id c : Message.t =
   `Assoc
-    [ ("role", `String "tool");
+    [
+      ("role", `String "tool");
       ("tool_call_id", `String id);
-      ("content", `String c) ]
+      ("content", `String c);
+    ]
+
+let amsg_calls c calls : Message.t =
+  `Assoc
+    (("role", `String "assistant")
+     :: (if c <> "" then [ ("content", `String c) ] else [])
+    @ [
+        ( "tool_calls",
+          `List
+            (List.map
+               (fun (id, name, args) ->
+                 `Assoc
+                   [
+                     ("id", `String id);
+                     ("type", `String "function");
+                     ( "function",
+                       `Assoc
+                         [ ("name", `String name); ("arguments", `String args) ]
+                     );
+                   ])
+               calls) );
+      ])
 
 let last n l = List.filteri (fun i _ -> i >= List.length l - n) l
 let budget = Compact.budget
 let compact = Compact.compact
-let bytes_of = Message.content_bytes
+let bytes_of = Message.budget_bytes
 
 (* ---- F5 ---- *)
 
@@ -51,8 +74,10 @@ let () =
     msg "system" "sys" :: msg "user" "task"
     :: List.concat
          (List.init 12 (fun i ->
-              [ msg "assistant" (Printf.sprintf "call %d" i);
-                tmsg (string_of_int i) big ]))
+              [
+                msg "assistant" (Printf.sprintf "call %d" i);
+                tmsg (string_of_int i) big;
+              ]))
   in
   let out = compact hist in
   check "f5 step1 budget respected" (bytes_of out <= budget);
@@ -74,8 +99,10 @@ let () =
     msg "system" "sys" :: msg "user" "task"
     :: List.concat
          (List.init 100 (fun i ->
-              [ msg "assistant" (Printf.sprintf "call %03d" i);
-                tmsg (string_of_int i) huge ]))
+              [
+                msg "assistant" (Printf.sprintf "call %03d" i);
+                tmsg (string_of_int i) huge;
+              ]))
   in
   let out2 = compact hist2 in
   let marker = msg "user" "[compacted: earlier turns removed]" in
@@ -97,24 +124,91 @@ let () =
      (calls = List.sort_uniq compare calls && calls <> []));
   check "f5 pure (same input, same output)" (compact hist2 = out2)
 
+(* ---- R7.2: tool_call arguments in the budget and in step 1 ---- *)
+
+let () =
+  let fat = String.make 40000 'w' and small = String.make 100 'r' in
+  let m = amsg_calls "" [ ("c1", "write", fat); ("c2", "read", small) ] in
+  check "r7.2 measure counts name+arguments per call"
+    (Message.measure m = 5 + 40000 + 4 + 100);
+
+  (* old assistant: each oversized arguments string stubbed individually;
+     names, ids and the small call untouched *)
+  let hist =
+    msg "system" "s" :: msg "user" "u" :: m :: tmsg "c1" "wrote"
+    :: tmsg "c2" "data"
+    :: List.concat
+         (List.init 3 (fun i ->
+              [ msg "assistant" (string_of_int i); tmsg (string_of_int i) "ok" ]))
+  in
+  let out = compact hist in
+  let expected =
+    amsg_calls ""
+      [
+        ("c1", "write", String.sub fat 0 500 ^ "...[compacted]");
+        ("c2", "read", small);
+      ]
+  in
+  check "r7.2 step1 stubs old fat arguments per call" (List.nth out 2 = expected);
+  check "r7.2 step1 leaves the rest of the list alone"
+    (List.filteri (fun i _ -> i <> 2) out
+    = List.filteri (fun i _ -> i <> 2) hist);
+
+  (* fat arguments inside the protected tail: untouched *)
+  let tail_hist =
+    msg "system" "s" :: msg "user" "u" :: msg "assistant" "a" :: msg "user" "b"
+    :: m :: tmsg "c1" "wrote" :: tmsg "c2" "data"
+    :: [ msg "assistant" "done" ]
+  in
+  check "r7.2 tail arguments untouched" (compact tail_hist = tail_hist);
+
+  (* budget counts arguments: args-only weight in the tail forces step 2 even
+     though content bytes alone are tiny *)
+  let fat_tail =
+    List.concat
+      (List.init 3 (fun i ->
+           [
+             amsg_calls "" [ (string_of_int i, "write", String.make 50000 'q') ];
+             tmsg (string_of_int i) "wrote";
+           ]))
+  in
+  let hist2 =
+    msg "system" "s" :: msg "user" "u"
+    :: List.concat
+         (List.init 10 (fun i ->
+              [ msg "assistant" (string_of_int i); tmsg (string_of_int i) "ok" ]))
+    @ fat_tail
+  in
+  let out2 = compact hist2 in
+  check "r7.2 step2 fires on args-only weight"
+    (out2
+    = msg "system" "s" :: msg "user" "u"
+      :: msg "user" "[compacted: earlier turns removed]"
+      :: fat_tail)
+
 (* ---- F6 ---- *)
 
 let () =
-  let dispatch_edit dir args = Tools.dispatch ~cwd:dir ~name:"edit" ~args_json:args in
+  let dispatch_edit dir args =
+    Tools.dispatch ~cwd:dir ~name:"edit" ~args_json:args
+  in
   let dir = Filename.temp_file "minml" "" in
   Sys.remove dir;
   Unix.mkdir dir 0o755;
   let file = Filename.concat dir "f.txt" in
   Util.write_file file "hello world hello";
   check "f6 unique replace"
-    (dispatch_edit dir {|{"path":"f.txt","old_string":"world","new_string":"there"}|}
+    (dispatch_edit dir
+       {|{"path":"f.txt","old_string":"world","new_string":"there"}|}
     = "edited f.txt");
   check "f6 file rewritten" (Util.read_file file = "hello there hello");
   check "f6 not unique"
-    (dispatch_edit dir {|{"path":"f.txt","old_string":"hello","new_string":"x"}|}
+    (dispatch_edit dir
+       {|{"path":"f.txt","old_string":"hello","new_string":"x"}|}
     = "error: old_string is not unique (2 matches)");
   check "f6 not found"
-    (dispatch_edit dir {|{"path":"f.txt","old_string":"absent","new_string":"x"}|}
+    (dispatch_edit dir
+       {|{"path":"f.txt","old_string":"absent","new_string":"x"}|}
     = "error: old_string not found");
   check "f6 file unchanged on error" (Util.read_file file = "hello there hello");
   (let missing =

@@ -3,14 +3,25 @@ let tail_len = 6
 let stub_len = 500
 let marker = "[compacted: earlier turns removed]"
 
-(* step 1 (UPGRADE.md §3, §7): unconditionally truncate the content of every
-   tool message older than the final [tail_len] elements — no budget gate, no
-   early exit, so the result is a deterministic function of the list alone *)
-let truncate_old_tool_output n i m =
-  let c = Message.content m in
-  if i < n - tail_len && Message.role m = "tool" && String.length c > stub_len
-  then Message.with_content m (String.sub c 0 stub_len ^ "...[compacted]")
-  else m
+let stub s =
+  if String.length s > stub_len then String.sub s 0 stub_len ^ "...[compacted]"
+  else s
+
+(* step 1 (UPGRADE.md §3, §7, §10 R7.2): unconditionally, for every message
+   older than the final [tail_len] elements — no budget gate, no early exit,
+   so the result is a deterministic function of the list alone — truncate a
+   tool message's content, and each of an assistant message's tool-call
+   arguments strings individually (names and call ids are never touched) *)
+let truncate_old n i m =
+  if i >= n - tail_len then m
+  else
+    match Message.role m with
+    | "tool" ->
+        let c = Message.content m in
+        if String.length c > stub_len then Message.with_content m (stub c)
+        else m
+    | "assistant" -> Message.map_arguments stub m
+    | _ -> m
 
 (* step 2: drop the oldest assistant+tool turn groups after the first user
    message until under budget. A group is removable only when it lies wholly
@@ -24,7 +35,7 @@ let drop_oldest_groups msgs =
   let rec first_user i =
     if i >= n || Message.role arr.(i) = "user" then i else first_user (i + 1)
   in
-  let total = ref (Message.content_bytes msgs) in
+  let total = ref (Message.budget_bytes msgs) in
   let i = ref (first_user 0 + 1) in
   while !total > budget && !i < keep_from do
     if Message.role arr.(!i) = "assistant" then (
@@ -35,7 +46,7 @@ let drop_oldest_groups msgs =
       if !j <= keep_from then
         for k = !i to !j - 1 do
           removed.(k) <- true;
-          total := !total - String.length (Message.content arr.(k))
+          total := !total - Message.measure arr.(k)
         done;
       i := !j)
     else incr i
@@ -60,5 +71,5 @@ let drop_oldest_groups msgs =
 
 let compact msgs =
   let n = List.length msgs in
-  let msgs = List.mapi (truncate_old_tool_output n) msgs in
-  if Message.content_bytes msgs <= budget then msgs else drop_oldest_groups msgs
+  let msgs = List.mapi (truncate_old n) msgs in
+  if Message.budget_bytes msgs <= budget then msgs else drop_oldest_groups msgs

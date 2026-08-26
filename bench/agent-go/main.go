@@ -214,30 +214,62 @@ func editFile(cwd, path, old, new string) string {
 
 // ---- context compaction (F5) ----
 
-// contentLen is the compaction size measure: total content bytes across
-// messages (tool-call arguments are deliberately not counted; see spec §3).
-func contentLen(ms []Message) int {
-	n := 0
-	for _, m := range ms {
-		n += len(m.Content)
+// msgSize is the compaction budget measure for one message (R7.2): content
+// bytes plus, for each tool call, the bytes of its function name and raw
+// arguments. Arguments must count — a big write/edit payload lives in the
+// assistant message's tool_calls, not its content, and would otherwise evade
+// compaction unboundedly.
+func msgSize(m Message) int {
+	n := len(m.Content)
+	for _, tc := range m.ToolCalls {
+		n += len(tc.Function.Name) + len(tc.Function.Args)
 	}
 	return n
 }
 
-// compact is a pure function bounding total message content near budget.
-// Step 1 truncates ALL tool outputs older than the last keepTail messages,
-// unconditionally (§7: no budget gate, no early exit). Step 2, only if still
-// over budget, removes the oldest (assistant, tool*) turn groups and leaves a
-// single marker message in their place. Never removed: the system message,
-// the first user message, the last keepTail messages.
+// totalSize sums msgSize over the conversation.
+func totalSize(ms []Message) int {
+	n := 0
+	for _, m := range ms {
+		n += msgSize(m)
+	}
+	return n
+}
+
+// truncateArgs returns tcs with every oversized arguments string cut to
+// toolKeep bytes plus the marker; it clones before modifying so the caller's
+// input is never mutated, and returns tcs unchanged when nothing is oversized.
+func truncateArgs(tcs []ToolCall) []ToolCall {
+	for i := range tcs {
+		if len(tcs[i].Function.Args) > toolKeep {
+			out := slices.Clone(tcs)
+			for j := range out {
+				if len(out[j].Function.Args) > toolKeep {
+					out[j].Function.Args = out[j].Function.Args[:toolKeep] + truncMark
+				}
+			}
+			return out
+		}
+	}
+	return tcs
+}
+
+// compact is a pure function bounding the conversation's budget size.
+// Step 1 truncates ALL tool outputs and tool-call arguments older than the
+// last keepTail messages, unconditionally (§7: no budget gate, no early
+// exit; R7.2: arguments too). Step 2, only if still over budget, removes the
+// oldest (assistant, tool*) turn groups and leaves a single marker message
+// in their place. Never removed: the system message, the first user message,
+// the last keepTail messages.
 func compact(ms []Message) []Message {
 	out := slices.Clone(ms)
 	for i := 0; i < len(out)-keepTail; i++ {
 		if out[i].Role == "tool" && len(out[i].Content) > toolKeep {
 			out[i].Content = out[i].Content[:toolKeep] + truncMark
 		}
+		out[i].ToolCalls = truncateArgs(out[i].ToolCalls)
 	}
-	if contentLen(out) <= budget {
+	if totalSize(out) <= budget {
 		return out
 	}
 
@@ -247,7 +279,7 @@ func compact(ms []Message) []Message {
 		i++
 	}
 	dropped := false
-	for contentLen(out) > budget && i < len(out)-keepTail && out[i].Role == "assistant" {
+	for totalSize(out) > budget && i < len(out)-keepTail && out[i].Role == "assistant" {
 		j := i + 1
 		for j < len(out) && out[j].Role == "tool" {
 			j++

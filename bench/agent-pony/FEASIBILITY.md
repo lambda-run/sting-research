@@ -187,3 +187,21 @@ slower to write is exactly what made this round safe — every loosened or
 tightened cap is compiler-checked, so a pure-refactor round carries
 near-zero regression risk, and the linter's opinionated style left few
 judgment calls.
+
+## R7.2 (2026-08-26): budget measure counts tool-call arguments
+
+Spec correction (UPGRADE.md §10 R7.2, red-team finding): fat write/edit
+payloads live in assistant `tool_calls[].function.arguments` with null
+content and evaded the F5 budget. Changes in `Compact`:
+- budget measure = len(content) + per-call len(function.name) +
+  len(function.arguments); ids/type/structure excluded
+- step 1 additionally truncates old (outside last-6) assistant tool-call
+  arguments over 500 bytes to first-500 + "...[compacted]"; names never
+  truncated; the assistant message is rebuilt via nested persistent-JSON
+  updates only when something actually truncates
+Tests: 3 new cases (args counted in budget, old-args truncation with
+id/name survival and protected tail, idempotence with args) — 11/11 pass.
+Mechanical verification against the extended harness (15-request
+scenario, per-argument lengths diffed): final-request profile exactly
+matches the relayed canonical, no step-2 markers, diff.py vs cap-go
+CONFORMANCE PASS. pony-lint clean. No live runs.

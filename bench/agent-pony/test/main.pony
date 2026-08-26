@@ -17,6 +17,9 @@ actor \nodoc\ Main is TestList
     test(_TestCompactBestEffort)
     test(_TestCompactIdempotent)
     test(_TestCompactMarkerReuse)
+    test(_TestCompactArgsCounted)
+    test(_TestCompactStep1CallArgs)
+    test(_TestCompactArgsIdempotent)
     test(_TestEdit)
 
 primitive _Fix
@@ -50,6 +53,75 @@ primitive _Fix
             "tool",
             "output " + i.string() + " " +
             filler(if i < big then big_bytes else small_bytes end)))
+      i = i + 1
+    end
+    msgs
+
+  fun call_msg(id: String, name: String, args: String): JSONObject =>
+    """
+    An assistant message carrying one tool call and null content, the
+    shape whose arguments the R7.2 budget measure must count.
+    """
+    JSONObject
+      .update("role", "assistant")
+      .update("content", None)
+      .update(
+        "tool_calls",
+        JSONArray.push(
+          JSONObject
+            .update("id", id)
+            .update("type", "function")
+            .update(
+              "function",
+              JSONObject.update("name", name).update("arguments", args))))
+
+  fun arg_of(msgs: JSONArray, i: USize): String =>
+    """
+    The first tool call's arguments string of message i.
+    """
+    try
+      JSONNav(msgs(i)?)("tool_calls")(USize(0))("function")("arguments")
+        .as_string()?
+    else
+      "<missing>"
+    end
+
+  fun measure(msgs: JSONArray): USize =>
+    """
+    The R7.2 budget measure: content bytes plus per-call name and
+    arguments bytes.
+    """
+    var n: USize = 0
+    for m in msgs.values() do
+      n = n + (try JSONNav(m)("content").as_string()?.size() else 0 end)
+      try
+        for call in JSONNav(m)("tool_calls").as_array()?.values() do
+          let f = JSONNav(call)("function")
+          n = n + (try f("name").as_string()?.size() else 0 end)
+          n = n + (try f("arguments").as_string()?.size() else 0 end)
+        end
+      end
+    end
+    n
+
+  fun arg_history(big: USize, big_bytes: USize, small: USize): JSONArray =>
+    """
+    system, first user, then `big` (assistant-with-call, tool "ok")
+    groups whose arguments are big_bytes long, followed by `small`
+    groups with 10-byte arguments.
+    """
+    var msgs = JSONArray
+      .push(msg("system", "sys prompt"))
+      .push(msg("user", "the task"))
+    var i: USize = 0
+    while i < (big + small) do
+      msgs = msgs
+        .push(
+          call_msg(
+            "call_" + i.string(),
+            "write",
+            filler(if i < big then big_bytes else 10 end)))
+        .push(msg("tool", "ok"))
       i = i + 1
     end
     msgs
@@ -200,6 +272,64 @@ class iso _TestCompactMarkerReuse is UnitTest
     h.assert_eq[String]("assistant", _Fix.role(out, 3))
     h.assert_true(out.size() < msgs.size(), "further groups dropped")
     _Fix.tail_preserved(h, msgs, out)
+
+class iso _TestCompactArgsCounted is UnitTest
+  fun name(): String => "compact/r72-args-counted-in-budget"
+
+  fun apply(h: TestHelper) =>
+    // content is tiny; only the tool-call arguments can exceed the
+    // budget. If arguments weren't counted, step 2 could never fire.
+    let msgs = _Fix.arg_history(10, 2000, 3)
+    let out = agent.Compact(msgs, 3000)
+    h.assert_true(
+      _Fix.measure(out) <= 3000,
+      "budget respected, got " + _Fix.measure(out).string())
+    h.assert_true(out.size() < msgs.size())
+    h.assert_eq[String](_Fix.marker(), _Fix.content(out, 2))
+    h.assert_eq[USize](1, _Fix.markers(out))
+    _Fix.tail_preserved(h, msgs, out)
+
+class iso _TestCompactStep1CallArgs is UnitTest
+  fun name(): String => "compact/r72-step1-truncates-old-call-args"
+
+  fun apply(h: TestHelper) =>
+    // 40000-byte arguments truncate to 514 once older than the last 6;
+    // small old arguments and everything in the protected tail are
+    // untouched, and names/ids are never rewritten.
+    let msgs = _Fix.arg_history(10, 40000, 3)
+    let out = agent.Compact(msgs, 999999999)
+    h.assert_eq[USize](msgs.size(), out.size())
+    let old_arg = _Fix.arg_of(out, 2)
+    h.assert_eq[USize](514, old_arg.size())
+    h.assert_true(old_arg.contains("...[compacted]"))
+    // small old arguments (<= 500) untouched
+    // (none in this fixture below protect; check id/name survival)
+    h.assert_eq[String](
+      "call_0",
+      try
+        JSONNav(out(2)?)("tool_calls")(USize(0))("id").as_string()?
+      else
+        "<missing>"
+      end)
+    h.assert_eq[String](
+      "write",
+      try
+        JSONNav(out(2)?)("tool_calls")(USize(0))("function")("name")
+          .as_string()?
+      else
+        "<missing>"
+      end)
+    // protected tail: the last small-arg assistants are untouched
+    _Fix.tail_preserved(h, msgs, out)
+    h.assert_eq[USize](10, _Fix.arg_of(out, out.size() - 2).size())
+
+class iso _TestCompactArgsIdempotent is UnitTest
+  fun name(): String => "compact/r72-idempotent-with-args"
+
+  fun apply(h: TestHelper) =>
+    let once = agent.Compact(_Fix.arg_history(10, 40000, 3), 3000)
+    let twice = agent.Compact(once, 3000)
+    h.assert_eq[String](once.print(), twice.print())
 
 class iso _TestEdit is UnitTest
   fun name(): String => "edit/exact-single-occurrence"

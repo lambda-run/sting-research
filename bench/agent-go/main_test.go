@@ -48,7 +48,7 @@ func TestCompactStep1RunsUnderBudget(t *testing.T) {
 	// 10 msgs, ~100KB (under budget); the tool msg at index 3 is older
 	// than the last 6.
 	ms := history(4, 100, 25000)
-	if contentLen(ms) > budget {
+	if totalSize(ms) > budget {
 		t.Fatal("test setup: history must be under budget")
 	}
 	out := compact(ms)
@@ -73,7 +73,7 @@ func TestCompactStep1RunsUnderBudget(t *testing.T) {
 func TestCompactStep1TruncatesOldToolOutput(t *testing.T) {
 	ms := history(10, 10, 20000) // 22 msgs, ~200KB, truncation alone suffices
 	out := compact(ms)
-	if got := contentLen(out); got > budget {
+	if got := totalSize(out); got > budget {
 		t.Fatalf("size %d over budget %d", got, budget)
 	}
 	if len(out) != len(ms) {
@@ -107,7 +107,7 @@ func TestCompactStep2DropsOldestGroups(t *testing.T) {
 	// big assistant messages: step 1 (tool truncation) cannot reach budget
 	ms := history(60, 5000, 600) // ~336KB in assistant content alone
 	out := compact(ms)
-	if got := contentLen(out); got > budget {
+	if got := totalSize(out); got > budget {
 		t.Fatalf("size %d over budget %d", got, budget)
 	}
 	if out[0].Content != "sys" || out[1].Content != "task" {
@@ -155,7 +155,7 @@ func TestCompactStableWhenMarkerPresent(t *testing.T) {
 		Message{Role: "assistant", Content: strings.Repeat("a", 5000)},
 		Message{Role: "tool", ToolCallID: "cX", Content: strings.Repeat("t", 30000)})
 	out2 := compact(out)
-	if got := contentLen(out2); got > budget {
+	if got := totalSize(out2); got > budget {
 		t.Fatalf("size %d over budget %d", got, budget)
 	}
 	count := 0
@@ -278,5 +278,128 @@ func TestEditMissingFile(t *testing.T) {
 		"path": "nope.txt", "old_string": "a", "new_string": "b"}))
 	if !strings.HasPrefix(got, "error: ") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// ---- R7.2: tool-call arguments count toward the budget ----
+
+func TestMsgSizeCountsToolCallArgs(t *testing.T) {
+	m := Message{Role: "assistant", Content: "ab",
+		ToolCalls: []ToolCall{{ID: "c1", Type: "function",
+			Function: FunctionCall{Name: "write", Args: "xyz"}}}}
+	if got := msgSize(m); got != 2+5+3 {
+		t.Fatalf("msgSize = %d, want 10", got)
+	}
+}
+
+// argHistory builds: system, first user, then n (assistant-with-tool-call,
+// tool-result) turn groups where the payload lives in the ARGUMENTS.
+func argHistory(n, argLen int) []Message {
+	ms := []Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "task"},
+	}
+	for i := 0; i < n; i++ {
+		ms = append(ms,
+			Message{Role: "assistant", ToolCalls: []ToolCall{{
+				ID: fmt.Sprintf("c%d", i), Type: "function",
+				Function: FunctionCall{Name: "write", Args: strings.Repeat("x", argLen)}}}},
+			Message{Role: "tool", ToolCallID: fmt.Sprintf("c%d", i), Content: "ok"},
+		)
+	}
+	return ms
+}
+
+func TestCompactTruncatesOldToolCallArgs(t *testing.T) {
+	ms := argHistory(6, 20000) // 14 msgs; indices 2,4,6 are old assistants
+	out := compact(ms)
+	if len(out) != len(ms) {
+		t.Fatalf("length changed: %d -> %d", len(ms), len(out))
+	}
+	for i := 0; i < len(out)-6; i++ {
+		if out[i].Role != "assistant" {
+			continue
+		}
+		tc := out[i].ToolCalls[0]
+		want := ms[i].ToolCalls[0].Function.Args[:500] + "...[compacted]"
+		if tc.Function.Args != want {
+			t.Fatalf("old assistant %d args not truncated", i)
+		}
+		if tc.ID != ms[i].ToolCalls[0].ID || tc.Function.Name != "write" || tc.Type != "function" {
+			t.Fatalf("old assistant %d tool-call metadata changed", i)
+		}
+	}
+	for i := len(out) - 6; i < len(out); i++ {
+		if out[i].Role == "assistant" && len(out[i].ToolCalls[0].Function.Args) != 20000 {
+			t.Fatalf("protected tail assistant %d was truncated", i)
+		}
+	}
+	// purity: the input's tool calls must be untouched (clone-before-modify)
+	for i := range ms {
+		if ms[i].Role == "assistant" && len(ms[i].ToolCalls[0].Function.Args) != 20000 {
+			t.Fatalf("input msg %d tool-call args were mutated", i)
+		}
+	}
+}
+
+// Regression for the red-team evasion: payloads hidden in arguments used to
+// bypass the budget entirely (content-only measure). Now they are bounded.
+func TestCompactBoundsArgumentPayloads(t *testing.T) {
+	ms := argHistory(12, 30000) // ~360KB of arguments, near-zero content
+	out := compact(ms)
+	if got := totalSize(out); got > budget {
+		t.Fatalf("size %d over budget %d", got, budget)
+	}
+	for k := 1; k <= 6; k++ {
+		in, o := ms[len(ms)-k], out[len(out)-k]
+		if in.Role != o.Role || in.Content != o.Content {
+			t.Fatalf("protected tail msg -%d changed", k)
+		}
+	}
+}
+
+// Disambiguation (builder-ml): truncation is per tool_call arguments string,
+// individually — never the concatenation, never the name, and calls at or
+// under 500B are left alone even when a sibling call in the same message is
+// truncated.
+func TestCompactTruncatesArgsPerToolCall(t *testing.T) {
+	big := strings.Repeat("B", 600)
+	small := strings.Repeat("s", 400)
+	ms := []Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "task"},
+		{Role: "assistant", ToolCalls: []ToolCall{
+			{ID: "c1", Type: "function", Function: FunctionCall{Name: "write", Args: big}},
+			{ID: "c2", Type: "function", Function: FunctionCall{Name: "bash", Args: small}},
+		}},
+		{Role: "tool", ToolCallID: "c1", Content: "ok"},
+		{Role: "tool", ToolCallID: "c2", Content: "ok"},
+		// padding so the assistant at index 2 is older than the last 6
+		{Role: "assistant", Content: "a"}, {Role: "tool", ToolCallID: "c3", Content: "b"},
+		{Role: "assistant", Content: "c"}, {Role: "tool", ToolCallID: "c4", Content: "d"},
+		{Role: "assistant", Content: "e"}, {Role: "tool", ToolCallID: "c5", Content: "f"},
+	}
+	out := compact(ms)
+	got := out[2].ToolCalls
+	if got[0].Function.Args != big[:500]+"...[compacted]" {
+		t.Fatalf("oversized call not truncated per-call: %d bytes", len(got[0].Function.Args))
+	}
+	if got[1].Function.Args != small {
+		t.Fatal("sibling call under 500B must be left alone")
+	}
+	if got[0].Function.Name != "write" || got[1].Function.Name != "bash" {
+		t.Fatal("tool_call names must never be truncated")
+	}
+	if got[0].ID != "c1" || got[1].ID != "c2" || got[0].Type != "function" {
+		t.Fatal("tool_call metadata changed")
+	}
+	// per-call measure: name+args each, summed
+	want := len("write") + 500 + len("...[compacted]") + len("bash") + 400
+	if msgSize(out[2]) != want {
+		t.Fatalf("msgSize = %d, want %d", msgSize(out[2]), want)
+	}
+	// input untouched
+	if len(ms[2].ToolCalls[0].Function.Args) != 600 {
+		t.Fatal("input mutated")
 	}
 }

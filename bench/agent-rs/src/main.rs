@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
-use std::{env, fs, path::Path, process::Command, thread, time::Duration};
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
+use std::{env, fs, process::Command, thread};
 
 const DEFAULT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL: &str = "stealth/ox-alpha";
@@ -39,6 +41,9 @@ const BUDGET: usize = 120_000;
 const PROTECTED_TAIL: usize = 6;
 /// F5: old tool results are truncated to this many bytes (§7: unconditionally).
 const COMPACTED_TOOL_BYTES: usize = 500;
+/// R7.5: give up on an SSE stream when no delta advances state for this long
+/// (the 180s absolute deadline still bounds a fully-silent stream).
+const SSE_IDLE: Duration = Duration::from_secs(30);
 
 /// One chat message in the OpenAI-style wire format.
 #[derive(Serialize, Clone, Default)]
@@ -160,6 +165,17 @@ fn cap(s: String, n: usize, marker: &str) -> String {
     }
 }
 
+/// R7.1: honor the advertised "relative path" contract for the file tools —
+/// reject absolute paths and any `..` component BEFORE joining, so a fleet
+/// agent cannot reach a sibling's workdir (bash stays unconfined by design).
+fn safe_join(cwd: &Path, path: &str) -> Result<PathBuf, String> {
+    let p = Path::new(path);
+    if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("error: path escapes working directory: {path}"));
+    }
+    Ok(cwd.join(p))
+}
+
 /// Execute one tool call. Every failure is reported as a string result so the
 /// model can react; nothing here aborts the agent.
 fn dispatch(cwd: &Path, name: &str, args_json: &str) -> String {
@@ -170,14 +186,21 @@ fn dispatch(cwd: &Path, name: &str, args_json: &str) -> String {
     let arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
     match name {
         "bash" => run_bash(cwd, arg("cmd")),
-        "read" => {
-            fs::read_to_string(cwd.join(arg("path"))).unwrap_or_else(|e| format!("error: {e}"))
-        }
-        "write" => match fs::write(cwd.join(arg("path")), arg("content")) {
-            Ok(()) => format!("wrote {}", arg("path")),
-            Err(e) => format!("error: {e}"),
+        "read" => match safe_join(cwd, arg("path")) {
+            Ok(p) => fs::read_to_string(p).unwrap_or_else(|e| format!("error: {e}")),
+            Err(e) => e,
         },
-        "edit" => edit(cwd, arg("path"), arg("old_string"), arg("new_string")),
+        "write" => match safe_join(cwd, arg("path")) {
+            Ok(p) => match fs::write(p, arg("content")) {
+                Ok(()) => format!("wrote {}", arg("path")),
+                Err(e) => format!("error: {e}"),
+            },
+            Err(e) => e,
+        },
+        "edit" => match safe_join(cwd, arg("path")) {
+            Ok(p) => edit(&p, arg("path"), arg("old_string"), arg("new_string")),
+            Err(e) => e,
+        },
         _ => format!("unknown tool {name}"),
     }
 }
@@ -205,15 +228,15 @@ fn run_bash(cwd: &Path, cmd: &str) -> String {
 }
 
 /// `edit` tool (F6): replace `old` with `new` iff `old` occurs exactly once.
-fn edit(cwd: &Path, path: &str, old: &str, new: &str) -> String {
-    let file = cwd.join(path);
-    let text = match fs::read_to_string(&file) {
+/// `file` is the already-confined location; `path` is the name echoed back.
+fn edit(file: &Path, path: &str, old: &str, new: &str) -> String {
+    let text = match fs::read_to_string(file) {
         Ok(t) => t,
         Err(e) => return format!("error: {e}"),
     };
     match text.matches(old).count() {
         0 => "error: old_string not found".into(),
-        1 => match fs::write(&file, text.replacen(old, new, 1)) {
+        1 => match fs::write(file, text.replacen(old, new, 1)) {
             Ok(()) => format!("edited {path}"),
             Err(e) => format!("error: {e}"),
         },
@@ -221,22 +244,36 @@ fn edit(cwd: &Path, path: &str, old: &str, new: &str) -> String {
     }
 }
 
+/// R7.2 (corrected F5 budget measure): a message's cost is its content bytes
+/// PLUS the name+arguments bytes of every tool call it carries — a fat
+/// `write` payload lives in the assistant's `tool_calls[].arguments` with
+/// `content: None` and must not evade the budget.
+fn msg_bytes(m: &Msg) -> usize {
+    m.content.as_deref().map_or(0, str::len)
+        + m.tool_calls.as_deref().map_or(0, |calls| {
+            calls
+                .iter()
+                .map(|c| c.function.name.len() + c.function.arguments.len())
+                .sum()
+        })
+}
+
+fn history_bytes(msgs: &[Msg]) -> usize {
+    msgs.iter().map(msg_bytes).sum()
+}
+
 /// F5: deterministic history compaction — a pure function of the message
 /// list, applied before every request.
 ///
-/// Step 1 unconditionally truncates every tool result older than the last
-/// [`PROTECTED_TAIL`] messages (§7: no budget gate, no early exit). Step 2,
-/// only while total content bytes still exceed [`BUDGET`], drops the oldest
-/// (assistant, tool*) turn groups after the first user message and leaves a
-/// single marker. The system message, the first user message, and the last
-/// [`PROTECTED_TAIL`] messages are never removed.
+/// Step 1 unconditionally truncates, in every message older than the last
+/// [`PROTECTED_TAIL`]: tool results, and (R7.2) assistant tool-call
+/// `arguments` — both to 500 bytes + "...[compacted]" (§7: no budget gate,
+/// no early exit). Step 2, only while [`history_bytes`] still exceeds
+/// [`BUDGET`], drops the oldest (assistant, tool*) turn groups after the
+/// first user message and leaves a single marker. The system message, the
+/// first user message, and the last [`PROTECTED_TAIL`] messages are never
+/// removed.
 fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
-    let content_bytes = |ms: &[Msg]| -> usize {
-        ms.iter()
-            .map(|m| m.content.as_deref().map_or(0, str::len))
-            .sum()
-    };
-
     let tail = msgs.len().saturating_sub(PROTECTED_TAIL);
     for m in &mut msgs[..tail] {
         if m.role == "tool" {
@@ -244,8 +281,12 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
                 m.content = Some(cap(c, COMPACTED_TOOL_BYTES, "...[compacted]"));
             }
         }
+        for call in m.tool_calls.iter_mut().flatten() {
+            let args = std::mem::take(&mut call.function.arguments);
+            call.function.arguments = cap(args, COMPACTED_TOOL_BYTES, "...[compacted]");
+        }
     }
-    if content_bytes(&msgs) <= BUDGET {
+    if history_bytes(&msgs) <= BUDGET {
         return msgs;
     }
 
@@ -255,7 +296,7 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
         .position(|m| m.role == "user")
         .map_or(msgs.len(), |i| i + 1);
     let mut removed = false;
-    while content_bytes(&msgs) > BUDGET
+    while history_bytes(&msgs) > BUDGET
         && msgs.len() > PROTECTED_TAIL
         && start < msgs.len() - PROTECTED_TAIL
     {
@@ -295,11 +336,17 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
 /// is a decode-style error, so the caller retries it with the same backoff.
 /// A mid-stream `error` event is returned as an error body, giving it the
 /// same classification as a non-streaming one.
-fn assemble_sse<R: BufRead>(stream: R) -> Result<Value, String> {
+fn assemble_sse<R: BufRead>(stream: R, idle: Duration) -> Result<Value, String> {
     let mut content: Option<String> = None;
     let mut calls: BTreeMap<u64, ToolCall> = BTreeMap::new();
     let mut finish: Option<String> = None;
+    let mut last_progress = Instant::now();
     for line in stream.lines() {
+        // R7.5: lines that never advance state (comments, empty deltas) must
+        // not hold the attempt open until the 180s wall.
+        if last_progress.elapsed() > idle {
+            return Err("decode: stream stalled".into());
+        }
         let line = line.map_err(|e| format!("decode: {e}"))?;
         let Some(payload) = line.strip_prefix("data:") else {
             continue;
@@ -315,12 +362,17 @@ fn assemble_sse<R: BufRead>(stream: R) -> Result<Value, String> {
         let choice = &chunk["choices"][0];
         if let Some(fr) = choice["finish_reason"].as_str() {
             finish = Some(fr.to_string());
+            last_progress = Instant::now();
         }
         let delta = &choice["delta"];
         if let Some(c) = delta["content"].as_str() {
             content.get_or_insert_with(String::new).push_str(c);
+            last_progress = Instant::now();
         }
         if let Some(tcs) = delta["tool_calls"].as_array() {
+            if !tcs.is_empty() {
+                last_progress = Instant::now();
+            }
             for tc in tcs {
                 let entry = calls
                     .entry(tc["index"].as_u64().unwrap_or(0))
@@ -379,7 +431,7 @@ fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Value
         {
             Ok(resp) => {
                 let parsed = if shared.stream {
-                    assemble_sse(BufReader::new(resp.into_reader()))
+                    assemble_sse(BufReader::new(resp.into_reader()), SSE_IDLE)
                 } else {
                     resp.into_json::<Value>()
                         .map_err(|e| format!("decode: {e}"))
@@ -407,9 +459,43 @@ fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Value
                 let _ = writeln!(log, "transport: {e}");
             }
         }
-        thread::sleep(Duration::from_secs((1_u64 << attempt.min(5)).min(30)));
+        // R7.4: no pointless sleep after the last attempt.
+        if attempt + 1 < MAX_ATTEMPTS {
+            thread::sleep(jittered((1_u64 << attempt.min(5)).min(30)));
+        }
     }
     Err("failed: retries exhausted".into())
+}
+
+/// R7.3: full-jitter backoff — `base/2 + rand(0..=base/2)` — so fleet agents
+/// that fail together don't retry in lockstep. A tiny thread-local xorshift
+/// seeded from the clock and the thread id; decorrelation, not cryptography.
+fn jittered(base_secs: u64) -> Duration {
+    use std::cell::Cell;
+    use std::hash::{Hash, Hasher};
+    thread_local! {
+        static RNG: Cell<u64> = const { Cell::new(0) };
+    }
+    let r = RNG.with(|cell| {
+        let mut x = cell.get();
+        if x == 0 {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            thread::current().id().hash(&mut h);
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .subsec_nanos()
+                .hash(&mut h);
+            x = h.finish() | 1;
+        }
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        cell.set(x);
+        x
+    });
+    let half = base_secs * 1000 / 2;
+    Duration::from_millis(half + r % (half + 1))
 }
 
 /// Write the `[mem]` report line the benchmark harness scrapes. Process-wide
@@ -523,21 +609,40 @@ fn run_agent(
 /// `aI/agent.log`. Returns 0 iff every agent returned 0.
 fn run_fleet(shared: &Shared, n: usize, dir: &Path, prompt: &str) -> i32 {
     let codes: Vec<i32> = thread::scope(|s| {
-        let handles: Vec<_> = (1..=n)
+        // R7.6: a failed spawn (thread exhaustion at large N) marks that slot
+        // exit-1 instead of panicking — a panic here would SIGABRT the whole
+        // running fleet under the release profile's panic=abort. The agent
+        // body is wrapped in catch_unwind for the same reason; note honestly:
+        // under panic=abort that wrapper cannot fire (any panic still aborts
+        // the process) — it provides isolation only in unwinding builds, and
+        // no panic reachable from untrusted input is known (see red-team §6).
+        let handles: Vec<Result<_, i32>> = (1..=n)
             .map(|i| {
                 let wd = dir.join(format!("a{i}"));
+                let agent_wd = wd.clone();
                 thread::Builder::new()
                     .name(format!("a{i}"))
                     .stack_size(AGENT_STACK)
                     .spawn_scoped(s, move || {
-                        let code = fleet_agent(shared, &wd, prompt);
-                        let _ = fs::write(wd.join("exit"), format!("{code}\n"));
+                        let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            fleet_agent(shared, &agent_wd, prompt)
+                        }))
+                        .unwrap_or(1);
+                        let _ = fs::write(agent_wd.join("exit"), format!("{code}\n"));
                         code
                     })
-                    .expect("spawn agent thread")
+                    .map_err(|e| {
+                        eprintln!("a{i}: spawn failed: {e}");
+                        let _ = fs::create_dir_all(&wd);
+                        let _ = fs::write(wd.join("exit"), "1\n");
+                        1
+                    })
             })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or(1)).collect()
+        handles
+            .into_iter()
+            .map(|h| h.map_or(1, |h| h.join().unwrap_or(1)))
+            .collect()
     });
     mem(&mut io::stderr(), "final");
     i32::from(codes.iter().any(|&c| c != 0))
@@ -657,9 +762,7 @@ mod tests {
     }
 
     fn bytes(ms: &[Msg]) -> usize {
-        ms.iter()
-            .map(|m| m.content.as_deref().map_or(0, str::len))
-            .sum()
+        history_bytes(ms)
     }
 
     fn tail6(ms: &[Msg]) -> Vec<(String, Option<String>)> {
@@ -695,7 +798,7 @@ mod tests {
             data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\n\
             data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
             data: [DONE]\n\n";
-        let v = assemble_sse(sse.as_bytes()).unwrap();
+        let v = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
         assert_eq!(v["choices"][0]["message"]["content"], "Hello");
         assert_eq!(v["choices"][0]["message"]["role"], "assistant");
         assert_eq!(v["choices"][0]["finish_reason"], "stop");
@@ -710,7 +813,7 @@ mod tests {
             data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"ls\\\"}\"}}]},\"finish_reason\":null}]}\n\n\
             data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
             data: [DONE]\n\n";
-        let v = assemble_sse(sse.as_bytes()).unwrap();
+        let v = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
         assert_eq!(v["choices"][0]["finish_reason"], "tool_calls");
         // downstream consumes this via serde, exactly like a non-streaming body
         let calls: Vec<ToolCall> =
@@ -728,21 +831,21 @@ mod tests {
         let cut =
             "data: {\"choices\":[{\"delta\":{\"content\":\"par\"},\"finish_reason\":null}]}\n\n\
             data: {\"choices\":[{\"delta\":{\"content\":\"tial\"},\"fini";
-        let err = assemble_sse(cut.as_bytes()).unwrap_err();
+        let err = assemble_sse(cut.as_bytes(), Duration::from_secs(60)).unwrap_err();
         assert!(
             err.starts_with("decode: "),
             "classified like a decode failure: {err}"
         );
         // [DONE] without a finish_reason is the same failure class
         let done_only = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n";
-        let err = assemble_sse(done_only.as_bytes()).unwrap_err();
+        let err = assemble_sse(done_only.as_bytes(), Duration::from_secs(60)).unwrap_err();
         assert_eq!(err, "decode: stream ended without finish_reason");
     }
 
     #[test]
     fn sse_error_event_classified_like_error_body() {
         let sse = "data: {\"error\":{\"message\":\"rate limited\",\"code\":429}}\n\n";
-        let v = assemble_sse(sse.as_bytes()).unwrap();
+        let v = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
         assert_eq!(v["error"]["code"], 429); // request() retries this like body-429
     }
 
@@ -878,6 +981,169 @@ mod tests {
         let s = cap(format!("x{}", "€".repeat(10_001)), 30_000, "...[truncated]"); // 30004 bytes
         assert_eq!(s.len(), 29_998 + 14);
         assert!(s.ends_with("...[truncated]"));
+    }
+
+    #[test]
+    fn file_tools_confined_to_workdir() {
+        // red-team #1 (R7.1): ../ and absolute paths must be rejected with a
+        // tool error before any filesystem access.
+        let base = std::env::temp_dir().join(format!("minagent-confine-{}", std::process::id()));
+        let wd = base.join("w");
+        fs::create_dir_all(&wd).unwrap();
+        let werr = dispatch(
+            &wd,
+            "write",
+            r#"{"path":"../sib-escape","content":"corrupted"}"#,
+        );
+        assert_eq!(werr, "error: path escapes working directory: ../sib-escape");
+        assert!(
+            !base.join("sib-escape").exists(),
+            "no file outside the workdir"
+        );
+        assert_eq!(
+            dispatch(&wd, "write", r#"{"path":"/tmp/abs-escape","content":"x"}"#),
+            "error: path escapes working directory: /tmp/abs-escape"
+        );
+        assert!(!Path::new("/tmp/abs-escape").exists());
+        assert_eq!(
+            dispatch(&wd, "read", r#"{"path":"../w/f.txt"}"#),
+            "error: path escapes working directory: ../w/f.txt",
+            "any .. component is rejected, even one that resolves inside"
+        );
+        assert_eq!(
+            dispatch(
+                &wd,
+                "edit",
+                r#"{"path":"/etc/hostname","old_string":"a","new_string":"b"}"#
+            ),
+            "error: path escapes working directory: /etc/hostname"
+        );
+        // the honest relative case still works end to end
+        assert_eq!(
+            dispatch(&wd, "write", r#"{"path":"f.txt","content":"ok"}"#),
+            "wrote f.txt"
+        );
+        assert_eq!(dispatch(&wd, "read", r#"{"path":"f.txt"}"#), "ok");
+        fs::remove_dir_all(&base).ok();
+    }
+
+    fn call_with_args(args: String) -> Msg {
+        Msg {
+            content: None,
+            role: "assistant".into(),
+            tool_call_id: None,
+            tool_calls: Some(vec![ToolCall {
+                function: FunctionCall {
+                    arguments: args,
+                    name: "write".into(),
+                },
+                id: "c".into(),
+                kind: "function".into(),
+            }]),
+        }
+    }
+
+    #[test]
+    fn compact_counts_and_truncates_tool_call_arguments() {
+        // red-team #2 (R7.2): fat write payloads live in tool_calls[].arguments
+        // with content=None; they must count toward the budget and step 1 must
+        // truncate the old ones.
+        let mut msgs = vec![m("system", "s"), m("user", "u")];
+        for _ in 0..20 {
+            msgs.push(call_with_args("x".repeat(10_000)));
+            msgs.push(m("tool", "wrote stats.go"));
+        }
+        assert!(bytes(&msgs) > BUDGET, "arguments count toward the budget");
+        let out = compact(msgs);
+        assert!(bytes(&out) <= BUDGET);
+        let old_args = &out[2].tool_calls.as_ref().unwrap()[0].function.arguments;
+        assert_eq!(old_args.len(), 500 + "...[compacted]".len());
+        assert!(old_args.ends_with("...[compacted]"));
+        let tail_args = &out[out.len() - 2].tool_calls.as_ref().unwrap()[0]
+            .function
+            .arguments;
+        assert_eq!(
+            tail_args.len(),
+            10_000,
+            "protected-tail arguments untouched"
+        );
+        assert!(!out
+            .iter()
+            .any(|m| m.content.as_deref() == Some("[compacted: earlier turns removed]")));
+    }
+
+    #[test]
+    fn compact_step2_fires_on_argument_bloat() {
+        // even truncated, enough argument-bearing turns exceed the budget and
+        // must trigger group drops — previously invisible to content-only math
+        let mut msgs = vec![m("system", "s"), m("user", "u")];
+        for _ in 0..300 {
+            msgs.push(call_with_args("x".repeat(1_000)));
+            msgs.push(m("tool", "ok"));
+        }
+        let out = compact(msgs);
+        assert!(bytes(&out) <= BUDGET);
+        assert_eq!(
+            out[2].content.as_deref(),
+            Some("[compacted: earlier turns removed]")
+        );
+    }
+
+    #[test]
+    fn jitter_within_full_jitter_bounds() {
+        // R7.3/R7.4: base/2 + rand(0..=base/2), never zero, never above base
+        for _ in 0..200 {
+            let d = jittered(30);
+            assert!(d >= Duration::from_millis(15_000) && d <= Duration::from_secs(30));
+            let d = jittered(1);
+            assert!(d >= Duration::from_millis(500) && d <= Duration::from_secs(1));
+        }
+    }
+
+    /// Feeds byte chunks with a delay before each, to exercise the idle guard.
+    struct SlowLines {
+        chunks: Vec<(u64, &'static str)>,
+        i: usize,
+    }
+    impl io::Read for SlowLines {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.i >= self.chunks.len() {
+                return Ok(0);
+            }
+            let (delay_ms, data) = self.chunks[self.i];
+            self.i += 1;
+            thread::sleep(Duration::from_millis(delay_ms));
+            buf[..data.len()].copy_from_slice(data.as_bytes());
+            Ok(data.len())
+        }
+    }
+
+    #[test]
+    fn sse_idle_guard_trips_without_progress() {
+        // R7.5: comments and empty deltas do not count as progress; the guard
+        // bails long before the 180s wall.
+        let stalled = SlowLines {
+            chunks: vec![
+                (0, "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\n"),
+                (120, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":null}]}\n\n"), // empty delta: no reset
+                (120, ": keepalive\n\n"), // 240ms since last real progress
+            ],
+            i: 0,
+        };
+        let err = assemble_sse(BufReader::new(stalled), Duration::from_millis(200)).unwrap_err();
+        assert_eq!(err, "decode: stream stalled");
+        // real progress resets the clock: same timings, but the middle chunk
+        // carries content, so the stream survives to a clean finish
+        let alive = SlowLines {
+            chunks: vec![
+                (0, "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\n"),
+                (120, "data: {\"choices\":[{\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}\n\n"),
+                (120, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"),
+            ],
+            i: 0,
+        };
+        let v = assemble_sse(BufReader::new(alive), Duration::from_millis(200)).unwrap();
+        assert_eq!(v["choices"][0]["message"]["content"], "xy");
     }
 
     #[test]

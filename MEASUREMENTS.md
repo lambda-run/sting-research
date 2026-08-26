@@ -226,6 +226,38 @@ The one live streaming run hit a REAL truncated stream: logged
 solved the task (used edit unprompted), go test ok. The failure class is now
 measured as recovered-in-production. +165 LOC, +12.1 KB binary.
 
+## M14 — Round 7: F5 spec correction (all six) + agent-rs hardening (2026-08-26)
+
+A cold-eyes red team (docs/redteam-agent-rs.md) found 6 issues; 4 confirmed
+with repros. Two were HIGH:
+- **F5 undercounted (SPEC bug, all six agents):** the budget counted
+  message.content but not tool_call arguments, where big write/edit payloads
+  live (assistant content=None). Repro: a 100KB-write-per-turn history reached
+  602 KB — 5x budget — with compaction reporting "under budget". CORRECTED:
+  budget = sum(len content) + per tool_call len(name)+len(arguments); step 1
+  also truncates old tool-call arguments to 500B+"...[compacted]". Re-baselined
+  and re-verified byte-identical across all six (argument lengths now part of
+  the conformance profile; the harness was extended so a fat argument actually
+  ages past the protected tail and truncates — the first attempt left the fix
+  untested).
+- **Workdir escape (agent-rs, fleet mode):** read/write/edit accepted absolute
+  and ..-containing model-supplied paths; in --fleet N (sibling workdirs) one
+  agent could corrupt another's scoring dir. Fixed with safe_join; verified by
+  an independent 2-agent repro (bench/conformance/pathescape.py): ../a2/PWNED
+  blocked, /tmp absolute blocked, victim's file intact, legit relative write OK.
+
+agent-rs also took: per-agent jittered backoff (was lockstep → fleet
+thundering herd), no sleep after the final attempt, an SSE idle/no-progress
+guard alongside the 180s wall, and real spawn-failure isolation (with an honest
+caveat that panic=abort limits catch_unwind). agent-rs 909→1175 LOC, +4.1 KB.
+
+Clean under the red team (equally a result): no untrusted-input panic paths
+(serde returns Null, not panic), retry accounting sound, no fd leaks, no
+cross-agent log interleaving.
+
+Final round-7 state: all six agents byte-identical on the R7.2-corrected wire,
+22/22 behavioral each; agent-rs additionally passes the fleet path-escape check.
+
 ---
 
 ## Explicitly NOT measured (do not cite these as facts)

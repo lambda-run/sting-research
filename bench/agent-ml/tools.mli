@@ -2,8 +2,8 @@
     dispatcher that executes a model's tool call.
 
     Tool results are strings by design — errors are reported back to the model
-    as ["error: ..."] text rather than raised, since the model is the party
-    that can act on them. *)
+    as ["error: ..."] text rather than raised, since the model is the party that
+    can act on them. *)
 
 type t = Bash | Read | Write | Edit
 

@@ -4,7 +4,19 @@ defmodule MinagentTest do
   @budget 120_000
   @marker %{"role" => "user", "content" => "[compacted: earlier turns removed]"}
 
-  defp csize(msgs), do: Enum.sum(Enum.map(msgs, &byte_size(&1["content"] || "")))
+  # R7.2 budget measure: content bytes + each tool call's name and arguments bytes
+  defp csize(msgs) do
+    Enum.sum(
+      Enum.map(msgs, fn m ->
+        byte_size(m["content"] || "") +
+          Enum.sum(
+            Enum.map(m["tool_calls"] || [], fn tc ->
+              byte_size(tc["function"]["name"]) + byte_size(tc["function"]["arguments"])
+            end)
+          )
+      end)
+    )
+  end
 
   defp tmp!(ctx) do
     dir = Path.join(System.tmp_dir!(), "minagent_#{ctx.test}_#{System.os_time(:nanosecond)}")
@@ -121,6 +133,55 @@ defmodule MinagentTest do
     n_dropped_msgs = length(msgs) - 6 - 2 - length(survivors)
     assert survivors == msgs |> Enum.slice(2 + n_dropped_msgs, length(survivors))
     assert rem(n_dropped_msgs, 2) == 0 and n_dropped_msgs > 0
+  end
+
+  test "R7.2: fat tool-call arguments count toward the budget and are truncated per call" do
+    {sys, u1, groups, tail} = fake(3, 50, 100)
+    fat = String.duplicate("X", 40_000)
+
+    fat_group = [
+      %{
+        "role" => "assistant",
+        "content" => "",
+        "tool_calls" => [
+          %{
+            "id" => "w1",
+            "type" => "function",
+            "function" => %{"name" => "write", "arguments" => fat}
+          },
+          %{
+            "id" => "w2",
+            "type" => "function",
+            "function" => %{"name" => "bash", "arguments" => "{\"cmd\":\"ls\"}"}
+          }
+        ]
+      },
+      %{"role" => "tool", "tool_call_id" => "w1", "content" => "wrote big.txt"}
+    ]
+
+    # 4 fat groups: 160KB lives ONLY in arguments (content stays tiny) -> over budget
+    msgs = history(sys, u1, [fat_group, fat_group, fat_group | groups] ++ [fat_group], tail)
+    assert csize(msgs) > 120_000
+    out = Minagent.Compactor.compact(msgs)
+
+    assert csize(out) <= 120_000
+    assert Enum.take(out, -6) == Enum.take(msgs, -6)
+
+    old_calls = out |> Enum.drop(2) |> Enum.drop(-6) |> Enum.flat_map(&(&1["tool_calls"] || []))
+
+    fat_old = Enum.filter(old_calls, &(&1["id"] == "w1"))
+    assert fat_old != []
+
+    for call <- fat_old do
+      # per-call: truncated to 500B + suffix, name and id untouched
+      assert call["function"]["arguments"] == String.duplicate("X", 500) <> "...[compacted]"
+      assert call["function"]["name"] == "write"
+    end
+
+    # small sibling call in the same message is untouched
+    for call <- Enum.filter(old_calls, &(&1["id"] == "w2")) do
+      assert call["function"]["arguments"] == "{\"cmd\":\"ls\"}"
+    end
   end
 
   test "compaction is deterministic (pure)" do

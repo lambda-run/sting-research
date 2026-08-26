@@ -15,7 +15,11 @@ let preview s = Util.truncate ~max:120 s
 
 (* ---- http: one reused handle and response buffer ---- *)
 
-let curl = lazy (Curl.global_init Curl.CURLINIT_GLOBALALL; Curl.init ())
+let curl =
+  lazy
+    (Curl.global_init Curl.CURLINIT_GLOBALALL;
+     Curl.init ())
+
 let response_buf = Buffer.create 16384
 
 let http_post ~url ~headers ~body =
@@ -37,7 +41,10 @@ let http_post ~url ~headers ~body =
 let backoff attempt = Unix.sleep (min (1 lsl attempt) 30)
 
 (* one round of the retry loop; [Ok] carries the decoded body *)
-type attempt_outcome = Done of Yojson.Safe.t | Retry of string | Fail of string
+type attempt_outcome =
+  | Done of Yojson.Safe.t
+  | Retry of string
+  | Fail of string
 
 let attempt_request ~url ~key ~body =
   match
@@ -90,16 +97,16 @@ let report_memory () =
      Util.read_file "/proc/self/smaps_rollup"
      |> String.split_on_char '\n'
      |> List.iter (fun line ->
-            let grab prefix dst =
-              let n = String.length prefix in
-              if String.length line > n && String.sub line 0 n = prefix then
-                Scanf.sscanf
-                  (String.sub line n (String.length line - n))
-                  " %d"
-                  (fun v -> dst := v)
-            in
-            grab "Rss:" rss;
-            grab "Pss:" pss)
+         let grab prefix dst =
+           let n = String.length prefix in
+           if String.length line > n && String.sub line 0 n = prefix then
+             Scanf.sscanf
+               (String.sub line n (String.length line - n))
+               " %d"
+               (fun v -> dst := v)
+         in
+         grab "Rss:" rss;
+         grab "Pss:" pss)
    with _ -> ());
   let heap_mb =
     float_of_int (Gc.quick_stat ()).Gc.heap_words *. 8. /. 1048576.
@@ -126,19 +133,25 @@ let assistant_message ~content ~tool_calls : Message.t =
     match tool_calls with
     | [] -> []
     | tcs ->
-        [ ( "tool_calls",
+        [
+          ( "tool_calls",
             `List
               (List.map
                  (fun tc ->
                    let fn = member "function" tc in
                    `Assoc
-                     [ ("id", member "id" tc);
+                     [
+                       ("id", member "id" tc);
                        ("type", `String "function");
                        ( "function",
                          `Assoc
-                           [ ("name", member "name" fn);
-                             ("arguments", member "arguments" fn) ] ) ])
-                 tcs) ) ])
+                           [
+                             ("name", member "name" fn);
+                             ("arguments", member "arguments" fn);
+                           ] );
+                     ])
+                 tcs) );
+        ])
 
 let run_tool_call ~cwd tc : Message.t =
   let fn = Yojson.Safe.Util.member "function" tc in
@@ -148,18 +161,22 @@ let run_tool_call ~cwd tc : Message.t =
   Printf.eprintf "\xc2\xb7 %s(%s) -> %d bytes\n%!" name (preview args_json)
     (String.length output);
   `Assoc
-    [ ("role", `String "tool");
+    [
+      ("role", `String "tool");
       ("tool_call_id", Yojson.Safe.Util.member "id" tc);
-      ("content", `String (Util.truncate ~max:30000 output)) ]
+      ("content", `String (Util.truncate ~max:30000 output));
+    ]
 
 let () =
   let cwd = ref "." and model = ref "stealth/ox-alpha" in
   let max_turns = ref 20 and retries = ref 8 and prompt_words = ref [] in
   Arg.parse
-    [ ("-C", Arg.Set_string cwd, "working directory");
+    [
+      ("-C", Arg.Set_string cwd, "working directory");
       ("-m", Arg.Set_string model, "model");
       ("-turns", Arg.Set_int max_turns, "max turns");
-      ("-retries", Arg.Set_int retries, "retries on 429/5xx") ]
+      ("-retries", Arg.Set_int retries, "retries on 429/5xx");
+    ]
     (fun w -> prompt_words := w :: !prompt_words)
     "minagent-ml [-C dir] [-m model] prompt...";
   let key =
@@ -167,21 +184,27 @@ let () =
     | Some k when k <> "" -> k
     | _ -> die "no OPENROUTER_API_KEY"
   in
-  let url = Option.value (Sys.getenv_opt "OPENROUTER_URL") ~default:default_url in
+  let url =
+    Option.value (Sys.getenv_opt "OPENROUTER_URL") ~default:default_url
+  in
   let prompt = String.concat " " (List.rev !prompt_words) in
   let msgs =
     ref
-      [ Message.make ~role:"system" ~content:system_prompt;
-        Message.make ~role:"user" ~content:prompt ]
+      [
+        Message.make ~role:"system" ~content:system_prompt;
+        Message.make ~role:"user" ~content:prompt;
+      ]
   in
   for _turn = 1 to !max_turns do
     msgs := Compact.compact !msgs;
     let body =
       Yojson.Safe.to_string
         (`Assoc
-          [ ("model", `String !model);
-            ("messages", `List !msgs);
-            ("tools", Tools.specs) ])
+           [
+             ("model", `String !model);
+             ("messages", `List !msgs);
+             ("tools", Tools.specs);
+           ])
     in
     let reply =
       match request_with_retries ~url ~key ~retries:!retries ~body with

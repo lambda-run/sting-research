@@ -13,7 +13,8 @@ let of_name = function
 
 let schema ~props ~required : Yojson.Safe.t =
   `Assoc
-    [ ("type", `String "object");
+    [
+      ("type", `String "object");
       ( "properties",
         `Assoc
           (List.map
@@ -23,20 +24,26 @@ let schema ~props ~required : Yojson.Safe.t =
                    [ ("type", `String "string"); ("description", `String desc) ]
                ))
              props) );
-      ("required", `List (List.map (fun r -> `String r) required)) ]
+      ("required", `List (List.map (fun r -> `String r) required));
+    ]
 
 let spec ~name ~desc ~params : Yojson.Safe.t =
   `Assoc
-    [ ("type", `String "function");
+    [
+      ("type", `String "function");
       ( "function",
         `Assoc
-          [ ("name", `String name);
+          [
+            ("name", `String name);
             ("description", `String desc);
-            ("parameters", params) ] ) ]
+            ("parameters", params);
+          ] );
+    ]
 
 let specs : Yojson.Safe.t =
   `List
-    [ spec ~name:"bash" ~desc:"Run a shell command in the working directory."
+    [
+      spec ~name:"bash" ~desc:"Run a shell command in the working directory."
         ~params:(schema ~props:[ ("cmd", "the command") ] ~required:[ "cmd" ]);
       spec ~name:"read" ~desc:"Read a file."
         ~params:
@@ -53,10 +60,13 @@ let specs : Yojson.Safe.t =
         ~params:
           (schema
              ~props:
-               [ ("path", "relative path");
+               [
+                 ("path", "relative path");
                  ("old_string", "exact text to replace");
-                 ("new_string", "replacement text") ]
-             ~required:[ "path"; "old_string"; "new_string" ]) ]
+                 ("new_string", "replacement text");
+               ]
+             ~required:[ "path"; "old_string"; "new_string" ]);
+    ]
 
 (* ---- execution ---- *)
 
