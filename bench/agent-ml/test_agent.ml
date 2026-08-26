@@ -10,35 +10,17 @@ let check name cond =
     Printf.printf "FAIL %s\n" name)
 
 let msg r c = Message.make ~role:r ~content:c
-
-let tmsg id c : Message.t =
-  `Assoc
-    [
-      ("role", `String "tool");
-      ("tool_call_id", `String id);
-      ("content", `String c);
-    ]
+let tmsg id c = Message.tool_result ~id ~content:c
 
 let amsg_calls c calls : Message.t =
-  `Assoc
-    (("role", `String "assistant")
-     :: (if c <> "" then [ ("content", `String c) ] else [])
-    @ [
-        ( "tool_calls",
-          `List
-            (List.map
-               (fun (id, name, args) ->
-                 `Assoc
-                   [
-                     ("id", `String id);
-                     ("type", `String "function");
-                     ( "function",
-                       `Assoc
-                         [ ("name", `String name); ("arguments", `String args) ]
-                     );
-                   ])
-               calls) );
-      ])
+  Message.assistant
+    ~content:(if c = "" then None else Some c)
+    ~tool_calls:
+      (Some
+         (List.map
+            (fun (id, name, args) ->
+              { Message.id; kind = "function"; fn = { name; arguments = args } })
+            calls))
 
 let last n l = List.filteri (fun i _ -> i >= List.length l - n) l
 let budget = Compact.budget
@@ -88,7 +70,7 @@ let () =
   check "f5 step1 old tools compacted"
     (List.for_all
        (fun m ->
-         Message.role m <> "tool"
+         m.Message.role <> "tool"
          || String.length (Message.content m) <= 514
             && Filename.check_suffix (Message.content m) "...[compacted]")
        (List.filteri (fun i _ -> i < List.length out - 6) out));
@@ -117,7 +99,7 @@ let () =
   (let calls =
      List.filter_map
        (fun m ->
-         if Message.role m = "assistant" then Some (Message.content m) else None)
+         if m.Message.role = "assistant" then Some (Message.content m) else None)
        out2
    in
    check "f5 step2 ordering preserved"

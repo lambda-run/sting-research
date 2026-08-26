@@ -1,28 +1,43 @@
-(** Chat messages, kept as raw Yojson values.
+(** Chat messages as typed records.
 
-    The wire shape is the contract with the API (and with the other agents in
-    the six-way conformance diff), so messages are never converted to a richer
-    type — these are accessors and constructors over the JSON itself. *)
+    The wire model is exactly the fields the contract names — role, content,
+    tool_calls, tool_call_id — so deserializing drops unknown fields and
+    re-serializing emits only what we understood. [content] distinguishes
+    absent/null (None) from present text; optional fields are omitted from the
+    wire when [None]. *)
 
-type t = Yojson.Safe.t
+type function_call = { name : string; arguments : string }
+type tool_call = { id : string; kind : string; fn : function_call }
 
-val string_member : string -> t -> string
-(** [string_member key m] is the string at [key], or [""] when absent or not a
-    string — missing wire fields read as empty rather than raising, so every
-    consumer treats an absent field and an empty one alike. *)
+type t = {
+  role : string;
+  content : string option;
+  tool_calls : tool_call list option;
+  tool_call_id : string option;
+}
 
-val role : t -> string
-val content : t -> string
+val yojson_of_t : t -> Yojson.Safe.t
+
+val t_of_yojson : Yojson.Safe.t -> t
+(** Lenient on the wire's side: missing optional fields and explicit nulls both
+    read as [None]; unknown fields are ignored. Raises on a value that does not
+    fit the record at all. *)
 
 val make : role:string -> content:string -> t
-(** A plain [{role; content}] message. *)
+(** A plain role+content message. *)
 
-val with_content : t -> string -> t
-(** Replace the ["content"] field, preserving every other field and the field
-    order. *)
+val assistant : content:string option -> tool_calls:tool_call list option -> t
+(** The echo-back message: role "assistant" plus exactly the reply's content and
+    tool calls. [Some ""] content is normalized to [None]. *)
 
-val tool_calls : t -> t list
-(** The ["tool_calls"] array, or [[]] when absent. *)
+val tool_result : id:string -> content:string -> t
+(** A tool-role message answering the call with [id]. *)
+
+val content : t -> string
+(** The content text, [""] when absent. *)
+
+val tool_calls : t -> tool_call list
+(** The tool calls, [[]] when absent. *)
 
 val measure : t -> int
 (** The compaction weight of one message (UPGRADE.md §10 R7.2):
@@ -32,8 +47,3 @@ val measure : t -> int
 val budget_bytes : t list -> int
 (** Total {!measure} across messages — the quantity the compaction budget is
     measured in. *)
-
-val map_arguments : (string -> string) -> t -> t
-(** Apply [f] to each tool call's [function.arguments] string, preserving every
-    other field and the field order. Messages without tool calls are returned
-    unchanged. *)

@@ -110,41 +110,38 @@ primitive Compact
   fun _truncate_call_args(m: JSONValue): JSONValue =>
     """
     R7.2: truncate each of one assistant message's tool-call arguments
-    strings when over 500 bytes; names and ids are untouched. The
-    message is returned as-is when nothing needed truncating.
+    strings when over 500 bytes; names and ids are untouched. Untouched
+    calls — and messages with nothing to truncate — pass through as the
+    original values.
     """
-    try
-      let calls = JSONNav(m)("tool_calls").as_array()?
-      var out = JSONArray
-      var changed = false
-      for call in calls.values() do
-        out =
-          out.push(
-            try
-              let c = call as JSONObject
-              let f = c("function")? as JSONObject
-              let args = f("arguments")? as String
-              if args.size() > 500 then
-                changed = true
-                c.update(
-                  "function",
-                  f.update(
-                    "arguments", args.trim(0, 500) + "...[compacted]"))
-              else
-                call
-              end
-            else
-              call
-            end)
+    let calls = try JSONNav(m)("tool_calls").as_array()? else return m end
+    var out = JSONArray
+    var changed = false
+    for call in calls.values() do
+      match \exhaustive\ _with_truncated_args(call)
+      | let rewritten: JSONObject =>
+        changed = true
+        out = out.push(rewritten)
+      | None =>
+        out = out.push(call)
       end
-      if changed then
-        (m as JSONObject).update("tool_calls", out)
-      else
-        m
-      end
-    else
-      m
     end
+    if not changed then return m end
+    try (m as JSONObject).update("tool_calls", out) else m end
+
+  fun _with_truncated_args(call: JSONValue): (JSONObject | None) =>
+    """
+    The call with its oversized arguments truncated, or None when there
+    is nothing to truncate — guards first, so the rewrite itself reads
+    straight-line.
+    """
+    let call_obj = try call as JSONObject else return None end
+    let f = try call_obj("function")? as JSONObject else return None end
+    let args = try f("arguments")? as String else return None end
+    if args.size() <= 500 then return None end
+    call_obj.update(
+      "function",
+      f.update("arguments", args.trim(0, 500) + "...[compacted]"))
 
   fun _drop_old_groups(msgs: JSONArray, budget: USize): JSONArray =>
     """

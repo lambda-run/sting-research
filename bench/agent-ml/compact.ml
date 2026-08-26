@@ -7,20 +7,24 @@ let stub s =
   if String.length s > stub_len then String.sub s 0 stub_len ^ "...[compacted]"
   else s
 
+let stub_arguments (tc : Message.tool_call) =
+  { tc with fn = { tc.fn with arguments = stub tc.fn.arguments } }
+
 (* step 1 (UPGRADE.md §3, §7, §10 R7.2): unconditionally, for every message
    older than the final [tail_len] elements — no budget gate, no early exit,
    so the result is a deterministic function of the list alone — truncate a
    tool message's content, and each of an assistant message's tool-call
    arguments strings individually (names and call ids are never touched) *)
-let truncate_old n i m =
+let truncate_old n i (m : Message.t) =
   if i >= n - tail_len then m
   else
-    match Message.role m with
-    | "tool" ->
-        let c = Message.content m in
-        if String.length c > stub_len then Message.with_content m (stub c)
-        else m
-    | "assistant" -> Message.map_arguments stub m
+    match m.role with
+    | "tool" -> { m with content = Option.map stub m.content }
+    | "assistant" ->
+        {
+          m with
+          tool_calls = Option.map (List.map stub_arguments) m.tool_calls;
+        }
     | _ -> m
 
 (* step 2: drop the oldest assistant+tool turn groups after the first user
@@ -33,14 +37,14 @@ let drop_oldest_groups msgs =
   let removed = Array.make n false in
   let keep_from = max 0 (n - tail_len) in
   let rec first_user i =
-    if i >= n || Message.role arr.(i) = "user" then i else first_user (i + 1)
+    if i >= n || arr.(i).Message.role = "user" then i else first_user (i + 1)
   in
   let total = ref (Message.budget_bytes msgs) in
   let i = ref (first_user 0 + 1) in
   while !total > budget && !i < keep_from do
-    if Message.role arr.(!i) = "assistant" then (
+    if arr.(!i).Message.role = "assistant" then (
       let j = ref (!i + 1) in
-      while !j < n && Message.role arr.(!j) = "tool" do
+      while !j < n && arr.(!j).Message.role = "tool" do
         incr j
       done;
       if !j <= keep_from then
@@ -53,21 +57,14 @@ let drop_oldest_groups msgs =
   done;
   (* rebuild, splicing in the marker exactly once, at the first removal site *)
   let first_removal = ref true in
-  let rev, _ =
-    Array.to_list arr
-    |> List.fold_left
-         (fun (acc, k) m ->
-           let acc =
-             if not removed.(k) then m :: acc
-             else if !first_removal then (
-               first_removal := false;
-               Message.make ~role:"user" ~content:marker :: acc)
-             else acc
-           in
-           (acc, k + 1))
-         ([], 0)
+  let keep k m =
+    if not removed.(k) then Some m
+    else if !first_removal then (
+      first_removal := false;
+      Some (Message.make ~role:"user" ~content:marker))
+    else None
   in
-  List.rev rev
+  Array.to_list arr |> List.mapi keep |> List.filter_map Fun.id
 
 let compact msgs =
   let n = List.length msgs in

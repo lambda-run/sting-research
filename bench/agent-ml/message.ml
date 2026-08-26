@@ -1,64 +1,54 @@
-type t = Yojson.Safe.t
+open Ppx_yojson_conv_lib.Yojson_conv.Primitives
 
-let string_member key m =
-  match Yojson.Safe.Util.member key m with `String s -> s | _ -> ""
+type function_call = {
+  name : string; [@default ""]
+  arguments : string; [@default ""]
+}
+[@@deriving yojson] [@@yojson.allow_extra_fields]
 
-let role m = string_member "role" m
-let content m = string_member "content" m
+type tool_call = {
+  id : string; [@default ""]
+  kind : string; [@key "type"] [@default "function"]
+  fn : function_call; [@key "function"]
+}
+[@@deriving yojson] [@@yojson.allow_extra_fields]
 
-let make ~role ~content : t =
-  `Assoc [ ("role", `String role); ("content", `String content) ]
+type t = {
+  role : string;
+  content : string option; [@default None] [@yojson_drop_if Option.is_none]
+  tool_calls : tool_call list option;
+      [@default None] [@yojson_drop_if Option.is_none]
+  tool_call_id : string option; [@default None] [@yojson_drop_if Option.is_none]
+}
+[@@deriving yojson] [@@yojson.allow_extra_fields]
 
-let with_content m content : t =
-  match m with
-  | `Assoc fields ->
-      `Assoc
-        (List.map
-           (fun (k, v) -> (k, if k = "content" then `String content else v))
-           fields)
-  | m -> m
+let make ~role ~content =
+  { role; content = Some content; tool_calls = None; tool_call_id = None }
 
-let tool_calls m =
-  match Yojson.Safe.Util.member "tool_calls" m with `List l -> l | _ -> []
+let assistant ~content ~tool_calls =
+  {
+    role = "assistant";
+    (* an empty content string is omitted from the wire, like an absent one *)
+    content = (match content with Some "" -> None | c -> c);
+    tool_calls;
+    tool_call_id = None;
+  }
+
+let tool_result ~id ~content =
+  {
+    role = "tool";
+    content = Some content;
+    tool_calls = None;
+    tool_call_id = Some id;
+  }
+
+let content m = Option.value m.content ~default:""
+let tool_calls m = Option.value m.tool_calls ~default:[]
 
 let measure m =
-  let call_bytes tc =
-    let fn = Yojson.Safe.Util.member "function" tc in
-    String.length (string_member "name" fn)
-    + String.length (string_member "arguments" fn)
+  let call_bytes acc tc =
+    acc + String.length tc.fn.name + String.length tc.fn.arguments
   in
-  String.length (content m)
-  + List.fold_left (fun acc tc -> acc + call_bytes tc) 0 (tool_calls m)
+  String.length (content m) + List.fold_left call_bytes 0 (tool_calls m)
 
 let budget_bytes msgs = List.fold_left (fun acc m -> acc + measure m) 0 msgs
-
-let map_arguments f m =
-  let map_fields g = List.map (fun (k, v) -> (k, g k v)) in
-  match m with
-  | `Assoc fields ->
-      `Assoc
-        (fields
-        |> map_fields (fun k v ->
-            match (k, v) with
-            | "tool_calls", `List tcs ->
-                `List
-                  (List.map
-                     (function
-                       | `Assoc call_fields ->
-                           `Assoc
-                             (call_fields
-                             |> map_fields (fun ck cv ->
-                                 match (ck, cv) with
-                                 | "function", `Assoc fn_fields ->
-                                     `Assoc
-                                       (fn_fields
-                                       |> map_fields (fun fk fv ->
-                                           match (fk, fv) with
-                                           | "arguments", `String s ->
-                                               `String (f s)
-                                           | _ -> fv))
-                                 | _ -> cv))
-                       | tc -> tc)
-                     tcs)
-            | _ -> v))
-  | m -> m

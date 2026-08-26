@@ -140,51 +140,26 @@ let report_memory log =
 
 (* ---- one agent ---- *)
 
-(* rebuild the assistant message with only the wire fields the contract
-   names — unknown fields dropped, empty fields omitted — so what we send back
-   is exactly what we understood *)
-let assistant_message ~content ~tool_calls : Message.t =
-  let open Yojson.Safe.Util in
-  `Assoc
-    (("role", `String "assistant")
-     :: (if content <> "" then [ ("content", `String content) ] else [])
-    @
-    match tool_calls with
-    | [] -> []
-    | tcs ->
-        [
-          ( "tool_calls",
-            `List
-              (List.map
-                 (fun tc ->
-                   let fn = member "function" tc in
-                   `Assoc
-                     [
-                       ("id", member "id" tc);
-                       ("type", `String "function");
-                       ( "function",
-                         `Assoc
-                           [
-                             ("name", member "name" fn);
-                             ("arguments", member "arguments" fn);
-                           ] );
-                     ])
-                 tcs) );
-        ])
+(* the reply message of the first choice, as a typed record — deserialized
+   once here; everything downstream (echo-back, compaction, dispatch) works on
+   the typed form. A reply too malformed to type reads as an empty assistant
+   message, matching the wire rule that absent and empty are alike. *)
+let reply_of_response decoded =
+  match Yojson.Safe.Util.member "choices" decoded with
+  | `List (first :: _) -> (
+      let m = Yojson.Safe.Util.member "message" first in
+      match Message.t_of_yojson m with
+      | reply -> Some reply
+      | exception _ -> Some (Message.assistant ~content:None ~tool_calls:None))
+  | _ -> None
 
-let run_tool_call ~cwd ~log tc : Message.t =
-  let fn = Yojson.Safe.Util.member "function" tc in
-  let name = Message.string_member "name" fn in
-  let args_json = Message.string_member "arguments" fn in
-  let output = Tools.dispatch ~cwd ~name ~args_json in
-  Printf.fprintf log "\xc2\xb7 %s(%s) -> %d bytes\n%!" name (preview args_json)
-    (String.length output);
-  `Assoc
-    [
-      ("role", `String "tool");
-      ("tool_call_id", Yojson.Safe.Util.member "id" tc);
-      ("content", `String (Util.truncate ~max:30000 output));
-    ]
+let run_tool_call ~cwd ~log (tc : Message.tool_call) : Message.t =
+  let output =
+    Tools.dispatch ~cwd ~name:tc.fn.name ~args_json:tc.fn.arguments
+  in
+  Printf.fprintf log "\xc2\xb7 %s(%s) -> %d bytes\n%!" tc.fn.name
+    (preview tc.fn.arguments) (String.length output);
+  Message.tool_result ~id:tc.id ~content:(Util.truncate ~max:30000 output)
 
 (* the agent loop: returns the process (or fleet-slot) exit code. [out] gets
    the final answer, [log] the diagnostics — stdout/stderr in single mode,
@@ -213,7 +188,7 @@ let run_agent cfg ~cwd ~prompt ~out ~log =
         (`Assoc
            ([
               ("model", `String cfg.model);
-              ("messages", `List !msgs);
+              ("messages", `List (List.map Message.yojson_of_t !msgs));
               ("tools", Tools.specs);
             ]
            @ if cfg.stream then [ ("stream", `Bool true) ] else []))
@@ -221,23 +196,21 @@ let run_agent cfg ~cwd ~prompt ~out ~log =
     match request_with_retries cfg http ~body with
     | Error err -> code := Some (die ("failed: " ^ err))
     | Ok decoded -> (
-        match Yojson.Safe.Util.member "choices" decoded with
-        | `List (first :: _) -> (
-            let reply = Yojson.Safe.Util.member "message" first in
-            let content = Message.string_member "content" reply in
-            let tool_calls =
-              match Yojson.Safe.Util.member "tool_calls" reply with
-              | `List tcs -> tcs
-              | _ -> []
-            in
-            msgs := !msgs @ [ assistant_message ~content ~tool_calls ];
-            match tool_calls with
+        match reply_of_response decoded with
+        | None -> code := Some (die "no choices")
+        | Some reply -> (
+            msgs :=
+              !msgs
+              @ [
+                  Message.assistant ~content:reply.content
+                    ~tool_calls:reply.tool_calls;
+                ];
+            match Message.tool_calls reply with
             | [] ->
-                Printf.fprintf out "%s\n%!" content;
+                Printf.fprintf out "%s\n%!" (Message.content reply);
                 report_memory log;
                 code := Some 0
-            | tcs -> msgs := !msgs @ List.map (run_tool_call ~cwd ~log) tcs)
-        | _ -> code := Some (die "no choices"))
+            | tcs -> msgs := !msgs @ List.map (run_tool_call ~cwd ~log) tcs))
   done;
   match !code with
   | Some c -> c

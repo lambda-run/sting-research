@@ -272,3 +272,23 @@ actor tax charged in round 1.
   525. One measurement artifact worth noting: the harness mock's
   single-threaded listen backlog stalls fleets of 32+ in connect-retry
   backoff; the memory numbers above use a threaded scratchpad mock.
+
+## Round 11 (2026-08-26): clean code — flattened JSON navigation
+
+Pony has no derive-style typed deserialization, so §14's "typed" point
+maps to: a typed value at the accumulation boundary, and guard-clause
+helpers where the tree must be walked.
+
+- compact.pony arg-truncation: the 39-line pyramid (try > for > push(
+  try > if) > if) became two flat functions totalling 36 lines —
+  `_truncate_call_args` (guard `return m` when no tool_calls, flat loop
+  over a \exhaustive\ match) + `_with_truncated_args` (three guard
+  returns, then a straight-line rewrite). Max nesting ~5 -> 2.
+- sse.pony accumulation: the 39-line `_merge_call` (linear scan with
+  nested try and 5-tuple copy-through) became `_call_for` (12 lines,
+  early-return find-or-create) + a typed `class ref _CallAcc` with
+  `merge(delta)` and `json()` — JSON walking now happens only at the
+  edges; `_response` lost its tuple destructuring.
+
+Freeze verified: conformance 15/15, canonical R7.2 profile exact match,
+diff vs the shared captures PASS, offline tests 16/16, pony-lint clean.

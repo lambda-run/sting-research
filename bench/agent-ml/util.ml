@@ -22,3 +22,6 @@ let write_file path content =
 
 let truncate ~max s =
   if String.length s > max then String.sub s 0 max ^ "...[truncated]" else s
+
+let string_member key json =
+  match Yojson.Safe.Util.member key json with `String s -> s | _ -> ""

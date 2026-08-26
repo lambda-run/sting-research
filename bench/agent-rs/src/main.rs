@@ -46,18 +46,23 @@ const COMPACTED_TOOL_BYTES: usize = 500;
 /// (the 180s absolute deadline still bounds a fully-silent stream).
 const SSE_IDLE: Duration = Duration::from_secs(30);
 
-/// One chat message in the OpenAI-style wire format.
-#[derive(Serialize, Clone, Default)]
+/// One chat message in the OpenAI-style wire format. Deserialized from a
+/// response and echoed straight back into the next request: serde emits only
+/// the populated fields (an assistant reply carries `role`/`content`/`tool_calls`;
+/// `tool_call_id` is `None` there and stays unserialized), so the echo-back is
+/// exactly `role`/`content`/`tool_calls` as the contract requires.
+#[derive(Serialize, Deserialize, Clone, Default)]
 struct Msg {
     // Field order = alphabetical serialized-key order (content, role,
     // tool_call_id, tool_calls): the json!-era body went through a BTreeMap,
     // and request bytes are frozen to that layout.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     content: Option<String>,
+    #[serde(default)]
     role: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     tool_call_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     tool_calls: Option<Vec<ToolCall>>,
 }
 
@@ -90,6 +95,87 @@ struct Request<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     stream: Option<bool>,
     tools: &'a Value,
+}
+
+/// A chat-completions response — deserialized directly (non-streaming) or
+/// assembled from SSE deltas. Unknown top-level fields (id, usage, …) are
+/// ignored; an error object arrives as `error`.
+#[derive(Deserialize)]
+struct Response {
+    #[serde(default)]
+    choices: Vec<Choice>,
+    #[serde(default)]
+    error: Option<ApiError>,
+}
+
+#[derive(Deserialize)]
+struct Choice {
+    message: Msg,
+    #[serde(default)]
+    #[allow(dead_code)] // wire field; acted on only in tests
+    finish_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ApiError {
+    #[serde(default)]
+    code: Option<i64>,
+    #[serde(default)]
+    message: Option<String>,
+}
+
+impl Response {
+    /// A body-level 429 (HTTP 200 carrying `error.code == 429`) is retryable
+    /// just like an HTTP 429.
+    fn is_rate_limited(&self) -> bool {
+        self.error.as_ref().and_then(|e| e.code) == Some(429)
+    }
+}
+
+/// One streaming chunk (`data:` payload). Shares the tool-call accumulation
+/// keys with [`ToolCall`] but carries partial `delta` fields.
+#[derive(Deserialize)]
+struct StreamChunk {
+    #[serde(default)]
+    choices: Vec<StreamChoice>,
+    #[serde(default)]
+    error: Option<ApiError>,
+}
+
+#[derive(Deserialize)]
+struct StreamChoice {
+    #[serde(default)]
+    delta: Delta,
+    #[serde(default)]
+    finish_reason: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct Delta {
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    tool_calls: Vec<DeltaToolCall>,
+}
+
+#[derive(Deserialize)]
+struct DeltaToolCall {
+    #[serde(default)]
+    index: u64,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
+    #[serde(default)]
+    function: DeltaFunction,
+}
+
+#[derive(Deserialize, Default)]
+struct DeltaFunction {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    arguments: Option<String>,
 }
 
 /// Everything shared by all agents in the process: endpoint, credentials, the
@@ -326,8 +412,8 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
     msgs
 }
 
-/// §10: accumulate a `text/event-stream` response into the exact `Value`
-/// shape a non-streaming response has, so everything downstream — history,
+/// §10: accumulate a `text/event-stream` response into the same [`Response`]
+/// a non-streaming call yields, so everything downstream — history,
 /// compaction, tool dispatch, subsequent request bytes — is unchanged.
 ///
 /// SSE comments (`: ...`) and blank lines are skipped; `data:` payload deltas
@@ -335,9 +421,9 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
 /// keyed by `index`); `data: [DONE]` ends the stream. A stream that ends
 /// without a `finish_reason` — the measured failure class from the n=60 runs —
 /// is a decode-style error, so the caller retries it with the same backoff.
-/// A mid-stream `error` event is returned as an error body, giving it the
-/// same classification as a non-streaming one.
-fn assemble_sse<R: BufRead>(stream: R, idle: Duration) -> Result<Value, String> {
+/// A mid-stream `error` event is returned as an error [`Response`], giving it
+/// the same classification as a non-streaming one.
+fn assemble_sse<R: BufRead>(stream: R, idle: Duration) -> Result<Response, String> {
     let mut content: Option<String> = None;
     let mut calls: BTreeMap<u64, ToolCall> = BTreeMap::new();
     let mut finish: Option<String> = None;
@@ -356,47 +442,50 @@ fn assemble_sse<R: BufRead>(stream: R, idle: Duration) -> Result<Value, String> 
         if payload == "[DONE]" {
             break;
         }
-        let chunk: Value = serde_json::from_str(payload).map_err(|e| format!("decode: {e}"))?;
-        if chunk.get("error").is_some() {
-            return Ok(chunk); // classified exactly like a non-streaming error body
+        let chunk: StreamChunk =
+            serde_json::from_str(payload).map_err(|e| format!("decode: {e}"))?;
+        if chunk.error.is_some() {
+            // classified exactly like a non-streaming error body
+            return Ok(Response {
+                choices: Vec::new(),
+                error: chunk.error,
+            });
         }
-        let choice = &chunk["choices"][0];
-        if let Some(fr) = choice["finish_reason"].as_str() {
-            finish = Some(fr.to_string());
+        let Some(choice) = chunk.choices.into_iter().next() else {
+            continue;
+        };
+        if let Some(fr) = choice.finish_reason {
+            finish = Some(fr);
             last_progress = Instant::now();
         }
-        let delta = &choice["delta"];
-        if let Some(c) = delta["content"].as_str() {
-            content.get_or_insert_with(String::new).push_str(c);
+        if let Some(c) = choice.delta.content {
+            content.get_or_insert_with(String::new).push_str(&c);
             last_progress = Instant::now();
         }
-        if let Some(tcs) = delta["tool_calls"].as_array() {
-            if !tcs.is_empty() {
-                last_progress = Instant::now();
+        if choice.delta.tool_calls.is_empty() {
+            continue;
+        }
+        last_progress = Instant::now();
+        for tc in choice.delta.tool_calls {
+            let entry = calls.entry(tc.index).or_insert_with(|| ToolCall {
+                function: FunctionCall {
+                    arguments: String::new(),
+                    name: String::new(),
+                },
+                id: String::new(),
+                kind: "function".into(),
+            });
+            if let Some(id) = tc.id {
+                entry.id = id;
             }
-            for tc in tcs {
-                let entry = calls
-                    .entry(tc["index"].as_u64().unwrap_or(0))
-                    .or_insert_with(|| ToolCall {
-                        function: FunctionCall {
-                            arguments: String::new(),
-                            name: String::new(),
-                        },
-                        id: String::new(),
-                        kind: "function".into(),
-                    });
-                if let Some(id) = tc["id"].as_str() {
-                    entry.id = id.to_string();
-                }
-                if let Some(kind) = tc["type"].as_str() {
-                    entry.kind = kind.to_string();
-                }
-                if let Some(name) = tc["function"]["name"].as_str() {
-                    entry.function.name.push_str(name);
-                }
-                if let Some(args) = tc["function"]["arguments"].as_str() {
-                    entry.function.arguments.push_str(args);
-                }
+            if let Some(kind) = tc.kind {
+                entry.kind = kind;
+            }
+            if let Some(name) = tc.function.name {
+                entry.function.name.push_str(&name);
+            }
+            if let Some(args) = tc.function.arguments {
+                entry.function.arguments.push_str(&args);
             }
         }
     }
@@ -407,58 +496,34 @@ fn assemble_sse<R: BufRead>(stream: R, idle: Duration) -> Result<Value, String> 
         content,
         role: "assistant".into(),
         tool_call_id: None,
-        tool_calls: if calls.is_empty() {
-            None
-        } else {
-            Some(calls.into_values().collect())
-        },
+        tool_calls: (!calls.is_empty()).then(|| calls.into_values().collect()),
     };
-    Ok(json!({"choices": [{"finish_reason": finish, "message": message}]}))
+    Ok(Response {
+        choices: vec![Choice {
+            message,
+            finish_reason: Some(finish),
+        }],
+        error: None,
+    })
+}
+
+/// The outcome of one HTTP attempt.
+enum Attempt {
+    Done(Response),
+    Retry,
+    Fatal(String),
 }
 
 /// POST `body`, retrying transient failures — transport errors, HTTP 429/5xx,
-/// malformed JSON, truncated SSE streams, body-level 429 — with capped
-/// exponential backoff. Returns an error message for anything non-transient
-/// or an exhausted retry budget.
-fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Value, String> {
+/// malformed JSON, truncated SSE streams, body-level 429 — with capped,
+/// jittered exponential backoff. Returns an error message for anything
+/// non-transient or an exhausted retry budget.
+fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Response, String> {
     for attempt in 0..MAX_ATTEMPTS {
-        match shared
-            .http
-            .post(&shared.url)
-            .set("Authorization", &format!("Bearer {}", shared.key))
-            .set("Content-Type", "application/json")
-            .timeout(Duration::from_secs(180))
-            .send_json(body)
-        {
-            Ok(resp) => {
-                let parsed = if shared.stream {
-                    assemble_sse(BufReader::new(resp.into_reader()), SSE_IDLE)
-                } else {
-                    resp.into_json::<Value>()
-                        .map_err(|e| format!("decode: {e}"))
-                };
-                match parsed {
-                    Ok(v) if v["error"]["code"].as_i64() == Some(429) => {
-                        let _ = writeln!(log, "api 429, retrying");
-                    }
-                    Ok(v) => return Ok(v),
-                    Err(e) => {
-                        let _ = writeln!(log, "{e}");
-                    }
-                }
-            }
-            Err(ureq::Error::Status(code, resp)) if code == 429 || code >= 500 => {
-                drop(resp.into_string()); // drain the body, then retry
-            }
-            Err(ureq::Error::Status(code, resp)) => {
-                return Err(format!(
-                    "failed: http {code}: {}",
-                    trunc(&resp.into_string().unwrap_or_default(), 200)
-                ));
-            }
-            Err(e) => {
-                let _ = writeln!(log, "transport: {e}");
-            }
+        match one_attempt(shared, body, log) {
+            Attempt::Done(r) => return Ok(r),
+            Attempt::Fatal(e) => return Err(e),
+            Attempt::Retry => {}
         }
         // R7.4: no pointless sleep after the last attempt.
         if attempt + 1 < MAX_ATTEMPTS {
@@ -466,6 +531,52 @@ fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Value
         }
     }
     Err("failed: retries exhausted".into())
+}
+
+/// One request/parse round, classified into [`Attempt`]. Diagnostics for a
+/// retryable failure go to `log`; the happy and fatal paths return directly.
+fn one_attempt(shared: &Shared, body: &Request, log: &mut dyn Write) -> Attempt {
+    let resp = match shared
+        .http
+        .post(&shared.url)
+        .set("Authorization", &format!("Bearer {}", shared.key))
+        .set("Content-Type", "application/json")
+        .timeout(Duration::from_secs(180))
+        .send_json(body)
+    {
+        Ok(resp) => resp,
+        Err(ureq::Error::Status(code, resp)) if code == 429 || code >= 500 => {
+            drop(resp.into_string()); // drain the body, then retry
+            return Attempt::Retry;
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            return Attempt::Fatal(format!(
+                "failed: http {code}: {}",
+                trunc(&resp.into_string().unwrap_or_default(), 200)
+            ));
+        }
+        Err(e) => {
+            let _ = writeln!(log, "transport: {e}");
+            return Attempt::Retry;
+        }
+    };
+    let parsed = if shared.stream {
+        assemble_sse(BufReader::new(resp.into_reader()), SSE_IDLE)
+    } else {
+        resp.into_json::<Response>()
+            .map_err(|e| format!("decode: {e}"))
+    };
+    match parsed {
+        Ok(r) if r.is_rate_limited() => {
+            let _ = writeln!(log, "api 429, retrying");
+            Attempt::Retry
+        }
+        Ok(r) => Attempt::Done(r),
+        Err(e) => {
+            let _ = writeln!(log, "{e}");
+            Attempt::Retry
+        }
+    }
 }
 
 /// R7.3: full-jitter backoff — `base/2 + rand(0..=base/2)` — so fleet agents
@@ -545,7 +656,7 @@ fn run_agent(
 
     for _ in 0..MAX_TURNS {
         msgs = compact(msgs);
-        let v = match request(
+        let resp = match request(
             shared,
             &Request {
                 messages: &msgs,
@@ -555,35 +666,31 @@ fn run_agent(
             },
             log,
         ) {
-            Ok(v) => v,
+            Ok(r) => r,
             Err(e) => {
                 let _ = writeln!(log, "{e}");
                 return 1;
             }
         };
-        if let Some(e) = v.get("error") {
-            let _ = writeln!(log, "api error: {e}");
+        if let Some(err) = &resp.error {
+            let _ = writeln!(log, "api error: {}", err.message.as_deref().unwrap_or(""));
             return 1;
         }
-        let Some(m) = v["choices"][0].get("message") else {
+        let Some(choice) = resp.choices.into_iter().next() else {
             let _ = writeln!(log, "no choices");
             return 1;
         };
+        let message = choice.message;
 
-        let calls: Option<Vec<ToolCall>> = serde_json::from_value(m["tool_calls"].clone()).ok();
-        msgs.push(Msg {
-            role: "assistant".into(),
-            content: m["content"].as_str().map(str::to_string),
-            tool_calls: calls.clone(),
-            tool_call_id: None,
-        });
-
-        // No tool calls means the model is done: print its answer and stop.
-        let Some(calls) = calls else {
-            let _ = writeln!(out, "{}", m["content"].as_str().unwrap_or(""));
+        // No tool calls means the model is done: echo the assistant message
+        // back into history (role/content/tool_calls only), print, and stop.
+        let Some(calls) = message.tool_calls.clone() else {
+            let _ = writeln!(out, "{}", message.content.as_deref().unwrap_or(""));
+            msgs.push(message);
             mem(log, "final");
             return 0;
         };
+        msgs.push(message);
         for call in calls {
             let output = dispatch(cwd, &call.function.name, &call.function.arguments);
             let _ = writeln!(
@@ -799,11 +906,12 @@ mod tests {
             data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\n\
             data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
             data: [DONE]\n\n";
-        let v = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
-        assert_eq!(v["choices"][0]["message"]["content"], "Hello");
-        assert_eq!(v["choices"][0]["message"]["role"], "assistant");
-        assert_eq!(v["choices"][0]["finish_reason"], "stop");
-        assert!(v["choices"][0]["message"].get("tool_calls").is_none());
+        let r = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
+        let m = &r.choices[0].message;
+        assert_eq!(m.content.as_deref(), Some("Hello"));
+        assert_eq!(m.role, "assistant");
+        assert_eq!(r.choices[0].finish_reason.as_deref(), Some("stop"));
+        assert!(m.tool_calls.is_none());
     }
 
     #[test]
@@ -814,11 +922,10 @@ mod tests {
             data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"ls\\\"}\"}}]},\"finish_reason\":null}]}\n\n\
             data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
             data: [DONE]\n\n";
-        let v = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
-        assert_eq!(v["choices"][0]["finish_reason"], "tool_calls");
-        // downstream consumes this via serde, exactly like a non-streaming body
-        let calls: Vec<ToolCall> =
-            serde_json::from_value(v["choices"][0]["message"]["tool_calls"].clone()).unwrap();
+        let r = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
+        assert_eq!(r.choices[0].finish_reason.as_deref(), Some("tool_calls"));
+        // the assembled message carries typed tool calls, no Value walking
+        let calls = r.choices[0].message.tool_calls.clone().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].id, "call_1");
         assert_eq!(calls[0].kind, "function");
@@ -832,22 +939,22 @@ mod tests {
         let cut =
             "data: {\"choices\":[{\"delta\":{\"content\":\"par\"},\"finish_reason\":null}]}\n\n\
             data: {\"choices\":[{\"delta\":{\"content\":\"tial\"},\"fini";
-        let err = assemble_sse(cut.as_bytes(), Duration::from_secs(60)).unwrap_err();
+        let err = assemble_sse(cut.as_bytes(), Duration::from_secs(60)).err().unwrap();
         assert!(
             err.starts_with("decode: "),
             "classified like a decode failure: {err}"
         );
         // [DONE] without a finish_reason is the same failure class
         let done_only = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n";
-        let err = assemble_sse(done_only.as_bytes(), Duration::from_secs(60)).unwrap_err();
+        let err = assemble_sse(done_only.as_bytes(), Duration::from_secs(60)).err().unwrap();
         assert_eq!(err, "decode: stream ended without finish_reason");
     }
 
     #[test]
     fn sse_error_event_classified_like_error_body() {
         let sse = "data: {\"error\":{\"message\":\"rate limited\",\"code\":429}}\n\n";
-        let v = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
-        assert_eq!(v["error"]["code"], 429); // request() retries this like body-429
+        let r = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
+        assert!(r.is_rate_limited()); // request() retries this like body-429
     }
 
     #[test]
@@ -1131,7 +1238,7 @@ mod tests {
             ],
             i: 0,
         };
-        let err = assemble_sse(BufReader::new(stalled), Duration::from_millis(200)).unwrap_err();
+        let err = assemble_sse(BufReader::new(stalled), Duration::from_millis(200)).err().unwrap();
         assert_eq!(err, "decode: stream stalled");
         // real progress resets the clock: same timings, but the middle chunk
         // carries content, so the stream survives to a clean finish
@@ -1143,8 +1250,8 @@ mod tests {
             ],
             i: 0,
         };
-        let v = assemble_sse(BufReader::new(alive), Duration::from_millis(200)).unwrap();
-        assert_eq!(v["choices"][0]["message"]["content"], "xy");
+        let r = assemble_sse(BufReader::new(alive), Duration::from_millis(200)).unwrap();
+        assert_eq!(r.choices[0].message.content.as_deref(), Some("xy"));
     }
 
     #[test]

@@ -130,7 +130,7 @@ let dispatch ~cwd ~name ~args_json =
   match Yojson.Safe.from_string args_json with
   | exception Yojson.Json_error e -> "bad arguments: " ^ e
   | args -> (
-      let arg key = Message.string_member key args in
+      let arg key = Util.string_member key args in
       match of_name name with
       | Some Bash -> run_bash ~cwd (arg "cmd")
       | Some Read ->

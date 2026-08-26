@@ -1,6 +1,8 @@
 (library
  (name agent)
  (modules util message tools compact sse)
+ (preprocess
+  (pps ppx_yojson_conv))
  (libraries yojson unix))
 
 (executable

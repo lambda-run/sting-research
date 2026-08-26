@@ -10,3 +10,7 @@ val write_file : string -> string -> unit
 
 val truncate : max:int -> string -> string
 (** Cap a string at [max] bytes, appending ["...[truncated]"] when cut. *)
+
+val string_member : string -> Yojson.Safe.t -> string
+(** The string at [key] in a JSON object, or [""] when absent or not a string —
+    missing wire fields read as empty rather than raising. *)

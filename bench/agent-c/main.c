@@ -554,6 +554,43 @@ static int request_streamed(const char *key, const char *body, json_t **resp_out
 	return rc;
 }
 
+/* One non-streaming request attempt, classified the same way: transport and
+ * HTTP 429/5xx and decode failures retry, an api error retries only on 429.
+ * REQ_OK sets *resp_out (owned). */
+static int request_json(const char *key, const char *body, json_t **resp_out, char *errbuf,
+			size_t errcap) {
+	int status = 0;
+	char *raw = api_post(key, body, &status);
+	if (!raw) {
+		snprintf(errbuf, errcap, "network error");
+		return REQ_RETRY;
+	}
+	if (status == 429 || status >= 500) {
+		char *cut = str_trunc(raw, ARGS_TRACE_CAP, "truncated");
+		snprintf(errbuf, errcap, "http %d: %s", status, cut);
+		free(cut);
+		free(raw);
+		return REQ_RETRY;
+	}
+	json_error_t jerr;
+	json_t *resp = json_loads(raw, 0, &jerr);
+	free(raw);
+	if (!resp) {
+		snprintf(errbuf, errcap, "decode: %s", jerr.text);
+		return REQ_RETRY;
+	}
+	json_t *api_err = json_object_get(resp, "error");
+	if (json_is_object(api_err)) {
+		int code = (int)json_integer_value(json_object_get(api_err, "code"));
+		const char *msg = json_get_str(api_err, "message");
+		snprintf(errbuf, errcap, "api %d: %s", code, msg ? msg : "");
+		json_decref(resp);
+		return code == 429 ? REQ_RETRY : REQ_FAIL;
+	}
+	*resp_out = resp;
+	return REQ_OK;
+}
+
 /* ---- tools ---- */
 
 /* Runs `cmd` via bash -c in `cwd`. Owned combined stdout+stderr; a nonzero
@@ -669,20 +706,23 @@ static char *tool_dispatch(const char *cwd, const char *name, const char *args_j
 		   *new_ = json_get_str(args, "new_string");
 	bool file_tool = !strcmp(name, "read") || !strcmp(name, "write") || !strcmp(name, "edit");
 	char *out;
-	if (!strcmp(name, "bash")) out = tool_bash(cwd, cmd ? cmd : "");
-	else if (file_tool && path_escapes(path))
+	if (!strcmp(name, "bash")) {
+		out = tool_bash(cwd, cmd ? cmd : "");
+	} else if (file_tool && path_escapes(path)) {
 		out = strdup("error: path escapes working directory");
-	else if (!strcmp(name, "read"))
-		out = (out = file_read(cwd, path, NULL))
-			  ? out
-			  : str_fmt("error: %s: %s", path, strerror(errno));
-	else if (!strcmp(name, "write"))
-		out = file_write(cwd, path, content ? content : "", content ? strlen(content) : 0)
-			  ? str_fmt("error: %s: %s", path, strerror(errno))
-			  : str_fmt("wrote %s", path);
-	else if (!strcmp(name, "edit"))
+	} else if (!strcmp(name, "read")) {
+		out = file_read(cwd, path, NULL);
+		if (!out) out = str_fmt("error: %s: %s", path, strerror(errno));
+	} else if (!strcmp(name, "write")) {
+		int rc =
+		    file_write(cwd, path, content ? content : "", content ? strlen(content) : 0);
+		out = rc ? str_fmt("error: %s: %s", path, strerror(errno))
+			 : str_fmt("wrote %s", path);
+	} else if (!strcmp(name, "edit")) {
 		out = tool_edit(cwd, path, old ? old : "", new_ ? new_ : "");
-	else out = str_fmt("unknown tool %s", name);
+	} else {
+		out = str_fmt("unknown tool %s", name);
+	}
 	json_decref(args);
 	return out;
 }
@@ -727,23 +767,72 @@ static bool msg_has_role(const json_t *history, size_t i, const char *role) {
 	return v && !strcmp(v, role);
 }
 
-/* F5 budget metric (R7.2): message content plus every tool call's function
- * name and arguments — a fat write/edit payload lives in the arguments. */
-static size_t history_budget_bytes(const json_t *history) {
-	size_t total = 0, i, k;
-	json_t *m, *call;
-	json_array_foreach(history, i, m) {
-		const char *c = json_get_str(m, "content");
-		if (c) total += strlen(c);
-		json_array_foreach(json_object_get(m, "tool_calls"), k, call) {
-			const json_t *fn = json_object_get(call, "function");
-			const char *name = json_get_str(fn, "name");
-			const char *args = json_get_str(fn, "arguments");
-			if (name) total += strlen(name);
-			if (args) total += strlen(args);
-		}
+/* F5 budget contribution of one message (R7.2): its content plus every tool
+ * call's function name and arguments — a fat write/edit payload lives in the
+ * arguments, not the content. */
+static size_t msg_budget_bytes(const json_t *msg) {
+	size_t total = 0, k;
+	json_t *call;
+	const char *content = json_get_str(msg, "content");
+	if (content) total += strlen(content);
+	json_array_foreach(json_object_get(msg, "tool_calls"), k, call) {
+		const json_t *fn = json_object_get(call, "function");
+		const char *name = json_get_str(fn, "name");
+		const char *args = json_get_str(fn, "arguments");
+		if (name) total += strlen(name);
+		if (args) total += strlen(args);
 	}
 	return total;
+}
+
+static size_t history_budget_bytes(const json_t *history) {
+	size_t total = 0, i;
+	json_t *m;
+	json_array_foreach(history, i, m) total += msg_budget_bytes(m);
+	return total;
+}
+
+/* Replaces string field `key` of `obj` with its first COMPACT_TOOL_CAP bytes
+ * plus the "...[compacted]" tag; short or absent values are left alone. */
+static void compact_field(json_t *obj, const char *key) {
+	const char *value = json_get_str(obj, key);
+	if (!value || strlen(value) <= COMPACT_TOOL_CAP) return;
+	char *cut = str_trunc(value, COMPACT_TOOL_CAP, "compacted");
+	json_object_set_new(obj, key, json_str_lossy(cut));
+	free(cut);
+}
+
+/* F5 step 1 for one aged-out message: shrink a tool result's content and
+ * every tool-call argument (R7.2). */
+static void compact_message(json_t *msg) {
+	const char *role = json_get_str(msg, "role");
+	if (role && !strcmp(role, "tool")) compact_field(msg, "content");
+	size_t k;
+	json_t *call;
+	json_array_foreach(json_object_get(msg, "tool_calls"), k, call)
+	    compact_field(json_object_get(call, "function"), "arguments");
+}
+
+/* F5 step 2: removes the oldest (assistant, tool*) group and maintains the
+ * single marker message at index 2. False when nothing more can go — the
+ * layout is unexpected, or only protected messages remain. Never removes the
+ * system message, the first user message, or the protected tail, and never
+ * splits a group. */
+static bool drop_oldest_group(json_t *history, bool *marked) {
+	size_t n = json_array_size(history);
+	if (n <= COMPACT_KEEP_LAST) return false;
+	size_t protected_from = n - COMPACT_KEEP_LAST;
+	size_t lo = *marked ? 3 : 2, hi = lo + 1;
+	if (lo >= protected_from || !msg_has_role(history, lo, "assistant")) return false;
+	while (hi < protected_from && msg_has_role(history, hi, "tool")) hi++;
+	if (hi < n && msg_has_role(history, hi, "tool")) return false; /* straddles the tail */
+	for (size_t k = hi; k-- > lo;) json_array_remove(history, k);
+	if (!*marked) {
+		json_array_insert_new(
+		    history, 2, json_pack("{s:s,s:s}", "role", "user", "content", COMPACT_MARK));
+		*marked = true;
+	}
+	return true;
 }
 
 static void history_compact(json_t *history) {
@@ -751,49 +840,14 @@ static void history_compact(json_t *history) {
 	 * result — and every assistant tool-call argument — older than the last
 	 * COMPACT_KEEP_LAST messages, unconditionally, even when the history is
 	 * under budget. Determinism requires it. */
-	for (size_t i = 0; i + COMPACT_KEEP_LAST < json_array_size(history); i++) {
-		json_t *msg = json_array_get(history, i);
-		const char *c = json_get_str(msg, "content");
-		if (msg_has_role(history, i, "tool") && c && strlen(c) > COMPACT_TOOL_CAP) {
-			char *cut = str_trunc(c, COMPACT_TOOL_CAP, "compacted");
-			json_object_set_new(msg, "content", json_str_lossy(cut));
-			free(cut);
-		}
-		size_t k;
-		json_t *call;
-		json_array_foreach(json_object_get(msg, "tool_calls"), k, call) {
-			json_t *fn = json_object_get(call, "function");
-			const char *args = json_get_str(fn, "arguments");
-			if (!args || strlen(args) <= COMPACT_TOOL_CAP) continue;
-			char *cut = str_trunc(args, COMPACT_TOOL_CAP, "compacted");
-			json_object_set_new(fn, "arguments", json_str_lossy(cut));
-			free(cut);
-		}
-	}
-	/* Step 2: only if still over budget, drop the oldest (assistant, tool*)
-	 * groups after the first user message, leaving a single marker; the
-	 * system message, first user message, and last COMPACT_KEEP_LAST
-	 * messages are never removed, and a group is never split. */
+	for (size_t i = 0; i + COMPACT_KEEP_LAST < json_array_size(history); i++)
+		compact_message(json_array_get(history, i));
+	/* Step 2: only if still over budget, drop the oldest groups. */
 	if (history_budget_bytes(history) <= COMPACT_BUDGET) return;
 	const char *at2 = json_get_str(json_array_get(history, 2), "content");
 	bool marked = at2 && !strcmp(at2, COMPACT_MARK);
-	while (history_budget_bytes(history) > COMPACT_BUDGET) {
-		size_t n = json_array_size(history);
-		if (n <= COMPACT_KEEP_LAST) break;
-		size_t protected_from = n - COMPACT_KEEP_LAST;
-		size_t lo = marked ? 3 : 2, hi = lo + 1;
-		if (lo >= protected_from || !msg_has_role(history, lo, "assistant")) break;
-		while (hi < protected_from && msg_has_role(history, hi, "tool")) hi++;
-		if (hi < n && msg_has_role(history, hi, "tool"))
-			break; /* group straddles the tail */
-		for (size_t k = hi; k-- > lo;) json_array_remove(history, k);
-		if (!marked) {
-			json_array_insert_new(
-			    history, 2,
-			    json_pack("{s:s,s:s}", "role", "user", "content", COMPACT_MARK));
-			marked = true;
-		}
-	}
+	while (history_budget_bytes(history) > COMPACT_BUDGET)
+		if (!drop_oldest_group(history, &marked)) break;
 }
 
 /* ---- the loop ---- */
@@ -840,6 +894,21 @@ typedef struct {
 static const char *g_key, *g_model = DEFAULT_MODEL, *g_prompt = "";
 static bool g_stream;
 
+/* Runs one request with the full retry budget and capped exponential backoff.
+ * Returns the OWNED response, or NULL with the last error in `errbuf` (a
+ * non-transient api error, or transient failures exhausting the budget). */
+static json_t *request_with_retries(const char *body, char *errbuf, size_t errcap) {
+	json_t *resp = NULL;
+	for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+		int rc = g_stream ? request_streamed(g_key, body, &resp, errbuf, errcap)
+				  : request_json(g_key, body, &resp, errbuf, errcap);
+		if (rc == REQ_OK) return resp;
+		if (rc == REQ_FAIL) return NULL;
+		retry_backoff(attempt);
+	}
+	return NULL;
+}
+
 static int agent_run(const Agent *a) {
 	json_t *history = json_array();
 	json_array_append_new(history,
@@ -858,55 +927,8 @@ static int agent_run(const Agent *a) {
 		char *body = json_dumps(req, JSON_COMPACT);
 		json_decref(req);
 
-		json_t *resp = NULL;
 		char lasterr[512] = "";
-		for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-			if (g_stream) {
-				int rc =
-				    request_streamed(g_key, body, &resp, lasterr, sizeof lasterr);
-				if (rc == REQ_OK || rc == REQ_FAIL) break;
-				retry_backoff(attempt);
-				continue;
-			}
-			int status = 0;
-			char *raw = api_post(g_key, body, &status);
-			if (!raw) {
-				snprintf(lasterr, sizeof lasterr, "network error");
-				retry_backoff(attempt);
-				continue;
-			}
-			if (status == 429 || status >= 500) {
-				char *cut = str_trunc(raw, ARGS_TRACE_CAP, "truncated");
-				snprintf(lasterr, sizeof lasterr, "http %d: %s", status, cut);
-				free(cut);
-				free(raw);
-				retry_backoff(attempt);
-				continue;
-			}
-			json_error_t jerr;
-			resp = json_loads(raw, 0, &jerr);
-			free(raw);
-			if (!resp) {
-				snprintf(lasterr, sizeof lasterr, "decode: %s", jerr.text);
-				retry_backoff(attempt);
-				continue;
-			}
-			json_t *api_err = json_object_get(resp, "error");
-			if (json_is_object(api_err)) {
-				int code =
-				    (int)json_integer_value(json_object_get(api_err, "code"));
-				const char *msg = json_get_str(api_err, "message");
-				snprintf(lasterr, sizeof lasterr, "api %d: %s", code,
-					 msg ? msg : "");
-				json_decref(resp);
-				resp = NULL;
-				if (code != 429) break;
-				retry_backoff(attempt);
-				continue;
-			}
-			lasterr[0] = 0;
-			break;
-		}
+		json_t *resp = request_with_retries(body, lasterr, sizeof lasterr);
 		free(body);
 		if (!resp) {
 			fprintf(a->err, "failed: %s\n", lasterr);
@@ -1114,6 +1136,7 @@ static void sse_feed_pieces(HttpSse *h, const char *fixture, size_t piece) {
 int main(void) {
 	(void)api_post;
 	(void)request_streamed;
+	(void)request_json;
 	(void)tools_build;
 	(void)retry_backoff;
 	(void)mem_report;
