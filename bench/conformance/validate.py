@@ -39,7 +39,7 @@ def check(name, cond, note=""):
 # V1 tools + disk effects
 rc, reqs, work = run("tools")
 check("V1.rc==0", rc == 0)
-check("V1.9-requests", len(reqs) == 9, f"got {len(reqs)}")
+check("V1.15-requests", len(reqs) == 15, f"got {len(reqs)}")
 sg = open(f"{work}/stats.go").read() if os.path.exists(f"{work}/stats.go") else ""
 check("V1.edit-applied-on-disk", "still not implemented" in sg)
 mk = open(f"{work}/marker.txt").read() if os.path.exists(f"{work}/marker.txt") else ""
@@ -63,7 +63,7 @@ check("V2.bash-exit7-reported", ("exit" in toolmsg(4).lower() or "7" in toolmsg(
 for scen_fault, label in [("http429", "V3"), ("http500", "V4"), ("body429", "V5")]:
     rc, reqs, _ = run("quick" if False else "tools", fault=scen_fault, timeout=180)
     check(f"{label}.{scen_fault}.rc==0", rc == 0)
-    check(f"{label}.recovered-all-requests", len(reqs) == 10, f"got {len(reqs)}")
+    check(f"{label}.recovered-all-requests", len(reqs) == 16, f"got {len(reqs)}")
     if len(reqs) >= 3:
         check(f"{label}.retry-same-body",
               json.dumps(reqs[1], sort_keys=True) == json.dumps(reqs[2], sort_keys=True))

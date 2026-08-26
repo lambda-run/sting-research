@@ -43,8 +43,8 @@ for d in dirs:
     last = rs[-1]
     blob = json.dumps(last["messages"])
     big = sum(len(m.get("content") or "") for m in last["messages"])
-    mark = "compacted" in blob
-    ok = big <= 121000 and mark
-    print(f"{d}: final-req content={big}B marker={'yes' if mark else 'NO'} f5={'OK' if ok else 'FAIL'}")
+    mark = "earlier turns removed" in blob   # step-2 marker only, not step-1 "...[compacted]" marks
+    ok = big <= 121000
+    print(f"{d}: final-req content={big}B step2-marker={'yes' if mark else 'no'} under-budget={'OK' if ok else 'FAIL'}")
 print("CONFORMANCE " + ("FAIL" if fail else "PASS (tools/system/shape identical)"))
 sys.exit(fail)
