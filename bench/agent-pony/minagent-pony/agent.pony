@@ -31,6 +31,10 @@ actor Agent
   let _url: String
   let _model: String
   let _cwd: String
+  let _stream: Bool
+  let _out: OutStream
+  let _err: OutStream
+  let _notify: _Completion
   let _timers: Timers = Timers
   let _tools: JSONArray
   var _msgs: JSONArray
@@ -49,18 +53,28 @@ actor Agent
     url: String,
     model: String,
     cwd: String,
-    prompt: String)
+    prompt: String,
+    stream: Bool,
+    out: OutStream,
+    err: OutStream,
+    notify: _Completion)
   =>
     """
     Seed the conversation with the canonical system message (byte-frozen
     by bench/spec/system-prompt.txt) and the user's prompt, then start
-    the first turn.
+    the first turn. `out`/`err`/`notify` abstract the destination:
+    stdout/stderr and the process exit code in single mode, the agent's
+    log file and fleet slot in fleet mode.
     """
     _env = env
     _key = key
     _url = url
     _model = model
     _cwd = cwd
+    _stream = stream
+    _out = out
+    _err = err
+    _notify = notify
     _tools = _make_tools()
     _msgs = JSONArray
       .push(
@@ -83,9 +97,9 @@ actor Agent
     fire the request.
     """
     if _turn >= _max_turns then
-      _env.err.print("turn limit")
-      _env.exitcode(1)
+      _err.print("turn limit")
       _report_mem()
+      _notify.complete(1)
       _shutdown()
       return
     end
@@ -102,12 +116,12 @@ actor Agent
     """
     _msgs = Compact(_msgs)
     _seq = _seq + 1
-    let body: String val =
-      JSONObject
-        .update("model", _model)
-        .update("messages", _msgs)
-        .update("tools", _tools)
-        .print()
+    var request = JSONObject
+      .update("model", _model)
+      .update("messages", _msgs)
+      .update("tools", _tools)
+    if _stream then request = request.update("stream", true) end
+    let body: String val = request.print()
     try
       let url = URL.valid(_url)?
       let sslctx: (SSLContext | None) =
@@ -156,9 +170,18 @@ actor Agent
       _retry("http " + status.string() + ": " + _trunc(body, 120))
       return
     end
-    match \exhaustive\ JSONParser.parse(body)
-    | let e: JSONParseError =>
-      _retry("decode: " + e.message)
+    let parsed: (JSONValue | DecodeError) =
+      if _stream then
+        Sse.assemble(body)
+      else
+        match \exhaustive\ JSONParser.parse(body)
+        | let v: JSONValue => v
+        | let e: JSONParseError => DecodeError("decode: " + e.message)
+        end
+      end
+    match \exhaustive\ parsed
+    | let e: DecodeError =>
+      _retry(e.message)
     | let v: JSONValue =>
       let nav = JSONNav(v)
       if nav("error").found() then
@@ -167,8 +190,8 @@ actor Agent
         if code == 429 then
           _retry("api 429: " + msg)
         else
-          _env.err.print("failed: api " + code.string() + ": " + msg)
-          _env.exitcode(1)
+          _err.print("failed: api " + code.string() + ": " + msg)
+          _notify.complete(1)
           _shutdown()
         end
         return
@@ -178,16 +201,17 @@ actor Agent
         try
           mnav.as_object()?
         else
-          _env.err.print("no choices")
-          _env.exitcode(1)
+          _err.print("no choices")
+          _notify.complete(1)
           _shutdown()
           return
         end
       _msgs = _msgs.push(message)
       let calls = try mnav("tool_calls").as_array()? else JSONArray end
       if calls.size() == 0 then
-        _env.out.print(try mnav("content").as_string()? else "" end)
+        _out.print(try mnav("content").as_string()? else "" end)
         _report_mem()
+        _notify.complete(0)
         _shutdown()
         return
       end
@@ -208,7 +232,7 @@ actor Agent
     tool message (output truncated to 30000 bytes), and move on to the
     next pending call — or the next turn when none remain.
     """
-    _env.err.print(
+    _err.print(
       "· " + _cur_name + "(" + _trunc(_cur_args, 120) + ") -> " +
       out.size().string() + " bytes")
     _msgs =
@@ -423,8 +447,8 @@ actor Agent
     30s), or give up with exit code 1 once the retry budget is spent.
     """
     if _attempt >= _max_retries then
-      _env.err.print("failed: " + reason)
-      _env.exitcode(1)
+      _err.print("failed: " + reason)
+      _notify.complete(1)
       _shutdown()
       return
     end
@@ -446,20 +470,8 @@ actor Agent
 
   fun _report_mem() =>
     """
-    Print the [mem] RSS/PSS line from /proc/self/smaps_rollup. procfs
-    files stat as size 0, so read a fixed chunk rather than f.size().
+    Print the [mem] RSS/PSS diagnostic line.
     """
-    try
-      let f =
-        OpenFile(
-          FilePath(FileAuth(_env.root), "/proc/self/smaps_rollup")) as File
-      let text: String = f.read_string(65536)
-      f.dispose()
-      var rss = ""
-      var pss = ""
-      for line in text.split_by("\n").values() do
-        if line.at("Rss:", 0) then rss = line.clone() .> strip() end
-        if line.at("Pss:", 0) then pss = line.clone() .> strip() end
-      end
-      _env.err.print("[mem] " + rss + " | " + pss)
+    match MemLine(_env.root)
+    | let line: String => _err.print(line)
     end

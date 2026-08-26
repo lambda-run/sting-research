@@ -12,6 +12,8 @@ defmodule Minagent do
       minagent-ex --fleet N FLEETDIR PROMPT...  N concurrent agents in one VM,
                                                 working in FLEETDIR/a1..aN
 
+  `--stream` (either mode, default off) receives responses as SSE (§12).
+
   Exit status is 0 when every agent finished with a plain reply, 1 otherwise.
   A `[mem] RSS=..M PSS=..M ...` line is printed to stderr before exit.
   """
@@ -29,15 +31,22 @@ defmodule Minagent do
       System.halt(1)
     end
 
+    {stream?, argv} = take_stream_flag(argv)
+
     case argv do
-      ["--fleet", n | [_ | _] = rest] -> fleet(String.to_integer(n), rest)
-      ["-C", dir | prompt] -> single(dir, prompt)
-      prompt -> single(".", prompt)
+      ["--fleet", n | [_ | _] = rest] -> fleet(String.to_integer(n), rest, stream?)
+      ["-C", dir | prompt] -> single(dir, prompt, stream?)
+      prompt -> single(".", prompt, stream?)
     end
   end
 
-  defp single(cwd, prompt_words) do
-    case Session.run(cwd, Enum.join(prompt_words, " "), :stderr) do
+  # R9.STREAM: --stream (default off) may appear anywhere before the prompt
+  defp take_stream_flag(argv) do
+    if "--stream" in argv, do: {true, List.delete(argv, "--stream")}, else: {false, argv}
+  end
+
+  defp single(cwd, prompt_words, stream?) do
+    case Session.run(cwd, Enum.join(prompt_words, " "), :stderr, stream?) do
       {:ok, content} ->
         IO.puts(content)
         finish(0)
@@ -49,25 +58,25 @@ defmodule Minagent do
   end
 
   # N agents as plain BEAM processes in one VM, each in <fleetdir>/aI.
-  defp fleet(n, [fleetdir | prompt_words]) do
+  defp fleet(n, [fleetdir | prompt_words], stream?) do
     prompt = Enum.join(prompt_words, " ")
 
     results =
       1..n
-      |> Enum.map(&Task.async(fn -> run_fleet_member(fleetdir, &1, prompt) end))
+      |> Enum.map(&Task.async(fn -> run_fleet_member(fleetdir, &1, prompt, stream?) end))
       |> Task.await_many(:infinity)
 
     Enum.each(results, fn {i, status} -> IO.puts(:stderr, "a#{i}: exit #{status}") end)
     finish(if(Enum.all?(results, &match?({_, 0}, &1)), do: 0, else: 1))
   end
 
-  defp run_fleet_member(fleetdir, i, prompt) do
+  defp run_fleet_member(fleetdir, i, prompt, stream?) do
     dir = Path.join(fleetdir, "a#{i}")
     File.mkdir_p!(dir)
     {:ok, log} = File.open(Path.join(dir, "agent.log"), [:write, :utf8])
 
     status =
-      case Session.run(dir, prompt, log) do
+      case Session.run(dir, prompt, log, stream?) do
         {:ok, content} ->
           IO.puts(log, content)
           0

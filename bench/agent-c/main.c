@@ -19,6 +19,7 @@
 #include <malloc.h>
 #include <netdb.h>
 #include <openssl/ssl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -26,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -52,8 +54,7 @@ static char g_hosthdr[280] = DEFAULT_HOST; /* authority as given, for the Host h
 static const char *g_path = DEFAULT_PATH;
 static bool g_tls = true;
 
-static SSL_CTX *g_ssl_ctx;          /* owned; released in mem_report() */
-static json_t *g_history, *g_tools; /* owned; released in mem_report() */
+static SSL_CTX *g_ssl_ctx; /* owned; shared read-only by fleet threads, released in mem_report() */
 
 /* Parses scheme://host[:port][/path] into the g_* endpoint fields.
  * `url` must outlive the process (it is the environment string). */
@@ -169,47 +170,56 @@ static int tcp_connect(void) {
 	return fd;
 }
 
+/* Incremental byte sink: transport pushes response bytes here as they arrive
+ * (per-call `ctx`, so fleet threads never share one). */
+typedef void (*SinkFn)(void *ctx, const char *data, size_t n);
+
+static void sink_to_buf(void *ctx, const char *data, size_t n) {
+	buf_append(ctx, data, n);
+}
+
 /* Plain-HTTP request/response over `fd` (only for the OPENROUTER_URL mock
- * hook): write all of `req`, read to EOF into `out`. 0 on success. */
-static int plain_exchange(int fd, const char *req, size_t reqlen, Buf *out) {
+ * hook): write all of `req`, stream the response into `sink`. 0 on success. */
+static int plain_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, void *ctx) {
 	size_t off = 0;
 	ssize_t n = 1;
 	char tmp[16384];
 	while (off < reqlen && (n = write(fd, req + off, reqlen - off)) > 0) off += (size_t)n;
-	while (n > 0 && (n = read(fd, tmp, sizeof tmp)) > 0) buf_append(out, tmp, (size_t)n);
+	while (n > 0 && (n = read(fd, tmp, sizeof tmp)) > 0) sink(ctx, tmp, (size_t)n);
 	return n == 0 ? 0 : -1;
 }
 
 /* Same over TLS, with SNI and certificate + hostname verification.
  * 0 on success — including an unclean EOF after data arrived, which a
  * truncated body turns into a JSON decode failure retried upstream. */
-static int tls_exchange(int fd, const char *req, size_t reqlen, Buf *out) {
+static int tls_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, void *ctx) {
 	SSL *ssl = SSL_new(g_ssl_ctx);
 	SSL_set_tlsext_host_name(ssl, g_host);
 	SSL_set1_host(ssl, g_host);
 	SSL_set_fd(ssl, fd);
 	int rc = -1;
+	size_t got = 0;
 	if (SSL_connect(ssl) == 1) {
 		size_t off = 0;
 		int n = 1;
 		char tmp[16384];
 		while (off < reqlen && (n = SSL_write(ssl, req + off, (int)(reqlen - off))) > 0)
 			off += (size_t)n;
-		while (n > 0 && (n = SSL_read(ssl, tmp, sizeof tmp)) > 0)
-			buf_append(out, tmp, (size_t)n);
+		while (n > 0 && (n = SSL_read(ssl, tmp, sizeof tmp)) > 0) {
+			sink(ctx, tmp, (size_t)n);
+			got += (size_t)n;
+		}
 		int err = SSL_get_error(ssl, n);
-		if (err == SSL_ERROR_ZERO_RETURN || (err == SSL_ERROR_SYSCALL && out->len > 0))
-			rc = 0;
+		if (err == SSL_ERROR_ZERO_RETURN || (err == SSL_ERROR_SYSCALL && got > 0)) rc = 0;
 	}
 	SSL_free(ssl);
 	return rc;
 }
 
-/* POSTs `body` to the configured endpoint. Returns the OWNED response body
- * (chunked transfer decoded) and sets *status, or NULL on any transport
- * error. Connection: close per request keeps the framing trivial. */
-static char *api_post(const char *key, const char *body, int *status) {
-	Buf req = {0}, raw = {0};
+/* Connects and runs one request/response, streaming the response into `sink`.
+ * 0 on success, -1 on transport failure. */
+static int http_roundtrip(const char *key, const char *body, SinkFn sink, void *ctx) {
+	Buf req = {0};
 	char *hdr = str_fmt("POST %s HTTP/1.1\r\nHost: %s\r\n"
 			    "Authorization: Bearer %s\r\nContent-Type: application/json\r\n"
 			    "Content-Length: %zu\r\nConnection: close\r\n\r\n",
@@ -219,11 +229,20 @@ static char *api_post(const char *key, const char *body, int *status) {
 	free(hdr);
 	int fd = tcp_connect(), rc = -1;
 	if (fd >= 0) {
-		rc = g_tls ? tls_exchange(fd, req.p, req.len, &raw)
-			   : plain_exchange(fd, req.p, req.len, &raw);
+		rc = g_tls ? tls_exchange(fd, req.p, req.len, sink, ctx)
+			   : plain_exchange(fd, req.p, req.len, sink, ctx);
 		close(fd);
 	}
 	free(req.p);
+	return rc;
+}
+
+/* POSTs `body` to the configured endpoint. Returns the OWNED response body
+ * (chunked transfer decoded) and sets *status, or NULL on any transport
+ * error. Connection: close per request keeps the framing trivial. */
+static char *api_post(const char *key, const char *body, int *status) {
+	Buf raw = {0};
+	int rc = http_roundtrip(key, body, sink_to_buf, &raw);
 	if (rc != 0 || raw.len == 0) {
 		free(raw.p);
 		return NULL;
@@ -243,6 +262,280 @@ static char *api_post(const char *key, const char *body, int *status) {
 	if (!out.p) buf_append(&out, "", 0);
 	free(raw.p);
 	return out.p;
+}
+
+/* ---- R9: SSE streaming ----
+ *
+ * --stream sends "stream": true and reads the response incrementally:
+ * transport bytes -> HTTP header split -> chunked-transfer decode -> SSE line
+ * assembly -> delta accumulation. The result is reassembled into the EXACT
+ * non-streaming response shape, so history, compaction, dispatch, and the
+ * bytes of every subsequent request are unchanged. */
+
+/* How one request attempt ended. */
+enum { REQ_OK, REQ_RETRY, REQ_FAIL };
+
+/* One tool call accumulated across deltas: id/type replace, name/arguments
+ * concatenate (agent-rs assemble_sse semantics). */
+typedef struct {
+	char id[128], type[32];
+	Buf name, args;
+} CallAcc;
+
+/* Delta accumulator for one streamed response. */
+typedef struct {
+	Buf content;
+	bool has_content; /* a content delta arrived (even an empty one) */
+	CallAcc *calls;   /* owned; indexed by the wire "index" field */
+	size_t ncalls, ccap;
+	char finish[64];
+	bool done;       /* [DONE] sentinel seen */
+	bool decode_err; /* malformed data: payload — retryable */
+	char errmsg[256];
+	json_t *api_error; /* owned; in-stream {"error": ...} chunk */
+} SseAccum;
+
+/* Incremental HTTP-response state feeding the accumulator. */
+typedef struct {
+	bool headers_done, chunked;
+	int status;
+	Buf head;    /* bytes until the blank line */
+	Buf line;    /* partial SSE line */
+	Buf errbody; /* whole body when status != 200 */
+	int ck_state;
+	unsigned long ck_remaining;
+	Buf ck_size; /* partial chunk-size line */
+	SseAccum *acc;
+} HttpSse;
+
+/* One complete SSE line (without its newline). */
+static void sse_line(SseAccum *acc, const char *line) {
+	if (acc->done || acc->decode_err || acc->api_error) return;
+	if (strncmp(line, "data:", 5)) return; /* comments, keepalives, blanks */
+	const char *payload = line + 5;
+	while (*payload == ' ') payload++;
+	if (!strcmp(payload, "[DONE]")) {
+		acc->done = true;
+		return;
+	}
+	json_error_t jerr;
+	json_t *chunk = json_loads(payload, 0, &jerr);
+	if (!chunk) {
+		acc->decode_err = true;
+		snprintf(acc->errmsg, sizeof acc->errmsg, "decode: %s", jerr.text);
+		return;
+	}
+	if (json_object_get(chunk, "error")) {
+		acc->api_error = json_incref(json_object_get(chunk, "error"));
+		json_decref(chunk);
+		return;
+	}
+	json_t *choice = json_array_get(json_object_get(chunk, "choices"), 0);
+	const char *finish = json_get_str(choice, "finish_reason");
+	if (finish) snprintf(acc->finish, sizeof acc->finish, "%s", finish);
+	json_t *delta = json_object_get(choice, "delta");
+	const char *content = json_get_str(delta, "content");
+	if (content) {
+		acc->has_content = true;
+		buf_append(&acc->content, content, strlen(content));
+	}
+	size_t k;
+	json_t *tc;
+	json_array_foreach(json_object_get(delta, "tool_calls"), k, tc) {
+		size_t idx = (size_t)json_integer_value(json_object_get(tc, "index"));
+		while (acc->ncalls <= idx) { /* grow to cover the index, gaps included */
+			if (acc->ncalls == acc->ccap) {
+				acc->ccap = acc->ccap ? acc->ccap * 2 : 4;
+				acc->calls = realloc(acc->calls, acc->ccap * sizeof *acc->calls);
+			}
+			CallAcc *e = &acc->calls[acc->ncalls++];
+			memset(e, 0, sizeof *e);
+			snprintf(e->type, sizeof e->type, "function");
+		}
+		CallAcc *e = &acc->calls[idx];
+		const char *id = json_get_str(tc, "id");
+		if (id) snprintf(e->id, sizeof e->id, "%s", id);
+		const char *type = json_get_str(tc, "type");
+		if (type) snprintf(e->type, sizeof e->type, "%s", type);
+		const json_t *fn = json_object_get(tc, "function");
+		const char *name = json_get_str(fn, "name");
+		if (name) buf_append(&e->name, name, strlen(name));
+		const char *args = json_get_str(fn, "arguments");
+		if (args) buf_append(&e->args, args, strlen(args));
+	}
+	json_decref(chunk);
+}
+
+/* De-chunked body bytes: split into lines (CRLF or LF) for the accumulator,
+ * or buffer whole when the status already says this is an error body. */
+static void sse_body(HttpSse *h, const char *data, size_t n) {
+	if (h->status != 200) {
+		buf_append(&h->errbody, data, n);
+		return;
+	}
+	for (size_t i = 0; i < n; i++) {
+		if (data[i] != '\n') {
+			buf_append(&h->line, data + i, 1);
+			continue;
+		}
+		if (h->line.len && h->line.p[h->line.len - 1] == '\r')
+			h->line.p[--h->line.len] = 0;
+		sse_line(h->acc, h->line.p ? h->line.p : "");
+		h->line.len = 0;
+		if (h->line.p) h->line.p[0] = 0;
+	}
+}
+
+/* Incremental Transfer-Encoding: chunked decoder in front of sse_body. */
+static void sse_chunked(HttpSse *h, const char *data, size_t n) {
+	size_t i = 0;
+	while (i < n) {
+		switch (h->ck_state) {
+		case 0: /* chunk-size line */
+			if (data[i] != '\n') {
+				buf_append(&h->ck_size, data + i, 1);
+				i++;
+				break;
+			}
+			i++;
+			h->ck_remaining = strtoul(h->ck_size.p ? h->ck_size.p : "0", NULL, 16);
+			h->ck_size.len = 0;
+			if (h->ck_size.p) h->ck_size.p[0] = 0;
+			h->ck_state = h->ck_remaining ? 1 : 3;
+			break;
+		case 1: { /* chunk data */
+			size_t take = n - i < h->ck_remaining ? n - i : h->ck_remaining;
+			sse_body(h, data + i, take);
+			i += take;
+			h->ck_remaining -= take;
+			if (!h->ck_remaining) h->ck_state = 2;
+			break;
+		}
+		case 2: /* CRLF after chunk data */
+			if (data[i++] == '\n') h->ck_state = 0;
+			break;
+		default: /* final chunk seen; ignore trailers */
+			return;
+		}
+	}
+}
+
+/* SinkFn: raw transport bytes -> header split -> body routing. */
+static void http_sse_feed(void *ctx, const char *data, size_t n) {
+	HttpSse *h = ctx;
+	if (h->headers_done) {
+		if (h->chunked) sse_chunked(h, data, n);
+		else sse_body(h, data, n);
+		return;
+	}
+	buf_append(&h->head, data, n);
+	char *split = memmem(h->head.p, h->head.len, "\r\n\r\n", 4);
+	if (!split) return;
+	*split = 0;
+	if (sscanf(h->head.p, "HTTP/%*s %d", &h->status) != 1) h->status = 0;
+	h->chunked = strcasestr(h->head.p, "transfer-encoding:") &&
+		     strcasestr(h->head.p, "chunked");
+	h->headers_done = true;
+	const char *rest = split + 4;
+	size_t restlen = h->head.len - (size_t)(rest - h->head.p);
+	if (h->chunked) sse_chunked(h, rest, restlen);
+	else sse_body(h, rest, restlen);
+}
+
+static void http_sse_free(HttpSse *h) {
+	free(h->head.p);
+	free(h->line.p);
+	free(h->errbody.p);
+	free(h->ck_size.p);
+	free(h->acc->content.p);
+	for (size_t i = 0; i < h->acc->ncalls; i++) {
+		free(h->acc->calls[i].name.p);
+		free(h->acc->calls[i].args.p);
+	}
+	free(h->acc->calls);
+	if (h->acc->api_error) json_decref(h->acc->api_error);
+}
+
+/* Classifies a finished (or cut) stream. REQ_OK hands back an OWNED response
+ * in the non-streaming shape; REQ_RETRY/REQ_FAIL describe why in `errbuf`.
+ * A transport cut surfaces as missing headers or a missing finish_reason —
+ * both retryable, matching the non-streaming decode-failure class. */
+static int sse_result(HttpSse *h, json_t **resp_out, char *errbuf, size_t errcap) {
+	SseAccum *acc = h->acc;
+	if (!h->headers_done) {
+		snprintf(errbuf, errcap, "network error");
+		return REQ_RETRY;
+	}
+	if (h->status == 429 || h->status >= 500) {
+		char *cut = str_trunc(h->errbody.p ? h->errbody.p : "", ARGS_TRACE_CAP, "truncated");
+		snprintf(errbuf, errcap, "http %d: %s", h->status, cut);
+		free(cut);
+		return REQ_RETRY;
+	}
+	if (h->status != 200) { /* non-SSE error body: classify as non-stream does */
+		json_error_t jerr;
+		json_t *r = json_loads(h->errbody.p ? h->errbody.p : "", 0, &jerr);
+		if (!r) {
+			snprintf(errbuf, errcap, "decode: %s", jerr.text);
+			return REQ_RETRY;
+		}
+		json_t *err = json_object_get(r, "error");
+		if (json_is_object(err)) {
+			int code = (int)json_integer_value(json_object_get(err, "code"));
+			const char *msg = json_get_str(err, "message");
+			snprintf(errbuf, errcap, "api %d: %s", code, msg ? msg : "");
+			json_decref(r);
+			return code == 429 ? REQ_RETRY : REQ_FAIL;
+		}
+		*resp_out = r; /* parseable non-error body: let the choices check judge */
+		return REQ_OK;
+	}
+	if (acc->api_error) {
+		int code = (int)json_integer_value(json_object_get(acc->api_error, "code"));
+		const char *msg = json_get_str(acc->api_error, "message");
+		snprintf(errbuf, errcap, "api %d: %s", code, msg ? msg : "");
+		return code == 429 ? REQ_RETRY : REQ_FAIL;
+	}
+	if (acc->decode_err) {
+		snprintf(errbuf, errcap, "%s", acc->errmsg);
+		return REQ_RETRY;
+	}
+	if (!acc->finish[0]) {
+		snprintf(errbuf, errcap, "decode: stream ended without finish_reason");
+		return REQ_RETRY;
+	}
+	json_t *message = json_pack("{s:s}", "role", "assistant");
+	if (acc->has_content)
+		json_object_set_new(message, "content",
+				    json_str_lossy(acc->content.p ? acc->content.p : ""));
+	if (acc->ncalls) {
+		json_t *calls = json_array();
+		for (size_t i = 0; i < acc->ncalls; i++) {
+			CallAcc *e = &acc->calls[i];
+			json_t *fn = json_pack("{s:s}", "name", e->name.p ? e->name.p : "");
+			json_object_set_new(fn, "arguments",
+					    json_str_lossy(e->args.p ? e->args.p : ""));
+			json_t *call = json_pack("{s:s,s:s}", "id", e->id, "type", e->type);
+			json_object_set_new(call, "function", fn);
+			json_array_append_new(calls, call);
+		}
+		json_object_set_new(message, "tool_calls", calls);
+	}
+	*resp_out = json_pack("{s:[{s:s,s:o}]}", "choices", "finish_reason", acc->finish,
+			      "message", message);
+	return REQ_OK;
+}
+
+/* One streamed request attempt. REQ_OK sets *resp_out (owned). */
+static int request_streamed(const char *key, const char *body, json_t **resp_out, char *errbuf,
+			    size_t errcap) {
+	SseAccum acc = {0};
+	HttpSse h = {0};
+	h.acc = &acc;
+	http_roundtrip(key, body, http_sse_feed, &h);
+	int rc = sse_result(&h, resp_out, errbuf, errcap);
+	http_sse_free(&h);
+	return rc;
 }
 
 /* ---- tools ---- */
@@ -495,9 +788,10 @@ static void retry_backoff(int attempt) {
 
 /* Prints the [mem] line to stderr. Releases everything still held first so
  * the numbers reflect real residency, not never-freed caches. */
+/* Prints the [mem] line to stderr; the caller has already released its own
+ * history/tools so the numbers reflect real residency. Called exactly once
+ * per process — after the run in single mode, after all joins in fleet. */
 static void mem_report(void) {
-	json_decref(g_history);
-	json_decref(g_tools);
 	SSL_CTX_free(g_ssl_ctx);
 	OPENSSL_cleanup(); /* we exit right after; drop the library's tables too */
 	malloc_trim(0);
@@ -514,57 +808,50 @@ static void mem_report(void) {
 	fprintf(stderr, "[mem] RSS=%.1fM PSS=%.1fM\n", (double)rss / 1024.0, (double)pss / 1024.0);
 }
 
-#ifndef TEST
+/* ---- the agent loop, runnable N times per process (R9 fleet) ---- */
 
-int main(int argc, char **argv) {
-	const char *cwd = ".", *model = DEFAULT_MODEL;
-	int argi = 1;
-	for (; argi < argc; argi++) {
-		if (!strcmp(argv[argi], "-C") && argi + 1 < argc) cwd = argv[++argi];
-		else if (!strcmp(argv[argi], "-m") && argi + 1 < argc) model = argv[++argi];
-		else break;
-	}
-	const char *key = getenv("OPENROUTER_API_KEY");
-	if (!key || !*key) {
-		fprintf(stderr, "no OPENROUTER_API_KEY\n");
-		return 1;
-	}
-	Buf prompt = {0};
-	buf_append(&prompt, "", 0);
-	for (; argi < argc; argi++) {
-		if (prompt.len) buf_append(&prompt, " ", 1);
-		buf_append(&prompt, argv[argi], strlen(argv[argi]));
-	}
-	signal(SIGPIPE, SIG_IGN);
-	const char *url = getenv("OPENROUTER_URL");
-	if (url && *url) endpoint_parse(url);
-	if (g_tls) {
-		g_ssl_ctx = SSL_CTX_new(TLS_client_method());
-		SSL_CTX_set_default_verify_paths(g_ssl_ctx);
-		SSL_CTX_set_verify(g_ssl_ctx, SSL_VERIFY_PEER, NULL);
-	}
+typedef struct {
+	const char *cwd;
+	FILE *out, *err; /* stdout/stderr in single mode, agent.log in fleet */
+	bool solo;       /* single mode prints the [mem] line as it always has */
+} Agent;
 
-	g_history = json_array();
-	json_array_append_new(g_history,
+/* Process-wide, read-only after CLI/env parsing (fleet threads share them;
+ * everything mutable — history, tools, buffers, connections — is per agent,
+ * since jansson refcounts are not atomic). */
+static const char *g_key, *g_model = DEFAULT_MODEL, *g_prompt = "";
+static bool g_stream;
+
+static int agent_run(const Agent *a) {
+	json_t *history = json_array();
+	json_array_append_new(history,
 			      json_pack("{s:s,s:s}", "role", "system", "content", SYSTEM_PROMPT));
 	json_t *user_msg = json_pack("{s:s}", "role", "user");
-	json_object_set_new(user_msg, "content", json_str_lossy(prompt.p));
-	json_array_append_new(g_history, user_msg);
-	free(prompt.p);
-	g_tools = tools_build();
+	json_object_set_new(user_msg, "content", json_str_lossy(g_prompt));
+	json_array_append_new(history, user_msg);
+	json_t *tools = tools_build();
 
 	for (int turn = 0; turn < MAX_TURNS; turn++) {
-		history_compact(g_history);
-		json_t *req = json_pack("{s:s,s:O,s:O}", "model", model, "messages", g_history,
-					"tools", g_tools);
+		history_compact(history);
+		json_t *req = g_stream ? json_pack("{s:s,s:O,s:O,s:b}", "model", g_model,
+						   "messages", history, "tools", tools, "stream", 1)
+				       : json_pack("{s:s,s:O,s:O}", "model", g_model, "messages",
+						   history, "tools", tools);
 		char *body = json_dumps(req, JSON_COMPACT);
 		json_decref(req);
 
 		json_t *resp = NULL;
 		char lasterr[512] = "";
 		for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+			if (g_stream) {
+				int rc = request_streamed(g_key, body, &resp, lasterr,
+							  sizeof lasterr);
+				if (rc == REQ_OK || rc == REQ_FAIL) break;
+				retry_backoff(attempt);
+				continue;
+			}
 			int status = 0;
-			char *raw = api_post(key, body, &status);
+			char *raw = api_post(g_key, body, &status);
 			if (!raw) {
 				snprintf(lasterr, sizeof lasterr, "network error");
 				retry_backoff(attempt);
@@ -604,12 +891,17 @@ int main(int argc, char **argv) {
 		}
 		free(body);
 		if (!resp) {
-			fprintf(stderr, "failed: %s\n", lasterr);
+			fprintf(a->err, "failed: %s\n", lasterr);
+			json_decref(history);
+			json_decref(tools);
 			return 1;
 		}
 		json_t *choices = json_object_get(resp, "choices");
 		if (json_array_size(choices) == 0) {
-			fprintf(stderr, "no choices\n");
+			fprintf(a->err, "no choices\n");
+			json_decref(resp);
+			json_decref(history);
+			json_decref(tools);
 			return 1;
 		}
 		json_t *msg = json_object_get(json_array_get(choices, 0), "message");
@@ -622,11 +914,13 @@ int main(int argc, char **argv) {
 		json_t *assistant = json_pack("{s:s}", "role", "assistant");
 		if (content && *content)
 			json_object_set_new(assistant, "content", json_str_lossy(content));
-		json_array_append_new(g_history, assistant);
+		json_array_append_new(history, assistant);
 		if (ncalls == 0) {
-			printf("%s\n", content ? content : "");
+			fprintf(a->out, "%s\n", content ? content : "");
 			json_decref(resp);
-			mem_report();
+			json_decref(history);
+			json_decref(tools);
+			if (a->solo) mem_report();
 			return 0;
 		}
 		json_t *echoed = json_array();
@@ -640,9 +934,9 @@ int main(int argc, char **argv) {
 			json_array_append_new(echoed, json_pack("{s:s,s:s,s:{s:s,s:s}}", "id", id,
 								"type", "function", "function",
 								"name", name, "arguments", args));
-			char *out = tool_dispatch(cwd, name, args);
+			char *out = tool_dispatch(a->cwd, name, args);
 			char *args_cut = str_trunc(args, ARGS_TRACE_CAP, "truncated");
-			fprintf(stderr, "\xc2\xb7 %s(%s) -> %zu bytes\n", name, args_cut,
+			fprintf(a->err, "\xc2\xb7 %s(%s) -> %zu bytes\n", name, args_cut,
 				strlen(out));
 			free(args_cut);
 			char *result = str_trunc(out, TOOL_RESULT_CAP, "truncated");
@@ -651,13 +945,119 @@ int main(int argc, char **argv) {
 			    json_pack("{s:s,s:s}", "role", "tool", "tool_call_id", id);
 			json_object_set_new(tool_msg, "content", json_str_lossy(result));
 			free(result);
-			json_array_append_new(g_history, tool_msg);
+			json_array_append_new(history, tool_msg);
 		}
 		json_decref(resp);
 	}
-	fprintf(stderr, "turn limit\n");
-	mem_report();
+	fprintf(a->err, "turn limit\n");
+	json_decref(history);
+	json_decref(tools);
+	if (a->solo) mem_report();
 	return 1;
+}
+
+/* ---- R9: fleet mode — N agents, one process, one thread each ---- */
+
+typedef struct {
+	int idx, code;
+	char wd[512];
+	pthread_t tid;
+} FleetSlot;
+
+static void *fleet_thread(void *arg) {
+	FleetSlot *slot = arg;
+	slot->code = 1;
+	mkdir(slot->wd, 0777); /* may already exist (seeded) */
+	char path[560];
+	snprintf(path, sizeof path, "%s/agent.log", slot->wd);
+	FILE *log = fopen(path, "w");
+	if (log) {
+		setvbuf(log, NULL, _IOLBF, 0);
+		Agent a = {.cwd = slot->wd, .out = log, .err = log, .solo = false};
+		slot->code = agent_run(&a);
+		fclose(log);
+	}
+	snprintf(path, sizeof path, "%s/exit", slot->wd);
+	FILE *exitf = fopen(path, "w");
+	if (exitf) {
+		fprintf(exitf, "%d\n", slot->code);
+		fclose(exitf);
+	}
+	return NULL;
+}
+
+static int run_fleet(int n, const char *dir) {
+	mkdir(dir, 0777);
+	FleetSlot *slots = calloc((size_t)n, sizeof *slots);
+	for (int i = 0; i < n; i++) {
+		slots[i].idx = i + 1;
+		snprintf(slots[i].wd, sizeof slots[i].wd, "%s/a%d", dir, i + 1);
+		if (pthread_create(&slots[i].tid, NULL, fleet_thread, &slots[i])) {
+			/* mark the slot failed instead of tearing the fleet down */
+			fprintf(stderr, "a%d: spawn failed\n", i + 1);
+			slots[i].tid = 0;
+			slots[i].code = 1;
+			mkdir(slots[i].wd, 0777);
+			char path[560];
+			snprintf(path, sizeof path, "%s/exit", slots[i].wd);
+			FILE *exitf = fopen(path, "w");
+			if (exitf) {
+				fprintf(exitf, "1\n");
+				fclose(exitf);
+			}
+		}
+	}
+	int worst = 0;
+	for (int i = 0; i < n; i++) {
+		if (slots[i].tid) pthread_join(slots[i].tid, NULL);
+		if (slots[i].code) worst = 1;
+	}
+	free(slots);
+	mem_report();
+	return worst;
+}
+
+int main(int argc, char **argv) {
+	const char *cwd = ".", *fleet_dir = NULL;
+	int argi = 1, fleet_n = 0;
+	for (; argi < argc; argi++) {
+		if (!strcmp(argv[argi], "-C") && argi + 1 < argc) cwd = argv[++argi];
+		else if (!strcmp(argv[argi], "-m") && argi + 1 < argc) g_model = argv[++argi];
+		else if (!strcmp(argv[argi], "--stream")) g_stream = true;
+		else if (!strcmp(argv[argi], "--fleet") && argi + 1 < argc)
+			fleet_n = atoi(argv[++argi]);
+		else break;
+	}
+	if (fleet_n > 0) {
+		if (argi >= argc) {
+			fprintf(stderr, "--fleet needs: N <fleetdir> <prompt>\n");
+			return 1;
+		}
+		fleet_dir = argv[argi++];
+	}
+	g_key = getenv("OPENROUTER_API_KEY");
+	if (!g_key || !*g_key) {
+		fprintf(stderr, "no OPENROUTER_API_KEY\n");
+		return 1;
+	}
+	Buf prompt = {0};
+	buf_append(&prompt, "", 0);
+	for (; argi < argc; argi++) {
+		if (prompt.len) buf_append(&prompt, " ", 1);
+		buf_append(&prompt, argv[argi], strlen(argv[argi]));
+	}
+	g_prompt = prompt.p;
+	signal(SIGPIPE, SIG_IGN);
+	const char *url = getenv("OPENROUTER_URL");
+	if (url && *url) endpoint_parse(url);
+	if (g_tls) {
+		g_ssl_ctx = SSL_CTX_new(TLS_client_method());
+		SSL_CTX_set_default_verify_paths(g_ssl_ctx);
+		SSL_CTX_set_verify(g_ssl_ctx, SSL_VERIFY_PEER, NULL);
+	}
+	if (fleet_n > 0) return run_fleet(fleet_n, fleet_dir);
+	Agent a = {.cwd = cwd, .out = stdout, .err = stderr, .solo = true};
+	return agent_run(&a);
 }
 
 #else /* ---- offline tests: gcc -DTEST; no network ---- */

@@ -186,6 +186,96 @@ let () =
       :: msg "user" "[compacted: earlier turns removed]"
       :: fat_tail)
 
+(* ---- R9: SSE assembly ---- *)
+
+let () =
+  let get path j =
+    List.fold_left (fun acc k -> Yojson.Safe.Util.member k acc) j path
+  in
+  let first_choice j =
+    match Yojson.Safe.Util.member "choices" j with
+    | `List (c :: _) -> c
+    | _ -> `Null
+  in
+  (* comments, CRLF line endings, and split content deltas *)
+  let sse =
+    ": OPENROUTER PROCESSING\r\n\
+     \r\n\
+     data: \
+     {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}\r\n\
+     \r\n\
+     data: \
+     {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\n\
+     data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+     data: [DONE]\n\n"
+  in
+  (match Sse.assemble sse with
+  | Error e -> check ("sse content stream: " ^ e) false
+  | Ok v ->
+      let c = first_choice v in
+      check "sse content assembled"
+        (get [ "message"; "content" ] c = `String "Hello"
+        && get [ "message"; "role" ] c = `String "assistant"
+        && Yojson.Safe.Util.member "finish_reason" c = `String "stop"
+        && get [ "message"; "tool_calls" ] c = `Null));
+
+  (* name and arguments arrive across several deltas, keyed by index *)
+  let sse_tc =
+    "data: \
+     {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ba\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\n\
+     data: \
+     {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"sh\",\"arguments\":\"{\\\"cmd\\\":\"}}]},\"finish_reason\":null}]}\n\n\
+     data: \
+     {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"ls\\\"}\"}}]},\"finish_reason\":null}]}\n\n\
+     data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
+     data: [DONE]\n\n"
+  in
+  (match Sse.assemble sse_tc with
+  | Error e -> check ("sse tool call: " ^ e) false
+  | Ok v ->
+      let c = first_choice v in
+      let tc =
+        match get [ "message"; "tool_calls" ] c with
+        | `List [ one ] -> one
+        | _ -> `Null
+      in
+      check "sse split tool call assembled"
+        (Yojson.Safe.Util.member "finish_reason" c = `String "tool_calls"
+        && Yojson.Safe.Util.member "id" tc = `String "call_1"
+        && Yojson.Safe.Util.member "type" tc = `String "function"
+        && get [ "function"; "name" ] tc = `String "bash"
+        && get [ "function"; "arguments" ] tc = `String {|{"cmd":"ls"}|}
+        && get [ "message"; "content" ] c = `Null));
+
+  (* mid-stream EOF with a mid-JSON cut: retryable decode failure *)
+  let cut =
+    "data: \
+     {\"choices\":[{\"delta\":{\"content\":\"par\"},\"finish_reason\":null}]}\n\n\
+     data: {\"choices\":[{\"delta\":{\"content\":\"tial\"},\"fini"
+  in
+  check "sse truncated stream is a decode error"
+    (match Sse.assemble cut with
+    | Error e -> String.starts_with ~prefix:"decode: " e
+    | Ok _ -> false);
+
+  (* [DONE] without a finish_reason is the same failure class *)
+  let done_only =
+    "data: \
+     {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\n\
+     data: [DONE]\n\n"
+  in
+  check "sse [DONE] without finish_reason is a decode error"
+    (Sse.assemble done_only = Error "decode: stream ended without finish_reason");
+
+  (* mid-stream error event: classified like a non-streaming error body *)
+  check "sse error event returned as error body"
+    (match
+       Sse.assemble
+         "data: {\"error\":{\"message\":\"rate limited\",\"code\":429}}\n\n"
+     with
+    | Ok v -> get [ "error"; "code" ] v = `Int 429
+    | Error _ -> false)
+
 (* ---- F6 ---- *)
 
 let () =

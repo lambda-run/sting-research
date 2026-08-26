@@ -6,8 +6,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -19,6 +21,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -84,7 +87,10 @@ type Tool struct {
 type Request struct {
 	Model    string    `json:"model"`
 	Messages []Message `json:"messages"`
-	Tools    []Tool    `json:"tools,omitempty"`
+	// Stream is present (as true) only with --stream; omitted otherwise so
+	// the non-streaming request bytes stay the frozen conformance baseline.
+	Stream bool   `json:"stream,omitempty"`
+	Tools  []Tool `json:"tools,omitempty"`
 }
 
 // Choice is one completion alternative; we only ever read the first.
@@ -328,10 +334,9 @@ func compact(ms []Message) []Message {
 // The Response is declared per attempt on purpose: Unmarshal leaves fields
 // absent from the incoming JSON untouched, so reusing one value across
 // attempts once kept a stale Error alive forever (validator scenario V5).
-func call(c *http.Client, endpoint, key string, body []byte, retries int) (Response, error) {
+func call(c *http.Client, endpoint, key string, body []byte, retries int, stream bool) (Response, error) {
 	var lastErr error
 	for attempt := 0; attempt <= retries; attempt++ {
-		var r Response
 		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 		if err != nil {
 			return Response{}, fmt.Errorf("build request: %w", err)
@@ -344,17 +349,30 @@ func call(c *http.Client, endpoint, key string, body []byte, retries int) (Respo
 			backoff(attempt)
 			continue
 		}
-		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
 			lastErr = fmt.Errorf("http %d: %s", resp.StatusCode, truncate(string(raw), logArgLimit))
 			backoff(attempt)
 			continue
 		}
-		if err := json.Unmarshal(raw, &r); err != nil {
-			lastErr = fmt.Errorf("decode: %w", err)
-			backoff(attempt)
-			continue
+		var r Response
+		if stream {
+			r, err = assembleSSE(resp.Body)
+			resp.Body.Close()
+			if err != nil { // truncated/stalled streams are decode-class: retry
+				lastErr = err
+				backoff(attempt)
+				continue
+			}
+		} else {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err := json.Unmarshal(raw, &r); err != nil {
+				lastErr = fmt.Errorf("decode: %w", err)
+				backoff(attempt)
+				continue
+			}
 		}
 		if r.Error != nil {
 			lastErr = fmt.Errorf("api %d: %s", r.Error.Code, r.Error.Message)
@@ -367,6 +385,106 @@ func call(c *http.Client, endpoint, key string, body []byte, retries int) (Respo
 		return r, nil
 	}
 	return Response{}, lastErr
+}
+
+// ---- SSE streaming (R9.STREAM) ----
+
+// sseChunk is one "data:" payload of a text/event-stream response: a delta
+// per choice instead of a full message, plus the usual body-level error.
+type sseChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content   string `json:"content"`
+			ToolCalls []struct {
+				Index    int          `json:"index"`
+				ID       string       `json:"id"`
+				Type     string       `json:"type"`
+				Function FunctionCall `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Error *APIError `json:"error"`
+}
+
+// assembleSSE accumulates a streaming reply into the exact Response shape a
+// non-streaming reply has, so everything downstream — history, compaction,
+// dispatch, subsequent request bytes — is unchanged (ref: agent-rs
+// assemble_sse).
+//
+// Non-data lines (SSE comments, event/retry fields, blanks) are skipped and
+// CRLF is tolerated; "data: [DONE]" ends the stream. Deltas merge: content
+// appends; tool calls are keyed by index with name/arguments concatenated
+// across chunks. A mid-stream error object is returned as an error-body
+// Response so the caller classifies it exactly like a non-streaming one. A
+// stream that ends without a finish_reason — including a mid-JSON cut and a
+// bare [DONE] — is a decode-class error, which the caller retries with the
+// same backoff.
+func assembleSSE(stream io.Reader) (Response, error) {
+	var (
+		content string
+		calls   = map[int]*ToolCall{}
+		finish  string
+	)
+	sc := bufio.NewScanner(stream)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSuffix(sc.Text(), "\r")
+		payload, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		payload = strings.TrimSpace(payload)
+		if payload == "[DONE]" {
+			break
+		}
+		var chunk sseChunk
+		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+			return Response{}, fmt.Errorf("decode: %w", err)
+		}
+		if chunk.Error != nil {
+			return Response{Error: chunk.Error}, nil
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		c := chunk.Choices[0]
+		if c.FinishReason != "" {
+			finish = c.FinishReason
+		}
+		content += c.Delta.Content
+		for _, d := range c.Delta.ToolCalls {
+			tc := calls[d.Index]
+			if tc == nil {
+				tc = &ToolCall{Type: "function"}
+				calls[d.Index] = tc
+			}
+			if d.ID != "" {
+				tc.ID = d.ID
+			}
+			if d.Type != "" {
+				tc.Type = d.Type
+			}
+			tc.Function.Name += d.Function.Name
+			tc.Function.Args += d.Function.Args
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return Response{}, fmt.Errorf("decode: %w", err)
+	}
+	if finish == "" {
+		return Response{}, errors.New("decode: stream ended without finish_reason")
+	}
+	msg := Message{Role: "assistant", Content: content}
+	idxs := make([]int, 0, len(calls))
+	for i := range calls {
+		idxs = append(idxs, i)
+	}
+	slices.Sort(idxs)
+	for _, i := range idxs {
+		msg.ToolCalls = append(msg.ToolCalls, *calls[i])
+	}
+	return Response{Choices: []Choice{{Message: msg, FinishReason: finish}}}, nil
 }
 
 // backoff sleeps 2^attempt seconds, capped at maxBackoff.
@@ -388,29 +506,137 @@ func truncate(s string, max int) string {
 
 // ---- the agent loop ----
 
-// tuneRuntime applies the §11 footprint defaults for this tiny
-// single-goroutine process: one P, and GC driven purely by a small soft
-// memory limit instead of the proportional GOGC target (measured: peak RSS
-// ~12MB -> ~8MB solo, ~6.4MB -> ~2.7MB per-agent fleet PSS). Explicit
-// GOMAXPROCS/GOGC/GOMEMLIMIT environment variables always win; the limit is
-// soft, so worst case is extra GC work, never an OOM.
-func tuneRuntime() {
+// systemPrompt's bytes are frozen by the cross-language conformance diff.
+const systemPrompt = "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
+
+// config is everything shared by all agents in the process: endpoint,
+// credentials, model, the pooled HTTP client, and the loop limits.
+type config struct {
+	client   *http.Client
+	endpoint string
+	key      string
+	model    string
+	stream   bool
+	maxTurns int
+	retries  int
+}
+
+// tuneRuntime applies the §11 footprint defaults: one P, and GC driven purely
+// by a small soft memory limit instead of the proportional GOGC target
+// (measured: peak RSS ~12MB -> ~8MB solo, ~6.4MB -> ~2.7MB per-agent fleet
+// PSS). One agent fits in 4MiB; each fleet agent gets 512KiB more (measured
+// at N=50: the live floor is ~350K/agent, so this leaves headroom without
+// inflating the peak). Explicit GOMAXPROCS/GOGC/GOMEMLIMIT environment
+// variables always win; the limit is soft, so worst case is extra GC work,
+// never an OOM.
+func tuneRuntime(fleetN int) {
 	if os.Getenv("GOMAXPROCS") == "" {
 		runtime.GOMAXPROCS(1)
 	}
 	if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetGCPercent(-1)
-		debug.SetMemoryLimit(4 << 20)
+		debug.SetMemoryLimit(4<<20 + int64(fleetN)<<19)
 	}
 }
 
+// runAgent runs one conversation in cwd: the final answer goes to out,
+// diagnostics (tool trace, [mem], errors) to log. Returns the exit code:
+// 0 done, 1 for API failure or the turn limit.
+func runAgent(cfg config, cwd, prompt string, out, log io.Writer) int {
+	msgs := []Message{
+		{Role: "system", Content: systemPrompt},
+		{Role: "user", Content: prompt},
+	}
+	for turn := 0; turn < cfg.maxTurns; turn++ {
+		msgs = compact(msgs)
+		body, _ := json.Marshal(Request{Model: cfg.model, Messages: msgs, Stream: cfg.stream, Tools: tools})
+		r, err := call(cfg.client, cfg.endpoint, cfg.key, body, cfg.retries, cfg.stream)
+		if err != nil {
+			fmt.Fprintln(log, "failed:", err)
+			return 1
+		}
+		if len(r.Choices) == 0 {
+			fmt.Fprintln(log, "no choices")
+			return 1
+		}
+		m := r.Choices[0].Message
+		m.Role = "assistant" // some providers omit it; the echo back must not
+		msgs = append(msgs, m)
+
+		if len(m.ToolCalls) == 0 { // no tool call means the model is done
+			fmt.Fprintln(out, m.Content)
+			report(log)
+			return 0
+		}
+		for _, tc := range m.ToolCalls {
+			o := dispatch(cwd, tc.Function.Name, tc.Function.Args)
+			fmt.Fprintf(log, "· %s(%s) -> %d bytes\n",
+				tc.Function.Name, truncate(tc.Function.Args, logArgLimit), len(o))
+			msgs = append(msgs, Message{Role: "tool", ToolCallID: tc.ID, Content: truncate(o, toolOutputLimit)})
+		}
+	}
+	fmt.Fprintln(log, "turn limit")
+	report(log)
+	return 1
+}
+
+// runFleet (R9.FLEET) runs n agents concurrently in ONE process, one
+// goroutine each, workdirs dir/a1..aN. Each agent's exit code lands in
+// aI/exit and its combined output in aI/agent.log. Returns 0 iff every agent
+// returned 0.
+func runFleet(cfg config, n int, dir, prompt string) int {
+	codes := make([]int, n)
+	var wg sync.WaitGroup
+	for i := 1; i <= n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i-1] = fleetAgent(cfg, filepath.Join(dir, fmt.Sprintf("a%d", i)), prompt)
+		}(i)
+	}
+	wg.Wait()
+	report(os.Stderr)
+	for _, c := range codes {
+		if c != 0 {
+			return 1
+		}
+	}
+	return 0
+}
+
+// fleetAgent wraps one fleet slot: create its workdir and agent.log (answer
+// and diagnostics both go there), run the agent, and record aI/exit. A panic
+// in one agent marks that slot exit-1 instead of taking down the fleet.
+func fleetAgent(cfg config, wd, prompt string) (code int) {
+	defer func() {
+		if p := recover(); p != nil {
+			fmt.Fprintf(os.Stderr, "%s: panic: %v\n", wd, p)
+			code = 1
+		}
+		os.WriteFile(filepath.Join(wd, "exit"), []byte(fmt.Sprintf("%d\n", code)), 0o644)
+	}()
+	if err := os.MkdirAll(wd, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", wd, err)
+		return 1
+	}
+	f, err := os.Create(filepath.Join(wd, "agent.log"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", wd, err)
+		return 1
+	}
+	defer f.Close()
+	return runAgent(cfg, wd, prompt, f, f)
+}
+
 func main() {
-	tuneRuntime()
 	cwd := flag.String("C", ".", "working directory")
 	model := flag.String("m", "stealth/ox-alpha", "model")
 	maxTurns := flag.Int("turns", 20, "max turns")
 	retries := flag.Int("retries", 8, "retries on 429/5xx")
+	stream := flag.Bool("stream", false, "request SSE streaming responses")
+	fleet := flag.Int("fleet", 0, "run N agents concurrently in one process: --fleet N <fleetdir> <prompt>")
 	flag.Parse()
+	tuneRuntime(*fleet)
 
 	key := os.Getenv("OPENROUTER_API_KEY")
 	if key == "" {
@@ -422,47 +648,36 @@ func main() {
 		endpoint = defaultEndpoint
 	}
 
-	msgs := []Message{
-		{Role: "system", Content: "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."},
-		{Role: "user", Content: strings.Join(flag.Args(), " ")},
+	// One pooled client for the whole process; in fleet mode the pool is
+	// sized so every agent can keep a connection alive between its turns.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if *fleet > 0 {
+		transport.MaxIdleConns = *fleet
+		transport.MaxIdleConnsPerHost = *fleet
 	}
-	client := &http.Client{Timeout: 180 * time.Second}
+	cfg := config{
+		client:   &http.Client{Timeout: 180 * time.Second, Transport: transport},
+		endpoint: endpoint,
+		key:      key,
+		model:    *model,
+		stream:   *stream,
+		maxTurns: *maxTurns,
+		retries:  *retries,
+	}
 
-	for turn := 0; turn < *maxTurns; turn++ {
-		msgs = compact(msgs)
-		body, _ := json.Marshal(Request{Model: *model, Messages: msgs, Tools: tools})
-		r, err := call(client, endpoint, key, body, *retries)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "failed:", err)
+	args := flag.Args()
+	if *fleet > 0 {
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "--fleet needs <fleetdir> <prompt>")
 			os.Exit(1)
 		}
-		if len(r.Choices) == 0 {
-			fmt.Fprintln(os.Stderr, "no choices")
-			os.Exit(1)
-		}
-		m := r.Choices[0].Message
-		m.Role = "assistant" // some providers omit it; the echo back must not
-		msgs = append(msgs, m)
-
-		if len(m.ToolCalls) == 0 { // no tool call means the model is done
-			fmt.Println(m.Content)
-			report()
-			return
-		}
-		for _, tc := range m.ToolCalls {
-			out := dispatch(*cwd, tc.Function.Name, tc.Function.Args)
-			fmt.Fprintf(os.Stderr, "· %s(%s) -> %d bytes\n",
-				tc.Function.Name, truncate(tc.Function.Args, logArgLimit), len(out))
-			msgs = append(msgs, Message{Role: "tool", ToolCallID: tc.ID, Content: truncate(out, toolOutputLimit)})
-		}
+		os.Exit(runFleet(cfg, *fleet, args[0], strings.Join(args[1:], " ")))
 	}
-	fmt.Fprintln(os.Stderr, "turn limit")
-	report()
-	os.Exit(1)
+	os.Exit(runAgent(cfg, *cwd, strings.Join(args, " "), os.Stdout, os.Stderr))
 }
 
 // report prints the [mem] line the benchmark harness scrapes.
-func report() {
+func report(w io.Writer) {
 	b, _ := os.ReadFile("/proc/self/smaps_rollup")
 	var rss, pss int
 	for _, ln := range strings.Split(string(b), "\n") {
@@ -474,6 +689,6 @@ func report() {
 	}
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	fmt.Fprintf(os.Stderr, "[mem] RSS=%.1fM PSS=%.1fM heap=%.1fM goroutines=%d\n",
+	fmt.Fprintf(w, "[mem] RSS=%.1fM PSS=%.1fM heap=%.1fM goroutines=%d\n",
 		float64(rss)/1024, float64(pss)/1024, float64(ms.HeapAlloc)/1048576, runtime.NumGoroutine())
 }

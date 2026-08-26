@@ -317,6 +317,36 @@ Comparison across all metrics (footprint, build, dev ease/speed, AI-friendliness
 type completeness, testing, feature completeness) is in docs/comparison.md and
 the published bench artifact (docs/bench.html).
 
+## M17 — Total fleet memory at scale, real workload (2026-08-26)
+
+In-process fleet (--fleet N, one process), heavy-context mock (120KB+ histories
++ tool-output churn — realistic work, not the toy Median task), peak PSS of the
+whole process, all agents scored:
+
+    agent    N=58                 N=1000                       model
+    Rust     22.9 MB (0.39/agent) 185.6 MB (0.185/agent) 14s   threads + shared conn pool
+    Elixir   114.5 MB(1.97/agent) 1358 MB (1.36/agent)  132s   BEAM processes, one VM
+
+Both 58/58 and 1000/1000 passed. Two findings:
+1. Per-agent memory DROPS with N (base + conn pool amortize): Rust 0.39 -> 0.185,
+   Elixir 1.97 -> 1.36. Scale makes the fleet cheaper per agent, not costlier.
+2. Elixir's 132s wall at N=1000 vs Rust's 14s is the footprint-golf trade-off:
+   +S 1:1 (one scheduler, tuned for the ~58 real-work size) SERIALIZES CPU at
+   N=1000. The memory golf cost concurrency at the goal size. For a genuine 1000
+   fleet, Elixir would want +S restored (more schedulers, more memory). A real
+   tension the low-N numbers hide.
+
+"1000 real coding agents for 185 MB in one Rust process" is the headline: the
+whole fleet fits in L3-scale memory. Contrast process-per-agent (no fleet mode,
+N x solo): Rust 1000x1.8=1.8GB, Go 1000x8.2=8.2GB, Elixir 1000x37.6=37.6GB.
+In-process fleet mode is a 10-40x memory lever — which is why feature parity
+(every agent getting --fleet, round 9) is required before the 1000-number can
+be compared apples-to-apples across all seven.
+
+Caveat: at N=1000 the threaded mock staggers agents, so not all 1000 hold
+peak-history simultaneously; true synchronized-peak would be somewhat higher.
+The pass rate (1000/1000) and per-agent trend are the solid signal.
+
 ---
 
 ## Explicitly NOT measured (do not cite these as facts)

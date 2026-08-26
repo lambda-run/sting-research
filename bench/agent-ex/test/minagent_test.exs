@@ -222,4 +222,67 @@ defmodule MinagentTest do
     out = Minagent.Compactor.compact(msgs)
     assert Minagent.Compactor.compact(out) == out
   end
+
+  # ---- R9: SSE assembly ----
+
+  test "SSE: content stream with CRLF and keepalive comments assembles to the non-stream shape" do
+    sse =
+      "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}\r\n\r\n" <>
+        ": KEEPALIVE\n\n" <>
+        "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\n" <>
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" <>
+        "data: [DONE]\n\n"
+
+    assert Minagent.SSE.assemble(sse) ==
+             {:ok,
+              %{
+                "choices" => [
+                  %{
+                    "finish_reason" => "stop",
+                    "message" => %{"role" => "assistant", "content" => "Hello"}
+                  }
+                ]
+              }}
+  end
+
+  test "SSE: tool call split across chunks is keyed by index, name/arguments concatenated" do
+    sse =
+      "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ba\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\n" <>
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"sh\",\"arguments\":\"{\\\"cmd\\\":\"}}]},\"finish_reason\":null}]}\n\n" <>
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"ls\\\"}\"}}]},\"finish_reason\":null}]}\n\n" <>
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n" <>
+        "data: [DONE]\n\n"
+
+    assert {:ok, %{"choices" => [%{"finish_reason" => "tool_calls", "message" => m}]}} =
+             Minagent.SSE.assemble(sse)
+
+    assert m["content"] == nil
+
+    assert m["tool_calls"] == [
+             %{
+               "id" => "call_1",
+               "type" => "function",
+               "function" => %{"name" => "bash", "arguments" => "{\"cmd\":\"ls\"}"}
+             }
+           ]
+  end
+
+  test "SSE: truncated streams are decode-class errors" do
+    # mid-JSON cut
+    assert {:error, "decode: " <> _} =
+             Minagent.SSE.assemble("data: {\"choices\":[{\"delta\":{\"content\":\"He")
+
+    # [DONE] arrives but no chunk carried a finish_reason
+    assert Minagent.SSE.assemble(
+             "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n"
+           ) == {:error, "decode: stream ended without finish_reason"}
+
+    # stream cut before any finish
+    assert Minagent.SSE.assemble("") == {:error, "decode: stream ended without finish_reason"}
+  end
+
+  test "SSE: mid-stream error event is returned as an error body" do
+    assert Minagent.SSE.assemble("data: {\"error\":{\"code\":429,\"message\":\"slow down\"}}\n\n") ==
+             {:ok, %{"error" => %{"code" => 429, "message" => "slow down"}}}
+  end
 end

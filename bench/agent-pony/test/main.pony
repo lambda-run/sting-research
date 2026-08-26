@@ -22,6 +22,10 @@ actor \nodoc\ Main is TestList
     test(_TestCompactArgsIdempotent)
     test(_TestEdit)
     test(_TestPathConfinement)
+    test(_TestSseContent)
+    test(_TestSseToolCalls)
+    test(_TestSseTruncated)
+    test(_TestSseError)
 
 primitive _Fix
   fun marker(): String => "[compacted: earlier turns removed]"
@@ -382,3 +386,130 @@ class iso _TestPathConfinement is UnitTest
     h.assert_false(agent.PathEscapes("foo.."))
     h.assert_false(agent.PathEscapes("./here"))
     h.assert_false(agent.PathEscapes(""))
+
+class iso _TestSseContent is UnitTest
+  fun name(): String => "sse/r9-content-stream"
+
+  fun apply(h: TestHelper) =>
+    // CRLF and LF mixed, a comment, a keepalive, and [DONE]
+    let body =
+      ": keepalive\r\n\r\n" +
+      "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"," +
+      "\"content\":\"Hel\"},\"finish_reason\":null}]}\r\n\r\n" +
+      "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}," +
+      "\"finish_reason\":null}]}\n\n" +
+      "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+      "data: [DONE]\n"
+    match \exhaustive\ agent.Sse.assemble(body)
+    | let v: JSONValue =>
+      let nav = JSONNav(v)("choices")(USize(0))
+      h.assert_eq[String](
+        "stop",
+        try nav("finish_reason").as_string()? else "<none>" end)
+      h.assert_eq[String](
+        "Hello",
+        try nav("message")("content").as_string()? else "<none>" end)
+      h.assert_eq[String](
+        "assistant",
+        try nav("message")("role").as_string()? else "<none>" end)
+      h.assert_false(nav("message")("tool_calls").found())
+    | let e: agent.DecodeError => h.fail("unexpected: " + e.message)
+    end
+
+class iso _TestSseToolCalls is UnitTest
+  fun name(): String => "sse/r9-tool-call-deltas"
+
+  fun apply(h: TestHelper) =>
+    // two calls interleaved by index; name and arguments split across
+    // chunks; id/type arrive once
+    let body =
+      "data: {\"choices\":[{\"delta\":{\"tool_calls\":[" +
+      "{\"index\":0,\"id\":\"call_a\",\"type\":\"function\"," +
+      "\"function\":{\"name\":\"ba\",\"arguments\":\"\"}}]}," +
+      "\"finish_reason\":null}]}\n\n" +
+      "data: {\"choices\":[{\"delta\":{\"tool_calls\":[" +
+      "{\"index\":1,\"id\":\"call_b\"," +
+      "\"function\":{\"name\":\"read\"," +
+      "\"arguments\":\"{\\\"path\\\":\"}}]}," +
+      "\"finish_reason\":null}]}\n\n" +
+      "data: {\"choices\":[{\"delta\":{\"tool_calls\":[" +
+      "{\"index\":0,\"function\":{\"name\":\"sh\"," +
+      "\"arguments\":\"{}\"}}]},\"finish_reason\":null}]}\n\n" +
+      "data: {\"choices\":[{\"delta\":{\"tool_calls\":[" +
+      "{\"index\":1,\"function\":{" +
+      "\"arguments\":\"\\\"x\\\"}\"}}]}," +
+      "\"finish_reason\":null}]}\n\n" +
+      "data: {\"choices\":[{\"delta\":{}," +
+      "\"finish_reason\":\"tool_calls\"}]}\n\n" +
+      "data: [DONE]\n"
+    match \exhaustive\ agent.Sse.assemble(body)
+    | let v: JSONValue =>
+      let m = JSONNav(v)("choices")(USize(0))("message")
+      h.assert_eq[USize](
+        2, try m("tool_calls").as_array()?.size() else 0 end)
+      let c0 = m("tool_calls")(USize(0))
+      h.assert_eq[String](
+        "call_a", try c0("id").as_string()? else "<none>" end)
+      h.assert_eq[String](
+        "bash", try c0("function")("name").as_string()? else "<none>" end)
+      h.assert_eq[String](
+        "{}", try c0("function")("arguments").as_string()? else "<none>" end)
+      let c1 = m("tool_calls")(USize(1))
+      h.assert_eq[String](
+        "call_b", try c1("id").as_string()? else "<none>" end)
+      h.assert_eq[String](
+        "function", try c1("type").as_string()? else "<none>" end)
+      h.assert_eq[String](
+        "read", try c1("function")("name").as_string()? else "<none>" end)
+      h.assert_eq[String](
+        "{\"path\":\"x\"}",
+        try c1("function")("arguments").as_string()? else "<none>" end)
+      // streamed responses with no content deltas omit the key
+      h.assert_false(m("content").found())
+    | let e: agent.DecodeError => h.fail("unexpected: " + e.message)
+    end
+
+class iso _TestSseTruncated is UnitTest
+  fun name(): String => "sse/r9-truncated-stream-is-retryable"
+
+  fun apply(h: TestHelper) =>
+    // mid-JSON cut => decode error
+    match agent.Sse.assemble(
+      "data: {\"choices\":[{\"delta\":{\"content\":\"x")
+    | let e: agent.DecodeError =>
+      h.assert_true(e.message.at("decode:", 0))
+    else
+      h.fail("mid-JSON cut not classified as decode error")
+    end
+    // [DONE] with no finish_reason => decode error
+    match agent.Sse.assemble(
+      "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}," +
+      "\"finish_reason\":null}]}\n\ndata: [DONE]\n")
+    | let e: agent.DecodeError =>
+      h.assert_eq[String](
+        "decode: stream ended without finish_reason", e.message)
+    else
+      h.fail("finishless stream not classified as decode error")
+    end
+    // empty stream => decode error
+    match agent.Sse.assemble("")
+    | let e: agent.DecodeError => None
+    else
+      h.fail("empty stream not classified as decode error")
+    end
+
+class iso _TestSseError is UnitTest
+  fun name(): String => "sse/r9-error-event-passthrough"
+
+  fun apply(h: TestHelper) =>
+    // a mid-stream error event comes back as-is, classified by the
+    // caller exactly like a non-streaming error body
+    match \exhaustive\ agent.Sse.assemble(
+      "data: {\"error\":{\"message\":\"rate limited\"," +
+      "\"code\":429}}\n\n")
+    | let v: JSONValue =>
+      h.assert_eq[I64](
+        429,
+        try JSONNav(v)("error")("code").as_i64()? else 0 end)
+    | let e: agent.DecodeError => h.fail("unexpected: " + e.message)
+    end

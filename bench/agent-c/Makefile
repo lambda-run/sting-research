@@ -1,6 +1,6 @@
 CC      = gcc
 WARN    = -Wall -Wextra -Wconversion -Wshadow
-CFLAGS  = -O2 -std=gnu17 $(WARN) $(shell pkg-config --cflags openssl jansson)
+CFLAGS  = -O2 -std=gnu17 -pthread $(WARN) $(shell pkg-config --cflags openssl jansson)
 LDLIBS  = $(shell pkg-config --libs openssl jansson)
 
 minagent-c: main.c

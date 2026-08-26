@@ -44,13 +44,19 @@
 
 %% ========================================================================
 %% entry point
+%%
+%% Two modes (R9.FLEET):
+%%   minagent-erl [-C DIR] [--stream] PROMPT...            one agent
+%%   minagent-erl --fleet N [--stream] FLEETDIR PROMPT...  N agents in one VM
+%% A single [mem] line is printed at exit; in fleet mode it covers the whole VM,
+%% so --fleet N over a mock measures the per-agent marginal footprint.
 %% ========================================================================
 main(["--selftest"]) ->
     selftest();
 main(RawArgs) ->
-    Opts = parse_args(RawArgs, #{cwd => ".", model => ?MODEL,
-                                 turns => ?MAX_TURNS, retries => ?RETRIES,
-                                 prompt => []}),
+    Opts = parse_args(RawArgs, #{cwd => ".", model => ?MODEL, turns => ?MAX_TURNS,
+                                 retries => ?RETRIES, stream => false,
+                                 fleet => undefined, prompt => []}),
     Key = case os:getenv("OPENROUTER_API_KEY") of
               false -> err_exit("no OPENROUTER_API_KEY");
               ""    -> err_exit("no OPENROUTER_API_KEY");
@@ -63,17 +69,24 @@ main(RawArgs) ->
                end,
     ok = ensure_started(inets),
     ok = ensure_started(ssl),
-    Prompt = list_to_binary(lists:join(" ", maps:get(prompt, Opts))),
-    Msgs = [#{role => <<"system">>, content => ?SYS_PROMPT},
-            #{role => <<"user">>,   content => Prompt}],
-    Ctx = #{cwd => maps:get(cwd, Opts), model => maps:get(model, Opts),
-            endpoint => Endpoint, key => Key, retries => maps:get(retries, Opts)},
-    loop(0, maps:get(turns, Opts), Msgs, Ctx).
+    Ctx = #{model => maps:get(model, Opts), endpoint => Endpoint, key => Key,
+            retries => maps:get(retries, Opts), turns => maps:get(turns, Opts),
+            stream => maps:get(stream, Opts)},
+    case maps:get(fleet, Opts) of
+        undefined ->
+            Prompt = list_to_binary(lists:join(" ", maps:get(prompt, Opts))),
+            run_single(maps:get(cwd, Opts), Prompt, Ctx);
+        N ->
+            [Dir | Words] = maps:get(prompt, Opts),   % --fleet N <fleetdir> <prompt...>
+            run_fleet(N, Dir, list_to_binary(lists:join(" ", Words)), Ctx)
+    end.
 
 parse_args(["-C", D | R], A)       -> parse_args(R, A#{cwd := D});
 parse_args(["-m", M | R], A)       -> parse_args(R, A#{model := list_to_binary(M)});
 parse_args(["-turns", T | R], A)   -> parse_args(R, A#{turns := list_to_integer(T)});
 parse_args(["-retries", T | R], A) -> parse_args(R, A#{retries := list_to_integer(T)});
+parse_args(["--stream" | R], A)    -> parse_args(R, A#{stream := true});
+parse_args(["--fleet", N | R], A)  -> parse_args(R, A#{fleet := list_to_integer(N)});
 parse_args([X | R], A)             -> parse_args(R, A#{prompt := maps:get(prompt, A) ++ [X]});
 parse_args([], A)                  -> A.
 
@@ -84,36 +97,67 @@ ensure_started(App) ->
         {error, {not_started, Dep}}   -> ok = ensure_started(Dep), ensure_started(App)
     end.
 
+%% ---- run modes ----
+
+run_single(Cwd, Prompt, Ctx) ->
+    case run_session(Cwd, Prompt, Ctx, standard_error) of
+        {ok, Content} -> io:format("~s~n", [Content]), finish(0);
+        {error, Reason} -> eprint("~s~n", [Reason]), finish(1)
+    end.
+
+%% N agents as plain BEAM processes in ONE VM, each in <dir>/aI with its own
+%% agent.log and exit file — the direct Erlang analogue of agent-ex's --fleet.
+run_fleet(N, Dir, Prompt, Ctx) ->
+    Parent = self(),
+    _ = [spawn_link(fun() -> Parent ! {fleet_done, I, fleet_member(Dir, I, Prompt, Ctx)} end)
+         || I <- lists:seq(1, N)],
+    Results = lists:sort([receive {fleet_done, I, S} -> {I, S} end || _ <- lists:seq(1, N)]),
+    [eprint("a~b: exit ~b~n", [I, S]) || {I, S} <- Results],
+    finish(case lists:all(fun({_, S}) -> S =:= 0 end, Results) of true -> 0; false -> 1 end).
+
+fleet_member(Dir, I, Prompt, Ctx) ->
+    Wd = filename:join(Dir, "a" ++ integer_to_list(I)),
+    ok = filelib:ensure_dir(filename:join(Wd, "x")),
+    {ok, Log} = file:open(filename:join(Wd, "agent.log"), [write]),
+    Status = case run_session(Wd, Prompt, Ctx, Log) of
+                 {ok, Content}   -> io:format(Log, "~s~n", [Content]), 0;
+                 {error, Reason} -> io:format(Log, "~s~n", [Reason]), 1
+             end,
+    ok = file:close(Log),
+    ok = file:write_file(filename:join(Wd, "exit"), [integer_to_binary(Status), "\n"]),
+    Status.
+
 %% ========================================================================
-%% the agent loop (F1)
+%% the agent loop (F1) — a pure status-returning session; diagnostics go to Log
+%% (stderr in single mode, the per-agent agent.log in fleet mode).
 %% ========================================================================
-loop(Turn, Max, _Msgs, _Ctx) when Turn >= Max ->
-    eprint("turn limit~n", []),
-    report(),
-    halt(1);
-loop(Turn, Max, Msgs0, Ctx) ->
+run_session(Cwd, Prompt, Ctx, Log) ->
+    Msgs = [#{role => <<"system">>, content => ?SYS_PROMPT},
+            #{role => <<"user">>,   content => Prompt}],
+    loop(0, maps:get(turns, Ctx), Msgs, Ctx, Cwd, Log).
+
+loop(Turn, Max, _Msgs, _Ctx, _Cwd, Log) when Turn >= Max ->
+    io:format(Log, "turn limit~n", []),
+    {error, <<"turn limit">>};
+loop(Turn, Max, Msgs0, Ctx, Cwd, Log) ->
     Msgs = compact(Msgs0),
-    Body = json_encode(request_obj(maps:get(model, Ctx), Msgs)),
-    case call(Ctx, Body, maps:get(retries, Ctx), 0, {error, no_attempt}) of
+    Body = json_encode(request_obj(maps:get(model, Ctx), Msgs, maps:get(stream, Ctx))),
+    case call(Ctx, Body, maps:get(retries, Ctx), 0, {error, <<"no attempt">>}, Log) of
         {error, E} ->
-            eprint("failed: ~p~n", [E]),
-            halt(1);
+            {error, <<"failed: ", E/binary>>};
         {ok, Resp} ->
             case choices(Resp) of
                 [] ->
-                    eprint("no choices~n", []),
-                    halt(1);
+                    {error, <<"no choices">>};
                 [Choice | _] ->
                     Assistant = sanitize_assistant(Choice),
                     Msgs1 = Msgs ++ [Assistant],
                     case maps:get(tool_calls, Assistant, undefined) of
                         undefined ->            % no tool call -> the model is done
-                            io:format("~s~n", [maps:get(content, Assistant, <<>>)]),
-                            report(),
-                            halt(0);
+                            {ok, maps:get(content, Assistant, <<>>)};
                         Calls ->
-                            Results = [run_tool(maps:get(cwd, Ctx), TC) || TC <- Calls],
-                            loop(Turn + 1, Max, Msgs1 ++ Results, Ctx)
+                            Results = [run_tool(Cwd, TC, Log) || TC <- Calls],
+                            loop(Turn + 1, Max, Msgs1 ++ Results, Ctx, Cwd, Log)
                     end
             end
     end.
@@ -144,11 +188,11 @@ sanitize_tc(T) ->
 %% ========================================================================
 %% tools (F3 + F6), all failures reported in-band so the model can adapt
 %% ========================================================================
-run_tool(Cwd, TC) ->
+run_tool(Cwd, TC, Log) ->
     #{function := #{name := Name, arguments := Args}} = TC,
     Out = dispatch(Cwd, Name, Args),
-    eprint("\xC2\xB7 ~s(~s) -> ~b bytes~n",
-           [Name, truncate(Args, 120, <<"...">>), byte_size(Out)]),
+    io:format(Log, "\xC2\xB7 ~s(~s) -> ~b bytes~n",
+              [Name, truncate(Args, 120, <<"...">>), byte_size(Out)]),
     #{role => <<"tool">>,
       tool_call_id => maps:get(id, TC, <<>>),
       content => truncate(Out, ?TOOL_OUTPUT_LIMIT, ?TRUNC_SUFFIX)}.

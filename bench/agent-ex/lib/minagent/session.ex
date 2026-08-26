@@ -13,27 +13,31 @@ defmodule Minagent.Session do
   @doc """
   Run one agent to completion in `cwd`.
 
-  Tool-call log lines go to `device`; returns the model's final reply, or an
-  error string ("turn limit", "no choices", or a "failed: ..."-prefixed
-  transport error).
+  Tool-call log lines go to `device`; with `stream?` each response arrives as
+  SSE (the request carries `"stream": true`) but is assembled into the same
+  shape, so the rest of the loop is identical. Returns the model's final
+  reply, or an error string ("turn limit", "no choices", or a
+  "failed: ..."-prefixed transport error).
   """
-  @spec run(Path.t(), String.t(), IO.device()) :: {:ok, String.t()} | {:error, String.t()}
-  def run(cwd, prompt, device) do
+  @spec run(Path.t(), String.t(), IO.device(), boolean()) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def run(cwd, prompt, device, stream? \\ false) do
     history = [
       %{"role" => "system", "content" => @system_prompt},
       %{"role" => "user", "content" => prompt}
     ]
 
-    loop(cwd, history, 0, device)
+    loop(cwd, history, 0, device, stream?)
   end
 
-  defp loop(_cwd, _history, @max_turns, _device), do: {:error, "turn limit"}
+  defp loop(_cwd, _history, @max_turns, _device, _stream?), do: {:error, "turn limit"}
 
-  defp loop(cwd, history, turn, device) do
-    with {:ok, reply} <- request(history) do
+  defp loop(cwd, history, turn, device, stream?) do
+    with {:ok, reply} <- request(history, stream?) do
       case reply["tool_calls"] do
         [_ | _] = calls ->
-          loop(cwd, history ++ [echo(reply) | run_calls(cwd, calls, device)], turn + 1, device)
+          history = history ++ [echo(reply) | run_calls(cwd, calls, device)]
+          loop(cwd, history, turn + 1, device, stream?)
 
         _none ->
           {:ok, reply["content"] || ""}
@@ -41,15 +45,17 @@ defmodule Minagent.Session do
     end
   end
 
-  defp request(history) do
-    body =
-      Jason.encode!(%{
-        "model" => @model,
-        "messages" => Compactor.compact(history),
-        "tools" => Tools.specs()
-      })
+  defp request(history, stream?) do
+    request = %{
+      "model" => @model,
+      "messages" => Compactor.compact(history),
+      "tools" => Tools.specs()
+    }
 
-    case Client.post(body) do
+    # only ever ADD the key: with --stream off the request bytes stay frozen
+    request = if stream?, do: Map.put(request, "stream", true), else: request
+
+    case Client.post(Jason.encode!(request), stream?) do
       {:ok, %{"choices" => [%{"message" => reply} | _]}} -> {:ok, reply}
       {:ok, _no_choices} -> {:error, "no choices"}
       {:error, reason} -> {:error, "failed: " <> reason}

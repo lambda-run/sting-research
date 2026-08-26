@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -193,7 +194,7 @@ const okBody = `{"choices":[{"message":{"role":"assistant","content":"ok"},"fini
 // not leave a stale r.Error that survives the next attempt's Unmarshal.
 func TestCallBody429ThenSuccess(t *testing.T) {
 	srv, n := replay(t, []string{`{"error":{"message":"rate limited","code":429}}`, okBody}, []int{200, 200})
-	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3)
+	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, false)
 	if err != nil {
 		t.Fatalf("call failed: %v", err)
 	}
@@ -207,7 +208,7 @@ func TestCallBody429ThenSuccess(t *testing.T) {
 
 func TestCallHTTP429ThenSuccess(t *testing.T) {
 	srv, n := replay(t, []string{`slow down`, okBody}, []int{429, 200})
-	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3)
+	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, false)
 	if err != nil || *n != 2 || len(r.Choices) == 0 {
 		t.Fatalf("err=%v requests=%d resp=%+v", err, *n, r)
 	}
@@ -215,7 +216,7 @@ func TestCallHTTP429ThenSuccess(t *testing.T) {
 
 func TestCallFatalAPIErrorDoesNotRetry(t *testing.T) {
 	srv, n := replay(t, []string{`{"error":{"message":"bad key","code":401}}`}, []int{200})
-	_, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3)
+	_, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, false)
 	if err == nil || !strings.Contains(err.Error(), "api 401") {
 		t.Fatalf("expected api 401 error, got %v", err)
 	}
@@ -450,5 +451,130 @@ func TestFileToolsAllowLegitimatePaths(t *testing.T) {
 	if got := dispatch(w, "edit", args(t, map[string]string{
 		"path": "sub/c.txt", "old_string": "ok", "new_string": "edited"})); got != "edited sub/c.txt" {
 		t.Fatalf("edit = %q", got)
+	}
+}
+
+// ---- R9.STREAM: SSE assembly ----
+
+func TestAssembleSSE(t *testing.T) {
+	src := "retry: 100\r\n" +
+		": keepalive comment\n" +
+		"\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\r\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"ba\",\"arguments\":\"{\\\"cm\"}}]}}]}\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"sh\",\"arguments\":\"d\\\":\\\"ls\\\"}\"}}]}}]}\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"c2\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{}\"}}]}}]}\n" +
+		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n" +
+		"data: [DONE]\n"
+	r, err := assembleSSE(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Choices) != 1 || r.Choices[0].FinishReason != "tool_calls" {
+		t.Fatalf("bad choices: %+v", r)
+	}
+	m := r.Choices[0].Message
+	if m.Role != "assistant" || m.Content != "Hello" {
+		t.Fatalf("bad message: %+v", m)
+	}
+	if len(m.ToolCalls) != 2 {
+		t.Fatalf("want 2 tool calls, got %d", len(m.ToolCalls))
+	}
+	c0, c1 := m.ToolCalls[0], m.ToolCalls[1]
+	if c0.ID != "c1" || c0.Type != "function" || c0.Function.Name != "bash" || c0.Function.Args != `{"cmd":"ls"}` {
+		t.Fatalf("call 0 misassembled: %+v", c0)
+	}
+	if c1.ID != "c2" || c1.Function.Name != "read" || c1.Function.Args != "{}" {
+		t.Fatalf("call 1 misassembled: %+v", c1)
+	}
+}
+
+func TestAssembleSSETruncated(t *testing.T) {
+	for name, src := range map[string]string{
+		"mid-JSON cut":        "data: {\"choices\":[{\"delta\":{\"content\":\"He",
+		"EOF without finish":  "data: {\"choices\":[{\"delta\":{\"content\":\"He\"}}]}\n",
+		"DONE without finish": "data: {\"choices\":[{\"delta\":{\"content\":\"He\"}}]}\ndata: [DONE]\n",
+	} {
+		_, err := assembleSSE(strings.NewReader(src))
+		if err == nil || !strings.HasPrefix(err.Error(), "decode: ") {
+			t.Fatalf("%s: want decode-class error, got %v", name, err)
+		}
+	}
+}
+
+func TestAssembleSSEErrorEvent(t *testing.T) {
+	src := "data: {\"error\":{\"message\":\"rate limited\",\"code\":429}}\n"
+	r, err := assembleSSE(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Error == nil || r.Error.Code != 429 {
+		t.Fatalf("want body-level 429, got %+v", r)
+	}
+}
+
+// A truncated stream must be retried like any decode failure.
+func TestCallRetriesTruncatedStream(t *testing.T) {
+	sseOK := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n" +
+		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n" +
+		"data: [DONE]\n"
+	srv, n := replay(t, []string{"data: {\"choices\":[{\"delta\":{\"content\":\"cut", sseOK}, []int{200, 200})
+	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, true)
+	if err != nil || *n != 2 {
+		t.Fatalf("err=%v requests=%d", err, *n)
+	}
+	if r.Choices[0].Message.Content != "ok" {
+		t.Fatalf("bad assembled response: %+v", r)
+	}
+}
+
+// The stream field must appear in the request iff --stream is on.
+func TestStreamFieldOnlyWhenEnabled(t *testing.T) {
+	off, _ := json.Marshal(Request{Model: "m", Messages: nil, Tools: nil})
+	if strings.Contains(string(off), "stream") {
+		t.Fatalf("stream leaked into non-streaming request: %s", off)
+	}
+	on, _ := json.Marshal(Request{Model: "m", Stream: true})
+	if !strings.Contains(string(on), `"stream":true`) {
+		t.Fatalf("stream missing from streaming request: %s", on)
+	}
+}
+
+// ---- R9.FLEET ----
+
+func TestFleetRunsAgentsInProcess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		b, _ := io.ReadAll(req.Body)
+		var r Request
+		json.Unmarshal(b, &r)
+		asst := 0
+		for _, m := range r.Messages {
+			if m.Role == "assistant" {
+				asst++
+			}
+		}
+		if asst == 0 {
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"bash","arguments":"{\"cmd\":\"echo fleet-tick\"}"}}]},"finish_reason":"tool_calls"}]}`)
+			return
+		}
+		fmt.Fprint(w, okBody)
+	}))
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	cfg := config{client: srv.Client(), endpoint: srv.URL, key: "k",
+		model: "m", maxTurns: 20, retries: 0}
+	if code := runFleet(cfg, 3, dir, "task"); code != 0 {
+		t.Fatalf("fleet exit = %d", code)
+	}
+	for i := 1; i <= 3; i++ {
+		wd := filepath.Join(dir, fmt.Sprintf("a%d", i))
+		if b, _ := os.ReadFile(filepath.Join(wd, "exit")); string(b) != "0\n" {
+			t.Fatalf("a%d exit = %q", i, b)
+		}
+		lg, _ := os.ReadFile(filepath.Join(wd, "agent.log"))
+		if !strings.Contains(string(lg), "· bash(") || !strings.Contains(string(lg), "ok") {
+			t.Fatalf("a%d agent.log incomplete: %q", i, lg)
+		}
 	}
 }

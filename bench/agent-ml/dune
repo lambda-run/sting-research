@@ -1,6 +1,6 @@
 (library
  (name agent)
- (modules util message tools compact)
+ (modules util message tools compact sse)
  (libraries yojson unix))
 
 (executable
@@ -9,7 +9,7 @@
  ; -ccopt -s: strip symbols at link time — debug info is a third of the binary
  (link_flags
   (-ccopt -s))
- (libraries agent yojson curl unix))
+ (libraries agent yojson curl threads.posix unix))
 
 (test
  (name test_agent)

@@ -162,3 +162,27 @@ not delete coverage). No new deps, no live runs. Report before/after LOC
 (source only, excl. tests) and before/after solo [mem] PSS from a mock run.
 Don't sacrifice correctness or the freeze for a smaller number — a golf that
 breaks conformance is a fail, not a submission.
+
+## 12. ROUND 9 — feature parity: SSE streaming + fleet mode for ALL
+Every agent must reach full parity with agent-rs (the reference for both).
+
+R9.STREAM (all agents lacking it: go, c, ml, ex, pony, erl):
+  --stream flag, DEFAULT OFF. When on: request carries "stream": true; parse
+  text/event-stream (data: lines, [DONE] sentinel, skip SSE comments/keepalives,
+  handle CRLF); accumulate deltas — content appended, tool_calls keyed by index
+  with name/arguments concatenated across chunks — into the EXACT non-streaming
+  response shape, so history/compaction/dispatch/subsequent-request-bytes are
+  unchanged. stream-ends-without-finish_reason (incl. mid-JSON cut, [DONE] with
+  no finish) => classify as a decode failure => same retry+backoff. Ref:
+  agent-rs assemble_sse. FREEZE: with --stream OFF, wire bytes + all 22 checks
+  unchanged (I verify). Offline SSE fixture tests incl. a truncated-stream case.
+
+R9.FLEET (all agents lacking it: go, c, ml, pony, erl):
+  --fleet N <fleetdir> <prompt>  runs N agents CONCURRENTLY in ONE process
+  (Go goroutines / C threads / OCaml threads or domains / Pony actors / Erlang
+  processes), workdirs <fleetdir>/a1..aN, per-agent <dir>/aI/exit + aI/agent.log,
+  SAME per-agent wire behavior as single mode. Report per-agent marginal memory.
+  Ref: agent-rs (scoped threads) + agent-ex (BEAM processes/--fleet).
+
+No live runs (offline mock covers both). Report: LOC delta, transport mode,
+per-agent marginal MB, and confirm --stream-off conformance still PASSES.
