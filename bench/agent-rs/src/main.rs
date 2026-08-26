@@ -9,10 +9,15 @@
 //! concurrently in this one process (one thread per agent, workdirs
 //! `<fleetdir>/a1..aN`, per-agent `exit` + `agent.log`), all sharing one
 //! keep-alive connection pool to the endpoint.
+//!
+//! §10 streaming: `--stream` (default off) requests SSE responses and
+//! reassembles the deltas into the non-streaming message shape, so the rest
+//! of the agent — and the bytes of every subsequent request — is unchanged.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::io::{self, Write};
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, BufReader, Write};
 use std::{env, fs, path::Path, process::Command, thread, time::Duration};
 
 const DEFAULT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
@@ -74,6 +79,10 @@ struct FunctionCall {
 struct Request<'a> {
     messages: &'a [Msg],
     model: &'a str,
+    /// §10: present (as `true`) only with `--stream`; skipped otherwise so the
+    /// non-streaming request bytes stay the frozen conformance baseline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream: Option<bool>,
     tools: &'a Value,
 }
 
@@ -85,6 +94,8 @@ struct Shared {
     key: String,
     model: String,
     tools: Value,
+    /// §10: request SSE responses (`--stream`); default off.
+    stream: bool,
 }
 
 /// Build one entry of the `tools` array.
@@ -273,9 +284,89 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
     msgs
 }
 
+/// §10: accumulate a `text/event-stream` response into the exact `Value`
+/// shape a non-streaming response has, so everything downstream — history,
+/// compaction, tool dispatch, subsequent request bytes — is unchanged.
+///
+/// SSE comments (`: ...`) and blank lines are skipped; `data:` payload deltas
+/// are merged (content and tool-call `arguments`/`name` appended, tool calls
+/// keyed by `index`); `data: [DONE]` ends the stream. A stream that ends
+/// without a `finish_reason` — the measured failure class from the n=60 runs —
+/// is a decode-style error, so the caller retries it with the same backoff.
+/// A mid-stream `error` event is returned as an error body, giving it the
+/// same classification as a non-streaming one.
+fn assemble_sse<R: BufRead>(stream: R) -> Result<Value, String> {
+    let mut content: Option<String> = None;
+    let mut calls: BTreeMap<u64, ToolCall> = BTreeMap::new();
+    let mut finish: Option<String> = None;
+    for line in stream.lines() {
+        let line = line.map_err(|e| format!("decode: {e}"))?;
+        let Some(payload) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let payload = payload.trim();
+        if payload == "[DONE]" {
+            break;
+        }
+        let chunk: Value = serde_json::from_str(payload).map_err(|e| format!("decode: {e}"))?;
+        if chunk.get("error").is_some() {
+            return Ok(chunk); // classified exactly like a non-streaming error body
+        }
+        let choice = &chunk["choices"][0];
+        if let Some(fr) = choice["finish_reason"].as_str() {
+            finish = Some(fr.to_string());
+        }
+        let delta = &choice["delta"];
+        if let Some(c) = delta["content"].as_str() {
+            content.get_or_insert_with(String::new).push_str(c);
+        }
+        if let Some(tcs) = delta["tool_calls"].as_array() {
+            for tc in tcs {
+                let entry = calls
+                    .entry(tc["index"].as_u64().unwrap_or(0))
+                    .or_insert_with(|| ToolCall {
+                        function: FunctionCall {
+                            arguments: String::new(),
+                            name: String::new(),
+                        },
+                        id: String::new(),
+                        kind: "function".into(),
+                    });
+                if let Some(id) = tc["id"].as_str() {
+                    entry.id = id.to_string();
+                }
+                if let Some(kind) = tc["type"].as_str() {
+                    entry.kind = kind.to_string();
+                }
+                if let Some(name) = tc["function"]["name"].as_str() {
+                    entry.function.name.push_str(name);
+                }
+                if let Some(args) = tc["function"]["arguments"].as_str() {
+                    entry.function.arguments.push_str(args);
+                }
+            }
+        }
+    }
+    let Some(finish) = finish else {
+        return Err("decode: stream ended without finish_reason".into());
+    };
+    let message = Msg {
+        content,
+        role: "assistant".into(),
+        tool_call_id: None,
+        tool_calls: if calls.is_empty() {
+            None
+        } else {
+            Some(calls.into_values().collect())
+        },
+    };
+    Ok(json!({"choices": [{"finish_reason": finish, "message": message}]}))
+}
+
 /// POST `body`, retrying transient failures — transport errors, HTTP 429/5xx,
-/// malformed JSON, body-level 429 — with capped exponential backoff. Returns
-/// an error message for anything non-transient or an exhausted retry budget.
+/// malformed JSON, truncated SSE streams, body-level 429 — with capped
+/// exponential backoff. Returns an error message for anything non-transient
+/// or an exhausted retry budget.
 fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Value, String> {
     for attempt in 0..MAX_ATTEMPTS {
         match shared
@@ -286,15 +377,23 @@ fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Value
             .timeout(Duration::from_secs(180))
             .send_json(body)
         {
-            Ok(resp) => match resp.into_json::<Value>() {
-                Ok(v) if v["error"]["code"].as_i64() == Some(429) => {
-                    let _ = writeln!(log, "api 429, retrying");
+            Ok(resp) => {
+                let parsed = if shared.stream {
+                    assemble_sse(BufReader::new(resp.into_reader()))
+                } else {
+                    resp.into_json::<Value>()
+                        .map_err(|e| format!("decode: {e}"))
+                };
+                match parsed {
+                    Ok(v) if v["error"]["code"].as_i64() == Some(429) => {
+                        let _ = writeln!(log, "api 429, retrying");
+                    }
+                    Ok(v) => return Ok(v),
+                    Err(e) => {
+                        let _ = writeln!(log, "{e}");
+                    }
                 }
-                Ok(v) => return Ok(v),
-                Err(e) => {
-                    let _ = writeln!(log, "decode: {e}");
-                }
-            },
+            }
             Err(ureq::Error::Status(code, resp)) if code == 429 || code >= 500 => {
                 drop(resp.into_string()); // drain the body, then retry
             }
@@ -364,6 +463,7 @@ fn run_agent(
             &Request {
                 messages: &msgs,
                 model: &shared.model,
+                stream: shared.stream.then_some(true),
                 tools: &shared.tools,
             },
             log,
@@ -470,11 +570,13 @@ struct Cli {
     prompt: String,
     fleet: Option<usize>,
     fleet_dir: String,
+    stream: bool,
 }
 
-/// `[-C dir] [-m model] [--fleet N] <fleetdir if --fleet> prompt...` — flags
-/// are recognized only before the first non-flag argument; everything from
-/// there on is the prompt (after the fleet dir, in fleet mode).
+/// `[-C dir] [-m model] [--fleet N] [--stream] <fleetdir if --fleet>
+/// prompt...` — flags are recognized only before the first non-flag argument;
+/// everything from there on is the prompt (after the fleet dir, in fleet
+/// mode).
 fn parse_cli() -> Cli {
     let mut cli = Cli {
         cwd: ".".into(),
@@ -482,6 +584,7 @@ fn parse_cli() -> Cli {
         prompt: String::new(),
         fleet: None,
         fleet_dir: String::new(),
+        stream: false,
     };
     let mut args = env::args().skip(1);
     while let Some(a) = args.next() {
@@ -495,6 +598,7 @@ fn parse_cli() -> Cli {
                         .expect("--fleet needs a count"),
                 );
             }
+            "--stream" => cli.stream = true,
             _ => {
                 let mut rest = vec![a];
                 rest.extend(args);
@@ -525,6 +629,7 @@ fn main() {
         key,
         model: cli.model,
         tools: tools(),
+        stream: cli.stream,
     };
     let code = match cli.fleet {
         Some(n) => run_fleet(&shared, n, Path::new(&cli.fleet_dir), &cli.prompt),
@@ -573,12 +678,72 @@ mod tests {
         let s = serde_json::to_string(&Request {
             messages: &msgs,
             model: "x",
+            stream: None,
             tools: &tools,
         })
         .unwrap();
         assert!(
             s.starts_with(r#"{"messages":[{"content":"s","role":"system"}],"model":"x","tools":"#)
         );
+    }
+
+    #[test]
+    fn sse_assembles_content_stream() {
+        // comments, CRLF line endings, and split content deltas
+        let sse = ": OPENROUTER PROCESSING\r\n\r\n\
+            data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}\r\n\r\n\
+            data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\n\
+            data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+            data: [DONE]\n\n";
+        let v = assemble_sse(sse.as_bytes()).unwrap();
+        assert_eq!(v["choices"][0]["message"]["content"], "Hello");
+        assert_eq!(v["choices"][0]["message"]["role"], "assistant");
+        assert_eq!(v["choices"][0]["finish_reason"], "stop");
+        assert!(v["choices"][0]["message"].get("tool_calls").is_none());
+    }
+
+    #[test]
+    fn sse_assembles_split_tool_call() {
+        // name and arguments arrive across several deltas, keyed by index
+        let sse = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ba\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\n\
+            data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"sh\",\"arguments\":\"{\\\"cmd\\\":\"}}]},\"finish_reason\":null}]}\n\n\
+            data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"ls\\\"}\"}}]},\"finish_reason\":null}]}\n\n\
+            data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
+            data: [DONE]\n\n";
+        let v = assemble_sse(sse.as_bytes()).unwrap();
+        assert_eq!(v["choices"][0]["finish_reason"], "tool_calls");
+        // downstream consumes this via serde, exactly like a non-streaming body
+        let calls: Vec<ToolCall> =
+            serde_json::from_value(v["choices"][0]["message"]["tool_calls"].clone()).unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "call_1");
+        assert_eq!(calls[0].kind, "function");
+        assert_eq!(calls[0].function.name, "bash");
+        assert_eq!(calls[0].function.arguments, r#"{"cmd":"ls"}"#);
+    }
+
+    #[test]
+    fn sse_truncated_stream_is_retryable() {
+        // mid-stream EOF, no finish_reason: the measured n=60 failure class
+        let cut =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"par\"},\"finish_reason\":null}]}\n\n\
+            data: {\"choices\":[{\"delta\":{\"content\":\"tial\"},\"fini";
+        let err = assemble_sse(cut.as_bytes()).unwrap_err();
+        assert!(
+            err.starts_with("decode: "),
+            "classified like a decode failure: {err}"
+        );
+        // [DONE] without a finish_reason is the same failure class
+        let done_only = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n";
+        let err = assemble_sse(done_only.as_bytes()).unwrap_err();
+        assert_eq!(err, "decode: stream ended without finish_reason");
+    }
+
+    #[test]
+    fn sse_error_event_classified_like_error_body() {
+        let sse = "data: {\"error\":{\"message\":\"rate limited\",\"code\":429}}\n\n";
+        let v = assemble_sse(sse.as_bytes()).unwrap();
+        assert_eq!(v["error"]["code"], 429); // request() retries this like body-429
     }
 
     #[test]

@@ -213,6 +213,19 @@ declaration order vs the old alphabetized path — fixed and pinned by test);
 UNMEASURED above N=200, and §M9's arithmetic still says ~58 residents is
 what the shared pool justifies.
 
+## M13 — agent-rs streaming (R5, 2026-08-26)
+
+SSE streaming behind --stream (default off; non-streaming path stays the frozen
+conformance baseline — re-verified byte-identical). Deltas assemble into the
+exact non-streaming response shape, so history/compaction/dispatch and all
+subsequent request bytes share one code path. Stream-ends-without-finish_reason
+(the measured n=60 failure class) classifies as retryable.
+
+The one live streaming run hit a REAL truncated stream: logged
+"decode: stream ended without finish_reason", backed off, retried, recovered,
+solved the task (used edit unprompted), go test ok. The failure class is now
+measured as recovered-in-production. +165 LOC, +12.1 KB binary.
+
 ---
 
 ## Explicitly NOT measured (do not cite these as facts)
