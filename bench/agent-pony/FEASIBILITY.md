@@ -229,3 +229,46 @@ Verified offline:
   exactly canonical, diff.py vs cap-go CONFORMANCE PASS. pony-lint
   clean (it demanded the file be named path_escapes.pony after its
   principal type — nice rule).
+
+## Round 9 (2026-08-26): SSE streaming + fleet mode
+
+Both parity features landed; the fleet half is where Pony repays the
+actor tax charged in round 1.
+
+- **R9.STREAM**: `--stream` (default off) adds "stream":true and routes
+  the accumulated response body through `Sse.assemble`
+  (minagent-pony/sse.pony, pure primitive, reference = agent-rs
+  assemble_sse): data:-line parsing with CRLF handling, comment/
+  keepalive skipping, [DONE], content appended, tool calls keyed by
+  index with name/arguments concatenated, mid-stream error events
+  passed through with non-streaming classification, and
+  stream-EOF-without-finish_reason -> DecodeError -> the normal retry
+  path. The same DecodeError now uniformly classifies non-streaming
+  parse failures. 4 new offline tests incl. truncated (mid-JSON cut,
+  finishless [DONE], empty stream); e2e against a scratchpad SSE mock:
+  split deltas assembled, tool executed, stream:true on the follow-up
+  request, rc 0.
+- **R9.FLEET**: `--fleet N <fleetdir> <prompt>` — N `Agent` actors in
+  one process. The round-3 refactor made this nearly free: Agent
+  gained out/err `OutStream` sinks and a `_Completion` notifier, and a
+  fleet is then just N agents wired to `_LogFile`/`_FleetSlot` actors
+  plus a counting `Fleet` coordinator (fleet.pony 134 lines). Per-agent
+  `aI/exit` + `aI/agent.log`, process exit 1 iff any agent failed,
+  final [mem] to real stderr — reference semantics from agent-rs
+  run_fleet. Pony's causal message ordering guarantees log lines land
+  before the slot's dispose closes the file — no locks anywhere.
+- **Marginal memory** (quick mock, whole-process RSS): N=1 11.6 MB,
+  N=8 18.6 MB, N=32 29.0 MB, N=64 35.6 MB — marginal ~1.0 MB/agent at
+  N=8 falling to ~0.38 MB/agent at N=64, converging on Rust's ~0.4 MB
+  threads from above (per-actor heaps shrink; scheduler threads
+  amortize).
+- **Freeze**: with --stream off, all 15 mock captures byte-identical
+  (cmp) to the pre-round baseline; diff.py vs cap-go CONFORMANCE PASS.
+- Offline tests 16/16; pony-lint clean (one more lesson: the
+  file-naming rule wants the normalized-first type as the filename, so
+  `_Completion` got its own `_completion.pony`).
+- LOC: 944 -> 1346 agent across 11 files (+402: sse 175, fleet 134,
+  _completion 21, mem_line 28, main +32, agent net +14), tests 244 ->
+  525. One measurement artifact worth noting: the harness mock's
+  single-threaded listen backlog stalls fleets of 32+ in connect-retry
+  backoff; the memory numbers above use a threaded scratchpad mock.

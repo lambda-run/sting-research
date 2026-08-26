@@ -378,8 +378,7 @@ static void sse_body(HttpSse *h, const char *data, size_t n) {
 			buf_append(&h->line, data + i, 1);
 			continue;
 		}
-		if (h->line.len && h->line.p[h->line.len - 1] == '\r')
-			h->line.p[--h->line.len] = 0;
+		if (h->line.len && h->line.p[h->line.len - 1] == '\r') h->line.p[--h->line.len] = 0;
 		sse_line(h->acc, h->line.p ? h->line.p : "");
 		h->line.len = 0;
 		if (h->line.p) h->line.p[0] = 0;
@@ -433,8 +432,8 @@ static void http_sse_feed(void *ctx, const char *data, size_t n) {
 	if (!split) return;
 	*split = 0;
 	if (sscanf(h->head.p, "HTTP/%*s %d", &h->status) != 1) h->status = 0;
-	h->chunked = strcasestr(h->head.p, "transfer-encoding:") &&
-		     strcasestr(h->head.p, "chunked");
+	h->chunked =
+	    strcasestr(h->head.p, "transfer-encoding:") && strcasestr(h->head.p, "chunked");
 	h->headers_done = true;
 	const char *rest = split + 4;
 	size_t restlen = h->head.len - (size_t)(rest - h->head.p);
@@ -467,7 +466,8 @@ static int sse_result(HttpSse *h, json_t **resp_out, char *errbuf, size_t errcap
 		return REQ_RETRY;
 	}
 	if (h->status == 429 || h->status >= 500) {
-		char *cut = str_trunc(h->errbody.p ? h->errbody.p : "", ARGS_TRACE_CAP, "truncated");
+		char *cut =
+		    str_trunc(h->errbody.p ? h->errbody.p : "", ARGS_TRACE_CAP, "truncated");
 		snprintf(errbuf, errcap, "http %d: %s", h->status, cut);
 		free(cut);
 		return REQ_RETRY;
@@ -521,8 +521,8 @@ static int sse_result(HttpSse *h, json_t **resp_out, char *errbuf, size_t errcap
 		}
 		json_object_set_new(message, "tool_calls", calls);
 	}
-	*resp_out = json_pack("{s:[{s:s,s:o}]}", "choices", "finish_reason", acc->finish,
-			      "message", message);
+	*resp_out = json_pack("{s:[{s:s,s:o}]}", "choices", "finish_reason", acc->finish, "message",
+			      message);
 	return REQ_OK;
 }
 
@@ -808,6 +808,8 @@ static void mem_report(void) {
 	fprintf(stderr, "[mem] RSS=%.1fM PSS=%.1fM\n", (double)rss / 1024.0, (double)pss / 1024.0);
 }
 
+#ifndef TEST
+
 /* ---- the agent loop, runnable N times per process (R9 fleet) ---- */
 
 typedef struct {
@@ -844,8 +846,8 @@ static int agent_run(const Agent *a) {
 		char lasterr[512] = "";
 		for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
 			if (g_stream) {
-				int rc = request_streamed(g_key, body, &resp, lasterr,
-							  sizeof lasterr);
+				int rc =
+				    request_streamed(g_key, body, &resp, lasterr, sizeof lasterr);
 				if (rc == REQ_OK || rc == REQ_FAIL) break;
 				retry_backoff(attempt);
 				continue;
@@ -1084,8 +1086,17 @@ static json_t *mkcall(const char *args) {
 	return m;
 }
 
+/* Feeds an entire fixture through the incremental parser in `piece`-sized
+ * slices, exercising every split boundary path. */
+static void sse_feed_pieces(HttpSse *h, const char *fixture, size_t piece) {
+	size_t len = strlen(fixture);
+	for (size_t off = 0; off < len; off += piece)
+		http_sse_feed(h, fixture + off, len - off < piece ? len - off : piece);
+}
+
 int main(void) {
 	(void)api_post;
+	(void)request_streamed;
 	(void)tools_build;
 	(void)retry_backoff;
 	(void)mem_report;
@@ -1266,6 +1277,120 @@ int main(void) {
 	      "D: nothing removed, no marker");
 	json_decref(msd);
 	free(fat);
+
+	/* R9: SSE assembly — chunked transfer, CRLF and LF lines, a comment
+	 * keepalive, content and tool-call arguments split across events */
+	const char *sse_hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+			      "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+	const char *sse_ok =
+	    ": keepalive\r\n"
+	    "\r\n"
+	    "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"}}]}\r\n"
+	    "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n"
+	    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_9\","
+	    "\"type\":\"function\",\"function\":{\"name\":\"ba\"}}]}}]}\n"
+	    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,"
+	    "\"function\":{\"name\":\"sh\",\"arguments\":\"{\\\"cmd\\\":\"}}]}}]}\n"
+	    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,"
+	    "\"function\":{\"arguments\":\"\\\"ls\\\"}\"}}]}}]}\n"
+	    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n"
+	    "data: [DONE]\n";
+	Buf wire = {0};
+	buf_append(&wire, sse_hdr, strlen(sse_hdr));
+	size_t half = strlen(sse_ok) / 2; /* two chunks, split mid-event */
+	char *frame = str_fmt("%zx\r\n", half);
+	buf_append(&wire, frame, strlen(frame));
+	free(frame);
+	buf_append(&wire, sse_ok, half);
+	buf_append(&wire, "\r\n", 2);
+	frame = str_fmt("%zx\r\n", strlen(sse_ok) - half);
+	buf_append(&wire, frame, strlen(frame));
+	free(frame);
+	buf_append(&wire, sse_ok + half, strlen(sse_ok) - half);
+	buf_append(&wire, "\r\n0\r\n\r\n", 7);
+	for (size_t piece = 1; piece <= 7; piece += 6) { /* 1B and 7B transport slices */
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		sse_feed_pieces(&h, wire.p, piece);
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_OK, "sse: assembled OK");
+		json_t *m =
+		    json_object_get(json_array_get(json_object_get(resp, "choices"), 0), "message");
+		CHECK(!strcmp(json_get_str(m, "role") ?: "", "assistant"), "sse: role");
+		CHECK(!strcmp(json_get_str(m, "content") ?: "", "Hello"), "sse: content joined");
+		json_t *tc0 = json_array_get(json_object_get(m, "tool_calls"), 0);
+		CHECK(!strcmp(json_get_str(tc0, "id") ?: "", "call_9"), "sse: call id kept");
+		const json_t *tfn = json_object_get(tc0, "function");
+		CHECK(!strcmp(json_get_str(tfn, "name") ?: "", "bash"), "sse: name joined");
+		CHECK(!strcmp(json_get_str(tfn, "arguments") ?: "", "{\"cmd\":\"ls\"}"),
+		      "sse: arguments joined");
+		json_decref(resp);
+		http_sse_free(&h);
+	}
+	free(wire.p);
+
+	/* R9: truncated stream — cut before any finish_reason => retryable */
+	{
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		const char *cut = "HTTP/1.1 200 OK\r\n\r\n"
+				  "data: {\"choices\":[{\"delta\":{\"content\":\"He\"}}]}\n"
+				  "data: {\"choices\":[{\"delta\":{\"content";
+		sse_feed_pieces(&h, cut, 5);
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_RETRY &&
+			  !strcmp(eb, "decode: stream ended without finish_reason"),
+		      "sse: truncated stream is retryable");
+		http_sse_free(&h);
+	}
+	/* R9: [DONE] with no finish_reason => same decode class */
+	{
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		const char *nofin = "HTTP/1.1 200 OK\r\n\r\n"
+				    "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"
+				    "data: [DONE]\n";
+		sse_feed_pieces(&h, nofin, 3);
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_RETRY &&
+			  !strcmp(eb, "decode: stream ended without finish_reason"),
+		      "sse: [DONE] without finish is retryable");
+		http_sse_free(&h);
+	}
+	/* R9: malformed event payload => decode class, retryable */
+	{
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		const char *bad = "HTTP/1.1 200 OK\r\n\r\ndata: {broken\n";
+		sse_feed_pieces(&h, bad, 4);
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_RETRY &&
+			  !strncmp(eb, "decode: ", 8),
+		      "sse: malformed payload is retryable");
+		http_sse_free(&h);
+	}
+	/* R9: HTTP 500 around a stream attempt => http retry class */
+	{
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		const char *boom = "HTTP/1.1 500 Oops\r\n\r\nserver on fire";
+		sse_feed_pieces(&h, boom, 6);
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_RETRY &&
+			  !strncmp(eb, "http 500: ", 10),
+		      "sse: http 5xx is retryable");
+		http_sse_free(&h);
+	}
 
 	printf(fails ? "FAIL (%d)\n" : "PASS (all offline tests)\n", fails);
 	return fails != 0;

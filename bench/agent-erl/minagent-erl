@@ -386,43 +386,101 @@ msg_size(M) ->
 
 %% ========================================================================
 %% API client (F4): retry on transport error, HTTP 429/5xx, undecodable body,
-%% and body-level 429; any other body-level error is permanent.
+%% truncated SSE stream (R9.STREAM), and body-level 429; any other body-level
+%% error is permanent. Reasons are binaries so the loop can relay them.
 %% ========================================================================
-call(_Ctx, _Body, Retries, Attempt, Last) when Attempt > Retries ->
+call(_Ctx, _Body, Retries, Attempt, Last, _Log) when Attempt > Retries ->
     Last;
-call(Ctx, Body, Retries, Attempt, _Last) ->
-    case classify(http_post(Ctx, Body)) of
+call(Ctx, Body, Retries, Attempt, _Last, Log) ->
+    case attempt_once(Ctx, Body) of
         {ok, Resp}  -> {ok, Resp};
         {perm, E}   -> {error, E};
         {retry, E}  ->
+            io:format(Log, "retry: ~s~n", [E]),
             backoff(Attempt, Retries),
-            call(Ctx, Body, Retries, Attempt + 1, {error, E})
+            call(Ctx, Body, Retries, Attempt + 1, {error, E}, Log)
     end.
 
-classify({error, Reason}) ->
-    {retry, {transport, Reason}};
-classify({ok, {{_, Status, _}, _Hdrs, RawBody}}) when Status =:= 429; Status >= 500 ->
-    {retry, {http, Status, RawBody}};
-classify({ok, {{_, _Status, _}, _Hdrs, RawBody}}) ->
-    case catch json_decode(RawBody) of
-        Map when is_map(Map) ->
-            case maps:get(<<"error">>, Map, undefined) of
-                Err when is_map(Err) ->
-                    case maps:get(<<"code">>, Err, 0) of
-                        429 -> {retry, {body_429, Err}};
-                        Code -> {perm, {api, Code, maps:get(<<"message">>, Err, <<>>)}}
-                    end;
-                _ -> {ok, Map}
+%% One request/response, dispatched on the transport mode.
+attempt_once(Ctx, Body) ->
+    case maps:get(stream, Ctx, false) of
+        false -> classify_result(http_post(Ctx, Body));
+        true  -> classify_stream(http_stream(Ctx, Body))
+    end.
+
+%% ---- non-streaming ----
+classify_result({error, Reason}) ->
+    {retry, fmt("transport: ~p", [Reason])};
+classify_result({ok, {{_, Status, _}, _Hdrs, _Raw}}) when Status =:= 429; Status >= 500 ->
+    {retry, fmt("http ~b", [Status])};
+classify_result({ok, {{_, _Status, _}, _Hdrs, Raw}}) ->
+    classify_raw(Raw);
+classify_result(Other) ->
+    {retry, fmt("transport: ~p", [Other])}.
+
+%% Decode a full response body and classify its error/ok status.
+classify_raw(Raw) ->
+    case catch json_decode(Raw) of
+        Map when is_map(Map) -> classify_body(Map);
+        _                    -> {retry, <<"decode">>}
+    end.
+
+classify_body(Map) ->
+    case maps:get(<<"error">>, Map, undefined) of
+        Err when is_map(Err) ->
+            case maps:get(<<"code">>, Err, 0) of
+                429  -> {retry, <<"api 429">>};
+                Code -> {perm, fmt("api ~p", [Code])}
             end;
-        _ -> {retry, decode}
+        _ -> {ok, Map}
     end.
 
 http_post(Ctx, Body) ->
+    catch httpc:request(post, http_request(Ctx, Body),
+                        http_opts(), [{body_format, binary}]).
+
+%% ---- streaming (R9.STREAM): async delivery, assemble text/event-stream ----
+%% Only 2xx responses stream; error statuses arrive whole (empirically verified
+%% against :httpc) and go through the same status classification as the sync path.
+classify_stream({error, Reason}) ->
+    {retry, fmt("transport: ~p", [Reason])};
+classify_stream({status, Status, _Raw}) when Status =:= 429; Status >= 500 ->
+    {retry, fmt("http ~b", [Status])};
+classify_stream({status, _Status, Raw}) ->
+    classify_raw(Raw);
+classify_stream({stream, Buffer}) ->
+    case assemble_sse(Buffer) of
+        {ok, Map}      -> classify_body(Map);
+        {error, Reason} -> {retry, Reason}
+    end.
+
+http_stream(Ctx, Body) ->
+    Opts = [{sync, false}, {stream, self}, {body_format, binary}],
+    case catch httpc:request(post, http_request(Ctx, Body), http_opts(), Opts) of
+        {ok, ReqId} -> gather_stream(ReqId, []);
+        {error, R}  -> {error, R};
+        Other       -> {error, Other}
+    end.
+
+gather_stream(ReqId, Acc) ->
+    receive
+        {http, {ReqId, stream_start, _H}}       -> gather_stream(ReqId, Acc);
+        {http, {ReqId, stream_start, _H, _Pid}} -> gather_stream(ReqId, Acc);
+        {http, {ReqId, stream, Chunk}}          -> gather_stream(ReqId, [Acc, Chunk]);
+        {http, {ReqId, stream_end, _H}}         -> {stream, iolist_to_binary(Acc)};
+        {http, {ReqId, {{_, Status, _}, _H, Raw}}} -> {status, Status, Raw};
+        {http, {ReqId, {error, Reason}}}        -> {error, Reason}
+    after ?HTTP_TIMEOUT ->
+        catch httpc:cancel_request(ReqId),
+        {error, timeout}
+    end.
+
+http_request(Ctx, Body) ->
     Headers = [{"Authorization", "Bearer " ++ maps:get(key, Ctx)}],
-    Request = {maps:get(endpoint, Ctx), Headers, "application/json", Body},
-    HttpOpts = [{timeout, ?HTTP_TIMEOUT}, {connect_timeout, ?HTTP_TIMEOUT},
-                {ssl, ssl_opts()}],
-    catch httpc:request(post, Request, HttpOpts, [{body_format, binary}]).
+    {maps:get(endpoint, Ctx), Headers, "application/json", Body}.
+
+http_opts() ->
+    [{timeout, ?HTTP_TIMEOUT}, {connect_timeout, ?HTTP_TIMEOUT}, {ssl, ssl_opts()}].
 
 ssl_opts() ->
     [{verify, verify_peer},
@@ -430,6 +488,8 @@ ssl_opts() ->
      {depth, 10},
      {customize_hostname_check,
       [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}].
+
+fmt(Format, Args) -> iolist_to_binary(io_lib:format(Format, Args)).
 
 %% 2^attempt seconds, capped at 30; never sleep after the final attempt (R7.4).
 backoff(Attempt, Retries) when Attempt < Retries ->
@@ -444,10 +504,17 @@ truncate(B, _, _) -> B.
 %% ========================================================================
 %% wire model -> JSON term
 %% ========================================================================
-request_obj(Model, Msgs) ->
-    {obj, [{<<"model">>, Model},
-           {<<"messages">>, {arr, [msg_obj(M) || M <- Msgs]}},
-           {<<"tools">>, tools_obj()}]}.
+%% "stream":true is added only when --stream is on, so the frozen --stream-off
+%% wire bytes are unchanged.
+request_obj(Model, Msgs, Stream) ->
+    Base = [{<<"model">>, Model},
+            {<<"messages">>, {arr, [msg_obj(M) || M <- Msgs]}},
+            {<<"tools">>, tools_obj()}],
+    Pairs = case Stream of
+                true  -> Base ++ [{<<"stream">>, true}];
+                false -> Base
+            end,
+    {obj, Pairs}.
 
 msg_obj(M) ->
     Base = [{<<"role">>, maps:get(role, M)}],
@@ -617,6 +684,95 @@ to_number(L) ->
     end.
 
 %% ========================================================================
+%% SSE assembly (R9.STREAM): fold a complete text/event-stream body into the
+%% EXACT map shape a non-streaming response has, so history/compaction/dispatch/
+%% subsequent request bytes are unchanged. Mirrors agent-rs assemble_sse and the
+%% sibling BEAM impl (agent-ex Minagent.SSE):
+%%   - split on CRLF/LF; only `data:` lines are payloads (comments/keepalives skip)
+%%   - deltas merge: content appended; tool calls keyed by `index`, name and
+%%     arguments concatenated across chunks; id/type replaced when present
+%%   - `data: [DONE]` ends the stream
+%%   - a stream ending without a finish_reason (incl. a mid-JSON cut or [DONE]
+%%     with no finish) is a decode-class error -> the caller retries
+%%   - a mid-stream `error` event is returned as the body, classified like a
+%%     non-streaming error
+%% ========================================================================
+-define(EMPTY_CALL, #{<<"id">> => <<>>, <<"type">> => <<"function">>,
+                      <<"function">> => #{<<"name">> => <<>>, <<"arguments">> => <<>>}}).
+
+assemble_sse(Body) ->
+    Lines = binary:split(Body, [<<"\r\n">>, <<"\n">>], [global]),
+    sse_reduce(Lines, {undefined, #{}, undefined}).
+
+sse_reduce([], Acc) ->
+    sse_done(Acc);
+sse_reduce([Line | Rest], Acc) ->
+    case sse_payload(Line) of
+        nil          -> sse_reduce(Rest, Acc);
+        <<"[DONE]">> -> sse_done(Acc);
+        Payload ->
+            case catch json_decode(Payload) of
+                Chunk when is_map(Chunk) ->
+                    case maps:is_key(<<"error">>, Chunk) of
+                        true  -> {ok, Chunk};   % same class as a non-streaming error body
+                        false -> sse_reduce(Rest, sse_merge(Chunk, Acc))
+                    end;
+                _ -> {error, <<"decode: bad sse chunk">>}
+            end
+    end.
+
+sse_payload(<<"data:", Payload/binary>>) -> string:trim(Payload);
+sse_payload(_Line)                        -> nil.
+
+sse_merge(Chunk, {Content, Calls, Finish}) ->
+    Choice = case maps:get(<<"choices">>, Chunk, []) of
+                 [C | _] -> C;
+                 _       -> #{}
+             end,
+    Delta = maps:get(<<"delta">>, Choice, #{}),
+    {merge_content(Content, maps:get(<<"content">>, Delta, undefined)),
+     lists:foldl(fun(TC, Cs) -> merge_call(TC, Cs) end, Calls,
+                 maps:get(<<"tool_calls">>, Delta, [])),
+     case maps:get(<<"finish_reason">>, Choice, undefined) of
+         F when is_binary(F) -> F;
+         _                   -> Finish
+     end}.
+
+merge_content(Acc, Piece) when is_binary(Piece) ->
+    case Acc of undefined -> Piece; _ -> <<Acc/binary, Piece/binary>> end;
+merge_content(Acc, _None) -> Acc.
+
+merge_call(TC, Calls) ->
+    Index = case maps:get(<<"index">>, TC, 0) of I when is_integer(I) -> I; _ -> 0 end,
+    #{<<"function">> := EF} = Entry = maps:get(Index, Calls, ?EMPTY_CALL),
+    F = maps:get(<<"function">>, TC, #{}),
+    Function = #{<<"name">> => append(maps:get(<<"name">>, EF, <<>>),
+                                      maps:get(<<"name">>, F, undefined)),
+                 <<"arguments">> => append(maps:get(<<"arguments">>, EF, <<>>),
+                                           maps:get(<<"arguments">>, F, undefined))},
+    Entry1 = replace_if_bin(replace_if_bin(Entry#{<<"function">> => Function},
+                                           <<"id">>, maps:get(<<"id">>, TC, undefined)),
+                            <<"type">>, maps:get(<<"type">>, TC, undefined)),
+    Calls#{Index => Entry1}.
+
+append(Acc, Piece) when is_binary(Piece) -> <<Acc/binary, Piece/binary>>;
+append(Acc, _None)                       -> Acc.
+
+replace_if_bin(Map, Key, Value) when is_binary(Value) -> Map#{Key => Value};
+replace_if_bin(Map, _Key, _Value)                     -> Map.
+
+sse_done({_Content, _Calls, undefined}) ->
+    {error, <<"decode: stream ended without finish_reason">>};
+sse_done({Content, Calls, Finish}) ->
+    Msg0 = #{<<"role">> => <<"assistant">>,
+             <<"content">> => case Content of undefined -> null; _ -> Content end},
+    Msg = case maps:size(Calls) of
+              0 -> Msg0;
+              _ -> Msg0#{<<"tool_calls">> => [V || {_K, V} <- lists:sort(maps:to_list(Calls))]}
+          end,
+    {ok, #{<<"choices">> => [#{<<"finish_reason">> => Finish, <<"message">> => Msg}]}}.
+
+%% ========================================================================
 %% memory report (harness scrapes the [mem] line)
 %% ========================================================================
 report() ->
@@ -650,6 +806,12 @@ binary_start(B, P) ->
 is_digits(<<>>) -> false;
 is_digits(B)    -> lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(B)).
 
+%% Print the [mem] line once for the whole VM (single agent, or the entire
+%% fleet — how the per-agent marginal is measured), then halt with Code.
+finish(Code) ->
+    report(),
+    halt(Code).
+
 eprint(Fmt, Args) -> io:format(standard_error, Fmt, Args).
 
 err_exit(Msg) -> eprint("~s~n", [Msg]), halt(1).
@@ -668,6 +830,7 @@ run_tests() ->
     test_json(),
     test_edit(),
     test_compaction(),
+    test_sse(),
     ok.
 
 expect(Name, Got, Want) ->
@@ -752,6 +915,49 @@ test_compaction() ->
     expect(comp_marker,
            length([M || M <- Out, maps:get(content, M, <<>>) =:= ?MARKER]), 1),
     expect(comp_idempotent, compact(Out), Out),
+    ok.
+
+%% R9.STREAM: assemble_sse over fixtures — content deltas (with a comment and
+%% CRLF), tool calls split across chunks and keyed by index, plus the failure
+%% classes (truncated mid-JSON, [DONE] with no finish, streamed error event).
+%% Also checks the assembled map flows through sanitize_assistant unchanged.
+test_sse() ->
+    Content =
+        <<": keepalive\n\n"
+          "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}\r\n\r\n"
+          "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\n"
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+          "data: [DONE]\n\n">>,
+    {ok, CMap} = assemble_sse(Content),
+    CAsst = sanitize_assistant(hd(choices(CMap))),
+    expect(sse_content, maps:get(content, CAsst), <<"Hello">>),
+    expect(sse_no_calls, maps:get(tool_calls, CAsst, none), none),
+
+    Calls =
+        <<"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ba\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\n"
+          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"sh\",\"arguments\":\"{\\\"cmd\\\":\"}}]},\"finish_reason\":null}]}\n\n"
+          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"ls\\\"}\"}}]},\"finish_reason\":null}]}\n\n"
+          "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n"
+          "data: [DONE]\n\n">>,
+    {ok, TMap} = assemble_sse(Calls),
+    TAsst = sanitize_assistant(hd(choices(TMap))),
+    [#{id := Id, function := #{name := Name, arguments := Args}}] = maps:get(tool_calls, TAsst),
+    expect(sse_call_name, Name, <<"bash">>),
+    expect(sse_call_args, Args, <<"{\"cmd\":\"ls\"}">>),
+    expect(sse_call_id, Id, <<"call_1">>),
+
+    %% truncated mid-JSON -> decode-class error (retryable)
+    Cut = <<"data: {\"choices\":[{\"delta\":{\"content\":\"par\"},\"finish_reason\":null}]}\n\n"
+            "data: {\"choices\":[{\"delta\":{\"content\":\"tial\"},\"fini">>,
+    expect(sse_truncated, element(1, assemble_sse(Cut)), error),
+    %% [DONE] but no finish_reason ever seen -> same failure class
+    NoFin = <<"data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\n"
+              "data: [DONE]\n\n">>,
+    expect(sse_no_finish, element(1, assemble_sse(NoFin)), error),
+    %% a streamed error event is returned as a body and classified like a 429
+    ErrEvt = <<"data: {\"error\":{\"message\":\"boom\",\"code\":429}}\n\n">>,
+    {ok, EMap} = assemble_sse(ErrEvt),
+    expect(sse_error_event, classify_body(EMap), {retry, <<"api 429">>}),
     ok.
 
 tool_msg(Id, Content) ->
