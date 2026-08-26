@@ -1,0 +1,150 @@
+# Pony minimal agent: FEASIBLE — prediction falsified
+
+Verdict: a minimal coding agent in Pony **works**. Built, run live against
+OpenRouter, benchmark task solved in one run, `go test ./...` passes,
+independently re-verified. The project doc's predicted wall ("no HTTP/2, thin
+HTTP/SSE/JSON ecosystem") did not materialize:
+
+- **No HTTP/2 needed** — openrouter.ai serves the chat completions POST fine
+  over HTTP/1.1 + TLS, which `ponylang/http` provides.
+- **No SSE needed** — the contract is non-streaming.
+- **JSON is no longer thin** — `ponylang/json` is deprecated because JSON moved
+  into the ponyc stdlib (parser, printer, JSONNav/JSONLens/JSONPath). The
+  stdlib API is modern and pleasant (persistent `val` values).
+
+## Versions (all installed today, 2026-08-26)
+
+| component | version | source |
+|---|---|---|
+| ponyup | 0.16.2 | ponyup-init.sh (ponylang/ponyup latest-release) |
+| ponyc | 0.69.1-38f9f11 [release], LLVM 22.1.6 | ponyup, x86_64-linux-ubuntu24.04 |
+| corral | 0.9.2 | ponyup |
+| ponylang/http | 0.6.4 (b210f3a, 2026-05-30) | corral, @main |
+| ponylang/ssl | 2.0.1 (5e845be) | transitive dep of http |
+| OpenSSL | 3.0.13 (system libssl-dev) | linked with `-Dopenssl_3.0.x` |
+| json | ponyc stdlib | — |
+
+## Build & run
+
+```sh
+export PATH=/home/ubuntu/.local/share/ponyup/bin:$PATH
+cd /home/ubuntu/agentfleet/bench/minimal-pony
+corral fetch
+corral run -- ponyc -Dopenssl_3.0.x minagent-pony -o bin
+OPENROUTER_API_KEY=... ./bin/minagent-pony -C <dir> <prompt...>
+```
+
+Source: `minagent-pony/main.pony` (~440 lines). Binary: 660 KB.
+
+## Live results
+
+- Smoke (1 round trip, no tools): correct output, RSS 12.1 MB, clean exit.
+- Benchmark (seeded `w1`, standard Median prompt): 6 tool calls
+  (bash ls, read x3, write, bash go test), finished in 41.6 s wall
+  (0.68 s user — almost all waiting on the API), RSS 15.5 MB / PSS 10.1 MB.
+  `cd w1 && go test ./...` passes when re-run outside the agent.
+
+## Friction log (all minor)
+
+1. `corral add --without-dependencies` doesn't exist in corral 0.9.2 — flag
+   documented elsewhere; plain `add` works and resolves transitive deps.
+2. `ponylang/net_ssl` is superseded: http now depends on `ponylang/ssl`
+   (packages `ssl/net`, `ssl/crypto`). net_ssl added then removed.
+3. `ponylang/json` is deprecated (README says use stdlib `json`). Removed in
+   favor of stdlib; corral.json ends up with a single dep (http, which pulls
+   ssl). Verified: rm -rf _corral _repos, fresh `corral fetch` + build works.
+4. ssl needs a compile define matching the system lib: `-Dopenssl_3.0.x`.
+5. `String`'s default capability is `val`; a mutable accumulation buffer field
+   must be declared `String ref` (one-line fix; only compile error hit).
+6. ponyc names the binary after the package directory; `-o .` collided with
+   the source dir `minagent-pony/` and produced `minagent-pony1` — build into
+   `bin/` instead.
+7. Design cost, not breakage: Go's blocking loop must be restructured as an
+   actor state machine (HTTP handler, process notify, retry timer all
+   callback-based). ~2x the code of Go (440 vs 235 lines) but no fighting the
+   language. A request sequence number guards against stale HTTP callbacks
+   (late keepalive close) triggering spurious retries.
+
+## Effort per stage
+
+- Toolchain install (ponyup + ponyc + corral): ~4 min, zero friction.
+- Ecosystem survey + HTTPS smoke test (compiled the bundled httpget example,
+  live GET to openrouter.ai → 200): ~6 min.
+- Agent implementation + compile: ~8 min, one compile-error round.
+- Live verification (smoke + benchmark + re-verify): ~3 min.
+
+## Contract conformance notes
+
+Matches minimal-go: model `stealth/ox-alpha`, tools bash/read/write with the
+same schemas, 20-turn cap, 8 retries on 429/5xx/decode/transport errors with
+exponential backoff capped at 30 s, 30 000-char tool-output truncation, `-C`
+dir flag, tool-call trace on stderr, `[mem]` report on exit. Differences:
+tool calls in a turn run sequentially via ProcessMonitor (bash) or the files
+package (read/write, synchronous); bash output is stdout+stderr merged in
+arrival order rather than Go's CombinedOutput; TLS verifies against the
+system CA bundle (`/etc/ssl/certs/ca-certificates.crt`).
+
+## Round 2 (2026-08-26): F6 edit + F5 compaction + golf
+
+The ecosystem held up under feature growth — no new walls, no new deps.
+Both features landed with stdlib-only additions and one compile-error round
+total (a `primitive` can't have fields; moved a constant into a `fun`).
+
+What changed:
+- **F6 edit tool**: pure splice extracted to `minagent-pony/edit.pony`
+  (primitive `Edit`, 27 lines) — non-overlapping occurrence scan, same
+  semantics as Go `strings.Count`; wired as the 4th tool.
+- **F5 compaction**: `minagent-pony/compact.pony` (primitive `Compact`,
+  84 lines) — a pure `JSONArray -> JSONArray` function (the persistent-`val`
+  stdlib JSON made purity free); applied at the top of `do_request`.
+- **Offline tests**: `test/main.pony` (186 lines, pony_test, builds against
+  the agent package via `use agent = "../minagent-pony"`): 6 tests, all
+  passing — under-budget no-op, step-1 truncation, step-2 group drops with
+  single marker, protected-tail best-effort, idempotence, and 7 Edit cases.
+  Test binary: `bin/test-offline`.
+- **Golf**: tool schemas built by loop (`_tool` takes `(name, desc)` param
+  pairs), lambda argument extractor in dispatch, shared `_get`/`_put` file
+  helpers, merged failure paths in the HTTP handler and bash notify.
+  main.pony 450 -> 463 lines while absorbing a 4th tool and the compaction
+  call; agent total 574 lines across 3 files (Go v1 was 235, so ~2.4x).
+
+Numbers (report per UPGRADE.md §5):
+- LOC: 450 (round 1) -> 574 agent total (main 463 + compact 84 + edit 27),
+  +186 test.
+- Solo live mem: RSS 15548/PSS 10094 kB (round 1) -> RSS 15472/PSS 9585 kB
+  (round 2) — flat despite the feature growth.
+- Offline: 6/6 tests pass, no network.
+- Live: 2 runs (fresh seed dirs w2, w3), both solved the Median task,
+  `go test ./...` independently verified; 41.6 s and 53.2 s wall.
+- Edit tool: offered in both runs, used in neither — the model wrote the
+  stub file whole (rational for a 15-line file). Not forced, per spec.
+- Deviations: none in contract behavior. One round-2 regression caught in
+  live run 1: golfed `[mem]` reporting read `f.size()` bytes, but procfs
+  stats as size 0 — fixed to a fixed-size read before run 2.
+
+## Round 2 addenda (§6, §7, spec/, conformance)
+
+- **§6 OPENROUTER_URL**: implemented (env override, default unchanged); plain
+  http:// works — ponylang/http picks TLS by URL scheme, so no code fork.
+- **spec/tools.json**: edit tool param descriptions aligned to the canonical
+  bytes ("exact text to replace" / "replacement text").
+- **§7 compaction ruling**: Compact rewritten to the reference semantics —
+  step 1 truncates ALL tool messages older than the final 6 array elements
+  unconditionally (no budget gate, no early exit); step 2 reuses an existing
+  marker at index 2 instead of inserting a second, and keeps dropping groups
+  after it. Offline tests now 8/8 (added step1-unconditional and
+  marker-reuse cases).
+- **Real bug found by the mock harness**: ponylang/http never calls
+  `finished()` for Oneshot (Content-Length) responses — the complete payload
+  arrives in `apply()` and nothing follows. Live OpenRouter always answers
+  chunked, so two live rounds never saw it; against the HTTP/1.0
+  Content-Length mock the agent quiesced silently after turn 1. Fix: deliver
+  from `apply()` when `transfer_mode is OneshotTransfer`. This is the round's
+  one genuine ecosystem wart (undocumented delivery asymmetry in http 0.6.4).
+- **Mechanical conformance**: `check.sh pony` captured all 9 requests;
+  `diff.py cap-go cap-rs cap-c cap-ml cap-ex cap-pony` → CONFORMANCE PASS,
+  final-request compaction profile byte-identical (62042B, marker present,
+  F5 OK) across all six languages.
+- Layout: live-run scratch moved to bench/runs/pony/ (w1-w3, fleet);
+  minimal-pony/ is source only. LOC after addenda: main 469 + compact 89 +
+  edit 27 = 585 agent, test 227.

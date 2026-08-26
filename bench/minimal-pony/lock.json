@@ -1,0 +1,12 @@
+{
+  "locks": [
+    {
+      "locator": "github.com/ponylang/ssl.git",
+      "revision": "2.0.1"
+    },
+    {
+      "locator": "github.com/ponylang/http.git",
+      "revision": "main"
+    }
+  ]
+}

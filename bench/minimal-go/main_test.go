@@ -1,0 +1,224 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// ---- F5: compaction ----
+
+// history builds: system, first user, then n (assistant, tool) turn groups,
+// with the given content sizes for assistant and tool messages.
+func history(n, asstLen, toolLen int) []Msg {
+	ms := []Msg{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "task"},
+	}
+	for i := 0; i < n; i++ {
+		ms = append(ms,
+			Msg{Role: "assistant", Content: strings.Repeat("a", asstLen)},
+			Msg{Role: "tool", ToolCallID: fmt.Sprintf("c%d", i), Content: strings.Repeat("t", toolLen)},
+		)
+	}
+	return ms
+}
+
+func TestCompactSmallHistoryIsIdentity(t *testing.T) {
+	ms := history(5, 100, 100) // all tool outputs <= 500B: nothing to do
+	out := compact(ms)
+	if len(out) != len(ms) {
+		t.Fatalf("length changed: %d -> %d", len(ms), len(out))
+	}
+	for i := range ms {
+		if out[i].Role != ms[i].Role || out[i].Content != ms[i].Content {
+			t.Fatalf("message %d changed", i)
+		}
+	}
+}
+
+// §7: step 1 is unconditional — old tool outputs are truncated even when the
+// total is under budget, so the wire bytes are language-independent.
+func TestCompactStep1RunsUnderBudget(t *testing.T) {
+	// 10 msgs, ~100KB (under budget); the tool msg at index 3 is older
+	// than the last 6.
+	ms := history(4, 100, 25000)
+	if size(ms) > budget {
+		t.Fatal("test setup: history must be under budget")
+	}
+	out := compact(ms)
+	if len(out) != len(ms) {
+		t.Fatalf("length changed: %d -> %d", len(ms), len(out))
+	}
+	for i := 2; i < len(out)-6; i++ {
+		if out[i].Role == "tool" && out[i].Content != ms[i].Content[:500]+"...[compacted]" {
+			t.Fatalf("old tool msg %d not truncated under budget", i)
+		}
+	}
+	for i := len(out) - 6; i < len(out); i++ {
+		if out[i].Content != ms[i].Content {
+			t.Fatalf("protected tail msg %d changed", i)
+		}
+	}
+	if len(ms[3].Content) != 25000 {
+		t.Fatal("input slice was mutated")
+	}
+}
+
+func TestCompactStep1TruncatesOldToolOutput(t *testing.T) {
+	ms := history(10, 10, 20000) // 22 msgs, ~200KB, truncation alone suffices
+	out := compact(ms)
+	if got := size(out); got > budget {
+		t.Fatalf("size %d over budget %d", got, budget)
+	}
+	if len(out) != len(ms) {
+		t.Fatalf("step 1 must not remove messages: %d -> %d", len(ms), len(out))
+	}
+	// old tool messages truncated to first 500 bytes + suffix
+	for i := 2; i < len(out)-6; i++ {
+		if out[i].Role == "tool" {
+			want := ms[i].Content[:500] + "...[compacted]"
+			if out[i].Content != want {
+				t.Fatalf("tool msg %d not truncated correctly", i)
+			}
+		}
+	}
+	// protected: last 6 messages, system, first user
+	for i := len(out) - 6; i < len(out); i++ {
+		if out[i].Content != ms[i].Content {
+			t.Fatalf("protected tail msg %d changed", i)
+		}
+	}
+	if out[0].Content != "sys" || out[1].Content != "task" {
+		t.Fatal("system/first-user changed")
+	}
+	// purity: input untouched
+	if len(ms[2].Content) != 10 || len(ms[3].Content) != 20000 {
+		t.Fatal("input slice was mutated")
+	}
+}
+
+func TestCompactStep2DropsOldestGroups(t *testing.T) {
+	// big assistant messages: step 1 (tool truncation) cannot reach budget
+	ms := history(60, 5000, 600) // ~336KB in assistant content alone
+	out := compact(ms)
+	if got := size(out); got > budget {
+		t.Fatalf("size %d over budget %d", got, budget)
+	}
+	if out[0].Content != "sys" || out[1].Content != "task" {
+		t.Fatal("system/first-user changed")
+	}
+	if out[2].Role != "user" || out[2].Content != marker {
+		t.Fatalf("expected single marker at index 2, got %q/%q", out[2].Role, out[2].Content)
+	}
+	// marker inserted exactly once
+	count := 0
+	for _, m := range out {
+		if m.Content == marker {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("marker appears %d times", count)
+	}
+	// last 6 of the input survive verbatim
+	for k := 1; k <= 6; k++ {
+		in, o := ms[len(ms)-k], out[len(out)-k]
+		if in.Role != o.Role || in.Content != o.Content || in.ToolCallID != o.ToolCallID {
+			t.Fatalf("protected tail msg -%d changed", k)
+		}
+	}
+	// ordering preserved: surviving groups are a contiguous suffix of the input
+	tail := out[3:]
+	off := len(ms) - len(tail)
+	for k, m := range tail {
+		in := ms[off+k]
+		if in.Role != m.Role || in.ToolCallID != m.ToolCallID {
+			t.Fatalf("survivor %d is not input msg %d: order broken", k, off+k)
+		}
+	}
+	// groups removed whole: first survivor after marker is an assistant msg
+	if tail[0].Role != "assistant" {
+		t.Fatalf("first survivor is %q, group split", tail[0].Role)
+	}
+}
+
+func TestCompactStableWhenMarkerPresent(t *testing.T) {
+	out := compact(history(60, 5000, 600))
+	// grow it past budget again, as the live loop would
+	out = append(out,
+		Msg{Role: "assistant", Content: strings.Repeat("a", 5000)},
+		Msg{Role: "tool", ToolCallID: "cX", Content: strings.Repeat("t", 30000)})
+	out2 := compact(out)
+	if got := size(out2); got > budget {
+		t.Fatalf("size %d over budget %d", got, budget)
+	}
+	count := 0
+	for _, m := range out2 {
+		if m.Content == marker {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("marker appears %d times after recompaction", count)
+	}
+}
+
+// ---- F6: edit ----
+
+func args(t *testing.T, m map[string]string) string {
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestEditReplacesUniqueMatch(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "f.go"), []byte("func a() {}\nfunc b() {}\n"), 0o644)
+	got := dispatch(d, "edit", args(t, map[string]string{
+		"path": "f.go", "old_string": "func b() {}", "new_string": "func b() { return }"}))
+	if got != "edited f.go" {
+		t.Fatalf("got %q", got)
+	}
+	b, _ := os.ReadFile(filepath.Join(d, "f.go"))
+	if string(b) != "func a() {}\nfunc b() { return }\n" {
+		t.Fatalf("file content wrong: %q", b)
+	}
+}
+
+func TestEditNotFound(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "f.txt"), []byte("hello"), 0o644)
+	got := dispatch(d, "edit", args(t, map[string]string{
+		"path": "f.txt", "old_string": "absent", "new_string": "x"}))
+	if got != "error: old_string not found" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestEditNotUnique(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "f.txt"), []byte("aa bb aa"), 0o644)
+	got := dispatch(d, "edit", args(t, map[string]string{
+		"path": "f.txt", "old_string": "aa", "new_string": "x"}))
+	if got != "error: old_string is not unique (2 matches)" {
+		t.Fatalf("got %q", got)
+	}
+	b, _ := os.ReadFile(filepath.Join(d, "f.txt"))
+	if string(b) != "aa bb aa" {
+		t.Fatal("file must be untouched on error")
+	}
+}
+
+func TestEditMissingFile(t *testing.T) {
+	got := dispatch(t.TempDir(), "edit", args(t, map[string]string{
+		"path": "nope.txt", "old_string": "a", "new_string": "b"}))
+	if !strings.HasPrefix(got, "error: ") {
+		t.Fatalf("got %q", got)
+	}
+}

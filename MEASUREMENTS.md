@@ -1,0 +1,161 @@
+# MEASUREMENTS.md — the single source for every measured number
+If a number appears in a document, it should be **cited from here**, not
+restated. Before this file existed, `108.5 KB` lived in five places and a
+correction had to be applied five times by hand — which is how `docs/footprint.md`
+ended up needing a "superseded in part" header written by a human.
+
+Box: AMD EPYC-Milan, 16 cores, 62 GB total / ~27 GB available, Linux 6.8,
+page 4096, L1d 512 KiB ×16, L2 8 MiB ×16, L3 512 MiB.
+Date of all measurements unless noted: **2026-08-26**.
+
+Toolchains present: Go 1.27 · rustc 1.92 · CPython 3.11 · gcc 13.3.0 ·
+clang 18.1.3 · OpenSSL 3.0.13 · nghttp2 1.59.0 · curl 8.5.0
+Installed 2026-08-26 for the M10 evals: OCaml 4.14.1 + opam 2.1 · Erlang OTP 25 +
+Elixir 1.14 · ponyc 0.69.1 (via ponyup) · jansson 2.14. Still absent: `nim`.
+(Note: OCaml **4.14**, not 5 — the effects/fiber figures in docs/lang/ocaml.md §4
+remain [E].)
+
+---
+
+## M1 — Runtime baselines (process startup only)
+
+| | RSS | PSS | binary |
+|---|---:|---:|---:|
+| bare C | 1.36 MB | 0.11 MB | 16 KB |
+| C + libssl loaded + `SSL_CTX` | +3.2 MB | — | 16,768 B (dyn, `-lssl -lcrypto`) |
+| bare Rust (`opt-level=z`, LTO, `panic=abort`) | 3.9 MB | 1.9 MB | 1.72 MB |
+| bare CPython 3.11 | 10.1 MB | 3.9 MB | — |
+| bare Go runtime | 7.2 MB | 5.7 MB | 6.51 MB |
+| Go + one HTTPS handshake | 14.2 MB | 12.8 MB | — |
+
+## M2 — Concurrency and connection primitives
+
+| | cost | method |
+|---|---:|---|
+| Go goroutine, parked | **2.69 KB** | 100,000 → 293.8 MB |
+| Go `crypto/tls` connection, live | **108.50 KB** | 200 live conns |
+| **OpenSSL 3.0 client conn** | **48.2 KB** | flat at n=1,000 and n=4,000; SSL obj + BIO pair + ClientHello written, pre-first-read |
+| conversation state, one real task | **9.00 KB** | 6.3 KB text + ~2.7 KB struct headers, ~6 turns |
+
+## M3 — C struct layouts (gcc 13.3, x86-64, real `sizeof`)
+
+| struct | size | align |
+|---|---:|---:|
+| `handle_t` (idx+gen) | 8 B | 4 |
+| `msg_hdr_t` | 16 B | 4 |
+| `agent_t` (control block) | **72 B** | 8 |
+| `lane_t` (AIMD + telemetry) | **88 B** | 8 |
+| `cell_t` (MPMC ring) | 8 B | 4 |
+| `conn_t` | 72 B | 8 |
+| `verify_slot_t` | 24 B | 8 |
+
+Source: `bench/sizeof-c/sz.c`, `sz2.c`.
+Derived: 10,000 × 72 B = **703 KB** — fits in L2 (8 MiB).
+
+## M4 — pi-go struct sizes (`unsafe.Sizeof`, pi-go's own types)
+
+`TextContent` 32 · `ToolCall` 96 · `UserMessage` 40 · `AssistantMessage` 296 ·
+`ToolResultMessage` 120 · `Usage` 96 · `ToolDef` 48 · `Context` 64 · `Model` 232
+Source: `bench/sizeof-go/main.go`.
+
+## M5 — The fleet ladder (n=60, identical task, scored by running `go test`)
+
+| harness | lines | binary | pass | RSS/agent | PSS/agent | fleet PSS |
+|---|---:|---:|---:|---:|---:|---:|
+| pi-go | 86,206 | 14.74 MB | 57/60 | 18.75 MB | 8.08 MB | 484.6 MB |
+| Go minimal | 235 | 6.51 MB | 60/60 | 11.76 MB | 5.47 MB | 328.1 MB |
+| Rust minimal | 152 | 1.72 MB | 58/60 | 3.81 MB | **0.36 MB** | 21.8 MB |
+| Hermes (Python 3.11) | — | — | — | 212.1 MB | 179.5 MB | 11,851 MB (139 lanes) |
+
+## M6 — Runs
+
+    12 agents   12/12 pass   35.7 s wall   peak 225.8 MB RSS / 105.0 MB PSS
+    60 agents   57/60 pass   ~48  s wall   peak 1,125 MB RSS / 484.6 MB PSS
+                                           → 8.1–8.8 MB PSS/agent, flat over these two points
+    2,000 in-process (goroutine/agent, short tasks, NO compilation)
+                             peak 136 MB RSS → 63 KB marginal/agent
+
+    CPU, 12-agent run: 13.13 core-s used of 571 core-s available = **2.3% utilisation**
+    Failures at n=60:  2 × HTTP 429 (`limit_source: openrouter_shared_capacity`)
+                       1 × "Stream ended without finish_reason"
+
+## M7 — Verification (`go test`)
+
+    warm GOCACHE    0.174 core-s/run   → 10,000 runs = 0.48 core-h = 1.8 min wall on 16 cores
+    cold GOCACHE   14.011 core-s/run   → 10,000 runs = 38.9 core-h = 146 min wall
+                   ────────────────────────────────────────────────
+                   **80× lever, and it is a config decision**
+    (12 warm runs cost 2.09 core-s in total — the figure once misread as per-run)
+
+## M8 — Limits and provider facts
+
+    ulimit -n            1,048,576 soft AND hard   → fd exhaustion is NOT a risk
+    provider ceiling     500 rpm, shared pool
+    co-tenancy           144 Hermes lanes on the same pool
+    HTTP/2               ALPN `h2` accepted; `curl --http2` → HTTP/2 200   ← 2026-08-26
+                         ⇒ multiplexing is AVAILABLE. Not yet read:
+                           the advertised SETTINGS_MAX_CONCURRENT_STREAMS
+
+## M9 — Derived (arithmetic on the above, not independent measurements)
+
+    λ_req         500 rpm = 8.33 req/s
+    λ_task        8.33 / 6 req-per-task = 1.39 tasks/s
+    T_task        ~42 s uncontended
+    N_justified   λ_task × T_task ≈ **58 resident agents**   (Little's law)
+    at N=10,000   T_task = 10,000 / 1.39 ≈ 7,200 s ≈ 2 h, i.e. 99.4% queueing
+
+## M10 — Five-language agent ladder (n=12, 2026-08-26)
+
+Each agent independently implemented against the bench/minimal-go/main.go
+contract (same wire format, tools, prompts, retry policy), then run as a
+12-agent fleet on the identical Median() task, scored by actually running
+`go test`, memory sampled at 1 Hz via smaps_rollup (`bench/run.sh`).
+
+| harness | LOC | binary | pass | wall | peak fleet PSS | PSS/agent |
+|---|---:|---:|---:|---:|---:|---:|
+| C (`bench/minimal-c`) | 434 | 31 KB dyn | **12/12** | 55 s | 25.2 MB | **2.10 MB** |
+| OCaml (`bench/minimal-ml`) | 294 | 3.2 MB | **12/12** | 43 s | 54.3 MB | 4.52 MB |
+| Pony (`bench/minimal-pony`) | 450 | 660 KB | **12/12** | 61 s | 93.7 MB | 7.81 MB |
+| Elixir, 1 VM × 12 procs | 300 | 1.2 MB escript | **12/12** | **36 s** | 108.2 MB | 9.02 MB |
+| Elixir, 12 forked VMs | 300 | — | **12/12** | 48 s | 734.0 MB | 61.2 MB |
+| (Go minimal, smoke n=1) | 235 | 6.51 MB | 1/1 | 47 s | — | 12.4 MB solo |
+
+60/60 fleet-task passes across all five languages; zero retries exhausted.
+Caveat for cross-ladder comparison: M5 was n=60 — larger n amortises shared
+pages, so M5 and M10 PSS/agent figures are not directly comparable.
+
+Findings:
+- **The regime contrast, measured in a third language**: Elixir 12-VMs vs
+  1-VM is **6.8×** (734 → 108 MB). Marginal agent inside one BEAM VM ≈ **4 MB**
+  (builder-measured N=1→2: ~5 MB). Same code, same task, same model.
+- **Pony feasibility prediction FALSIFIED at the agent level**: ponyup install
+  frictionless (~4 min, no sudo), ponylang/http 0.6.4 + ssl 2.0.1 against
+  system OpenSSL worked over HTTP/1.1, JSON is now in the ponyc stdlib and is
+  good. ONE compile error in the whole build. Structural cost is real: the
+  blocking loop becomes an actor state machine, ~2× Go's LOC.
+  The fleet-level h2 argument (docs/lang/pony.md §3.2) is untouched: still no
+  HTTP/2 client, so the 100× mux lever remains unreachable.
+- **OCaml ecosystem-narrowness claim not borne out on the easy path**: opam
+  init → working agent in ~64 s via yojson + curl bindings, zero compile
+  errors. Caveat: libcurl (C) did the HTTP/TLS; the pure-OCaml stack
+  (cohttp/piaf + ocaml-tls) that the claim targets went untested.
+- Solo-agent PSS: C 2.7 MB · OCaml 8.4 MB · Pony 10.1 MB · Elixir 64.1 MB
+  (BEAM VM boot 0.30–0.38 s, ~68 MB before any work; Go ≈ 5 ms).
+
+---
+
+## Explicitly NOT measured (do not cite these as facts)
+
+- In-process footprint at n > 2,000 **with real compiling tasks** (the n=2,000
+  run's agents never invoked the compiler)
+- Actual granted rpm while the Hermes fleet is hot
+- Recovery-time distribution under `retries=8`
+- What occupies ~170 MB in each Hermes lane (11.85 GB across 139 lanes — the
+  largest single number on this box)
+- OpenSSL established-conn cost after a full handshake + first record read
+  (48.2 KB is pre-first-read; ~64 KB is an estimate)
+- Effect of `SSL_MODE_RELEASE_BUFFERS` on idle-connection RSS
+- Anything about Nim — no toolchain installed. (OCaml/Pony/BEAM agent-level
+  figures now measured: M10. OCaml-5 effects and Pony-at-10k remain unmeasured.)
+- Whether the scoring suite distinguishes good solutions from lucky ones
+  (57/60 measures reliability, not discrimination)

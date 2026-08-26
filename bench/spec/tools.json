@@ -1,0 +1,93 @@
+[
+ {
+  "function": {
+   "description": "Run a shell command in the working directory.",
+   "name": "bash",
+   "parameters": {
+    "properties": {
+     "cmd": {
+      "description": "the command",
+      "type": "string"
+     }
+    },
+    "required": [
+     "cmd"
+    ],
+    "type": "object"
+   }
+  },
+  "type": "function"
+ },
+ {
+  "function": {
+   "description": "Read a file.",
+   "name": "read",
+   "parameters": {
+    "properties": {
+     "path": {
+      "description": "relative path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   }
+  },
+  "type": "function"
+ },
+ {
+  "function": {
+   "description": "Write a file, replacing it entirely.",
+   "name": "write",
+   "parameters": {
+    "properties": {
+     "content": {
+      "description": "full contents",
+      "type": "string"
+     },
+     "path": {
+      "description": "relative path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ],
+    "type": "object"
+   }
+  },
+  "type": "function"
+ },
+ {
+  "function": {
+   "description": "Replace an exact string in a file. The old string must appear exactly once.",
+   "name": "edit",
+   "parameters": {
+    "properties": {
+     "new_string": {
+      "description": "replacement text",
+      "type": "string"
+     },
+     "old_string": {
+      "description": "exact text to replace",
+      "type": "string"
+     },
+     "path": {
+      "description": "relative path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "old_string",
+     "new_string"
+    ],
+    "type": "object"
+   }
+  },
+  "type": "function"
+ }
+]
