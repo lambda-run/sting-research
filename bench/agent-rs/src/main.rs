@@ -4,9 +4,15 @@
 //! compaction (F5), `OPENROUTER_URL` endpoint override (§6). Wire bytes and
 //! observable behavior are frozen by the cross-language conformance suite;
 //! every user-visible string and limit below is part of that contract.
+//!
+//! §9 fleet regime: `--fleet N <fleetdir> <prompt>` runs N agents
+//! concurrently in this one process (one thread per agent, workdirs
+//! `<fleetdir>/a1..aN`, per-agent `exit` + `agent.log`), all sharing one
+//! keep-alive connection pool to the endpoint.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::{self, Write};
 use std::{env, fs, path::Path, process::Command, thread, time::Duration};
 
 const DEFAULT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
@@ -19,6 +25,8 @@ const MAX_TURNS: usize = 20;
 const MAX_ATTEMPTS: u32 = 9;
 /// Tool output larger than this is truncated before entering the history.
 const TOOL_OUTPUT_CAP: usize = 30_000;
+/// Stack size for fleet agent threads; the loop is shallow and iterative.
+const AGENT_STACK: usize = 256 * 1024;
 
 /// F5: step 2 of compaction runs while total content bytes exceed this.
 const BUDGET: usize = 120_000;
@@ -30,27 +38,53 @@ const COMPACTED_TOOL_BYTES: usize = 500;
 /// One chat message in the OpenAI-style wire format.
 #[derive(Serialize, Clone, Default)]
 struct Msg {
-    role: String,
+    // Field order = alphabetical serialized-key order (content, role,
+    // tool_call_id, tool_calls): the json!-era body went through a BTreeMap,
+    // and request bytes are frozen to that layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tool_calls: Option<Vec<ToolCall>>,
+    role: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_call_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_calls: Option<Vec<ToolCall>>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
 struct ToolCall {
+    // Alphabetical serialized-key order (function, id, type) — see Msg.
+    function: FunctionCall,
     id: String,
     #[serde(rename = "type")]
     kind: String,
-    function: FunctionCall,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
 struct FunctionCall {
-    name: String,
+    // Alphabetical serialized-key order (arguments, name) — see Msg.
     arguments: String,
+    name: String,
+}
+
+/// One chat-completions request body, serialized straight from borrows (no
+/// intermediate `Value` clone of the history). Field order matches the
+/// alphabetical key order the previous `json!`-built body serialized with, so
+/// request bytes stay frozen.
+#[derive(Serialize)]
+struct Request<'a> {
+    messages: &'a [Msg],
+    model: &'a str,
+    tools: &'a Value,
+}
+
+/// Everything shared by all agents in the process: endpoint, credentials, the
+/// tool schema (built once), and the pooled HTTP client.
+struct Shared {
+    http: ureq::Agent,
+    url: String,
+    key: String,
+    model: String,
+    tools: Value,
 }
 
 /// Build one entry of the `tools` array.
@@ -240,37 +274,48 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
 }
 
 /// POST `body`, retrying transient failures — transport errors, HTTP 429/5xx,
-/// malformed JSON, body-level 429 — with capped exponential backoff. Anything
-/// non-transient, or an exhausted retry budget, aborts the process.
-fn request(url: &str, key: &str, body: &Value) -> Value {
+/// malformed JSON, body-level 429 — with capped exponential backoff. Returns
+/// an error message for anything non-transient or an exhausted retry budget.
+fn request(shared: &Shared, body: &Request, log: &mut dyn Write) -> Result<Value, String> {
     for attempt in 0..MAX_ATTEMPTS {
-        match ureq::post(url)
-            .set("Authorization", &format!("Bearer {key}"))
+        match shared
+            .http
+            .post(&shared.url)
+            .set("Authorization", &format!("Bearer {}", shared.key))
             .set("Content-Type", "application/json")
             .timeout(Duration::from_secs(180))
             .send_json(body)
         {
             Ok(resp) => match resp.into_json::<Value>() {
-                Ok(v) if v["error"]["code"].as_i64() == Some(429) => eprintln!("api 429, retrying"),
-                Ok(v) => return v,
-                Err(e) => eprintln!("decode: {e}"),
+                Ok(v) if v["error"]["code"].as_i64() == Some(429) => {
+                    let _ = writeln!(log, "api 429, retrying");
+                }
+                Ok(v) => return Ok(v),
+                Err(e) => {
+                    let _ = writeln!(log, "decode: {e}");
+                }
             },
             Err(ureq::Error::Status(code, resp)) if code == 429 || code >= 500 => {
                 drop(resp.into_string()); // drain the body, then retry
             }
-            Err(ureq::Error::Status(code, resp)) => die(format!(
-                "failed: http {code}: {}",
-                trunc(&resp.into_string().unwrap_or_default(), 200)
-            )),
-            Err(e) => eprintln!("transport: {e}"),
+            Err(ureq::Error::Status(code, resp)) => {
+                return Err(format!(
+                    "failed: http {code}: {}",
+                    trunc(&resp.into_string().unwrap_or_default(), 200)
+                ));
+            }
+            Err(e) => {
+                let _ = writeln!(log, "transport: {e}");
+            }
         }
         thread::sleep(Duration::from_secs((1_u64 << attempt.min(5)).min(30)));
     }
-    die("failed: retries exhausted")
+    Err("failed: retries exhausted".into())
 }
 
-/// Print the `[mem]` report line the benchmark harness scrapes.
-fn mem(tag: &str) {
+/// Write the `[mem]` report line the benchmark harness scrapes. Process-wide
+/// numbers; in fleet mode each agent's log gets the line for its finish time.
+fn mem(log: &mut dyn Write, tag: &str) {
     if let Ok(s) = fs::read_to_string("/proc/self/smaps_rollup") {
         let get = |k: &str| -> f64 {
             s.lines()
@@ -280,7 +325,8 @@ fn mem(tag: &str) {
                 .unwrap_or(0.0)
                 / 1024.0
         };
-        eprintln!(
+        let _ = writeln!(
+            log,
             "[mem {tag}] RSS={:.1}M PSS={:.1}M",
             get("Rss:"),
             get("Pss:")
@@ -288,48 +334,16 @@ fn mem(tag: &str) {
     }
 }
 
-/// Print `msg` to stderr and exit with status 1.
-fn die(msg: impl std::fmt::Display) -> ! {
-    eprintln!("{msg}");
-    std::process::exit(1)
-}
-
-struct Cli {
-    cwd: String,
-    model: String,
+/// One agent's whole conversation. Final answer goes to `out`, everything
+/// diagnostic to `log` (stdout/stderr in single mode, `agent.log` in fleet
+/// mode). Returns the process-exit-style code for this agent.
+fn run_agent(
+    shared: &Shared,
+    cwd: &Path,
     prompt: String,
-}
-
-/// `[-C dir] [-m model] prompt...` — flags are recognized only before the
-/// first non-flag argument; everything from there on is the prompt.
-fn parse_cli() -> Cli {
-    let mut cli = Cli {
-        cwd: ".".into(),
-        model: DEFAULT_MODEL.into(),
-        prompt: String::new(),
-    };
-    let mut args = env::args().skip(1);
-    while let Some(a) = args.next() {
-        match a.as_str() {
-            "-C" => cli.cwd = args.next().expect("-C needs a value"),
-            "-m" => cli.model = args.next().expect("-m needs a value"),
-            _ => {
-                let mut rest = vec![a];
-                rest.extend(args);
-                cli.prompt = rest.join(" ");
-                break;
-            }
-        }
-    }
-    cli
-}
-
-fn main() {
-    let cli = parse_cli();
-    let cwd = Path::new(&cli.cwd);
-    let key = env::var("OPENROUTER_API_KEY").expect("no OPENROUTER_API_KEY");
-    let url = env::var("OPENROUTER_URL").unwrap_or_else(|_| DEFAULT_URL.into());
-
+    out: &mut dyn Write,
+    log: &mut dyn Write,
+) -> i32 {
     let mut msgs = vec![
         Msg {
             role: "system".into(),
@@ -338,20 +352,35 @@ fn main() {
         },
         Msg {
             role: "user".into(),
-            content: Some(cli.prompt),
+            content: Some(prompt),
             ..Msg::default()
         },
     ];
 
     for _ in 0..MAX_TURNS {
         msgs = compact(msgs);
-        let body = json!({"model": cli.model, "messages": msgs, "tools": tools()});
-        let v = request(&url, &key, &body);
+        let v = match request(
+            shared,
+            &Request {
+                messages: &msgs,
+                model: &shared.model,
+                tools: &shared.tools,
+            },
+            log,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = writeln!(log, "{e}");
+                return 1;
+            }
+        };
         if let Some(e) = v.get("error") {
-            die(format!("api error: {e}"));
+            let _ = writeln!(log, "api error: {e}");
+            return 1;
         }
         let Some(m) = v["choices"][0].get("message") else {
-            die("no choices")
+            let _ = writeln!(log, "no choices");
+            return 1;
         };
 
         let calls: Option<Vec<ToolCall>> = serde_json::from_value(m["tool_calls"].clone()).ok();
@@ -364,24 +393,150 @@ fn main() {
 
         // No tool calls means the model is done: print its answer and stop.
         let Some(calls) = calls else {
-            println!("{}", m["content"].as_str().unwrap_or(""));
-            mem("final");
-            return;
+            let _ = writeln!(out, "{}", m["content"].as_str().unwrap_or(""));
+            mem(log, "final");
+            return 0;
         };
         for call in calls {
-            let out = dispatch(cwd, &call.function.name, &call.function.arguments);
-            eprintln!("· {}(...) -> {} bytes", call.function.name, out.len());
+            let output = dispatch(cwd, &call.function.name, &call.function.arguments);
+            let _ = writeln!(
+                log,
+                "· {}(...) -> {} bytes",
+                call.function.name,
+                output.len()
+            );
             msgs.push(Msg {
                 role: "tool".into(),
-                content: Some(cap(out, TOOL_OUTPUT_CAP, "...[truncated]")),
+                content: Some(cap(output, TOOL_OUTPUT_CAP, "...[truncated]")),
                 tool_call_id: Some(call.id),
                 ..Msg::default()
             });
         }
     }
-    eprintln!("turn limit");
-    mem("final");
-    std::process::exit(1);
+    let _ = writeln!(log, "turn limit");
+    mem(log, "final");
+    1
+}
+
+/// §9a: run `n` agents concurrently in this process, one thread each, workdirs
+/// `<dir>/a1..aN`. Each agent's exit code lands in `aI/exit` and its output in
+/// `aI/agent.log`. Returns 0 iff every agent returned 0.
+fn run_fleet(shared: &Shared, n: usize, dir: &Path, prompt: &str) -> i32 {
+    let codes: Vec<i32> = thread::scope(|s| {
+        let handles: Vec<_> = (1..=n)
+            .map(|i| {
+                let wd = dir.join(format!("a{i}"));
+                thread::Builder::new()
+                    .name(format!("a{i}"))
+                    .stack_size(AGENT_STACK)
+                    .spawn_scoped(s, move || {
+                        let code = fleet_agent(shared, &wd, prompt);
+                        let _ = fs::write(wd.join("exit"), format!("{code}\n"));
+                        code
+                    })
+                    .expect("spawn agent thread")
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or(1)).collect()
+    });
+    mem(&mut io::stderr(), "final");
+    i32::from(codes.iter().any(|&c| c != 0))
+}
+
+/// Fleet wrapper around one agent: set up its workdir and `agent.log` (both
+/// answer and diagnostics go there), then run it.
+fn fleet_agent(shared: &Shared, wd: &Path, prompt: &str) -> i32 {
+    let log = match fs::create_dir_all(wd).and_then(|()| fs::File::create(wd.join("agent.log"))) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{}: {e}", wd.display());
+            return 1;
+        }
+    };
+    let mut out = match log.try_clone() {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{}: {e}", wd.display());
+            return 1;
+        }
+    };
+    let mut log = log;
+    run_agent(shared, wd, prompt.to_string(), &mut out, &mut log)
+}
+
+struct Cli {
+    cwd: String,
+    model: String,
+    prompt: String,
+    fleet: Option<usize>,
+    fleet_dir: String,
+}
+
+/// `[-C dir] [-m model] [--fleet N] <fleetdir if --fleet> prompt...` — flags
+/// are recognized only before the first non-flag argument; everything from
+/// there on is the prompt (after the fleet dir, in fleet mode).
+fn parse_cli() -> Cli {
+    let mut cli = Cli {
+        cwd: ".".into(),
+        model: DEFAULT_MODEL.into(),
+        prompt: String::new(),
+        fleet: None,
+        fleet_dir: String::new(),
+    };
+    let mut args = env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-C" => cli.cwd = args.next().expect("-C needs a value"),
+            "-m" => cli.model = args.next().expect("-m needs a value"),
+            "--fleet" => {
+                cli.fleet = Some(
+                    args.next()
+                        .and_then(|v| v.parse().ok())
+                        .expect("--fleet needs a count"),
+                );
+            }
+            _ => {
+                let mut rest = vec![a];
+                rest.extend(args);
+                if cli.fleet.is_some() {
+                    cli.fleet_dir = rest.remove(0);
+                }
+                cli.prompt = rest.join(" ");
+                break;
+            }
+        }
+    }
+    cli
+}
+
+fn main() {
+    let cli = parse_cli();
+    let key = env::var("OPENROUTER_API_KEY").expect("no OPENROUTER_API_KEY");
+    let url = env::var("OPENROUTER_URL").unwrap_or_else(|_| DEFAULT_URL.into());
+    // §9b: one pooled HTTP client for the whole process. h1 keep-alive: idle
+    // connections are parked and reused across every agent's turns.
+    let pool = cli.fleet.unwrap_or(1);
+    let shared = Shared {
+        http: ureq::AgentBuilder::new()
+            .max_idle_connections(pool)
+            .max_idle_connections_per_host(pool)
+            .build(),
+        url,
+        key,
+        model: cli.model,
+        tools: tools(),
+    };
+    let code = match cli.fleet {
+        Some(n) => run_fleet(&shared, n, Path::new(&cli.fleet_dir), &cli.prompt),
+        None => run_agent(
+            &shared,
+            Path::new(&cli.cwd),
+            cli.prompt,
+            &mut io::stdout(),
+            &mut io::stderr(),
+        ),
+    };
+    std::process::exit(code);
 }
 
 #[cfg(test)]
@@ -407,6 +562,23 @@ mod tests {
             .iter()
             .map(|m| (m.role.clone(), m.content.clone()))
             .collect()
+    }
+
+    #[test]
+    fn request_key_order_matches_frozen_wire() {
+        // The json!-built body serialized via BTreeMap (alphabetical keys);
+        // the borrowing Request struct must keep that exact order.
+        let msgs = vec![m("system", "s")];
+        let tools = tools();
+        let s = serde_json::to_string(&Request {
+            messages: &msgs,
+            model: "x",
+            tools: &tools,
+        })
+        .unwrap();
+        assert!(
+            s.starts_with(r#"{"messages":[{"content":"s","role":"system"}],"model":"x","tools":"#)
+        );
     }
 
     #[test]

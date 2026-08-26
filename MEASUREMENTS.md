@@ -177,6 +177,42 @@ Defects found BY THE VALIDATION MACHINERY, not by review or live runs:
 - 3× independent misreadings of the F5 truncation rule (lazy vs unconditional)
   and 2× improvised tool-schema wording — the byte-diff caught all five.
 
+## M12 — agent-rs fleet mode: the in-process regime, measured (2026-08-26)
+
+Round 4 moved the M11 winner into the regime the design docs argue for:
+`--fleet N` runs N agents in ONE process (thread per agent, 256 KB stacks),
+sharing one HTTP/1.1 keep-alive connection pool (no h2: kept ureq, zero new
+deps; binary went DOWN 6.8 KB). Offline probes against a threaded fleet mock
+playing full 9-request conversations (zero API cost):
+
+    N=1     3.9 MB peak RSS          (intercept)
+    N=12    9.3 MB   -> 492 KB marginal/agent
+    N=50   29.4 MB   -> 529 KB marginal/agent   [builder]
+    N=50   21.1 MB   -> ~350 KB marginal/agent  [independent re-run]
+    N=200  77.9 MB   -> 323 KB marginal (50->200), 389 KB/agent absolute
+    conn pooling at N=200: 88 conns / 1800 requests = 0.44 conns per agent
+
+    vs Elixir one-VM marginal      ~3-5 MB/agent    (M10)  -> ~10x better
+    vs process-per-agent Rust      ~490 KB PSS + a TLS conn each
+
+Live check: --fleet 2 against the real endpoint — both agents solved Median
+concurrently in one process, TLS conns reused across turns, 2/2 pass.
+
+The structures.md tens-of-KB target was NOT reached, and the floor analysis
+says why honestly: per-agent cost is now dominated by the CONVERSATION —
+compacted history (~60 KB steady in the probe scenario), in-flight request
+bodies, parsed responses, 200 KB tool captures in flight. Below ~300 KB/agent
+the lever is history spilling/streaming (S2 arena discipline), not transport.
+
+Freeze held: single-agent wire bytes re-verified identical (the diff caught a
+real regression during development — direct struct serialization emits keys in
+declaration order vs the old alphabetized path — fixed and pinned by test);
+22/22 behavioral; fleet-mode request bodies byte-identical to single mode.
+
+10,000 agents at 389 KB/agent extrapolates to ~3.9 GB in one process —
+UNMEASURED above N=200, and §M9's arithmetic still says ~58 residents is
+what the shared pool justifies.
+
 ---
 
 ## Explicitly NOT measured (do not cite these as facts)

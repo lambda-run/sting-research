@@ -84,3 +84,29 @@ format/clang-format with a checked-in style). LOC may go UP if idiom demands
 it — this round optimizes for the reader, not the line count.
 Out of scope: new features, dependency changes, performance work.
 Offline tests must pass after; do NOT spend live runs.
+
+## 9. ROUND 4 — agent-rs only: the fleet regime (winner's round)
+agent-rs won the ladder (M11). This round moves it from process-per-agent into
+the in-process multiplexed regime the design docs conclude is correct.
+
+R4a. **--fleet N mode**: `minagent-rs --fleet N <fleetdir> <prompt>` runs N
+     agents CONCURRENTLY in ONE process (workdirs <fleetdir>/a1..aN, per-agent
+     exit + agent.log files, same per-agent wire behavior). Use async or
+     threads — builder's call — but the per-agent marginal memory is the
+     tracked metric. Elixir's number to beat: ~3-5 MB marginal. The
+     structures.md target: tens of KB.
+R4b. **Connection reuse**: all agents in one process share a connection pool
+     to the endpoint (keep-alive at minimum; HTTP/2 multiplexing if the chosen
+     client supports it cheaply — the provider negotiates h2). Per-agent TLS
+     cost should drop from ~1 conn/agent toward ~pool/N. Note what the
+     transport actually does (h1 keep-alive vs h2 mux) honestly.
+R4c. **Offline scale probe** (ZERO API cost): against the local mock at
+     N ∈ {12, 50, 200}, record peak RSS/PSS and marginal per agent. The mock
+     already plays a full 9-request conversation per agent.
+
+Freeze: single-agent mode's wire bytes and all 22 validation checks unchanged
+(re-verified mechanically). Fleet mode must produce the same per-agent request
+bytes. Live budget: ONE live run, --fleet 2 max, to prove real-endpoint TLS
+pooling works. Dependency changes ARE allowed this round (e.g. a different
+HTTP client for pooling/h2) — binary size is tracked, keep release flags.
+Report: marginal MB/agent at each N, transport mode achieved, binary delta.
