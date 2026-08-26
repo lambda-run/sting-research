@@ -370,6 +370,28 @@ Caveat: at N=1000 the threaded mock staggers agents, so not all 1000 hold
 peak-history simultaneously; true synchronized-peak would be somewhat higher.
 The pass rate (1000/1000) and per-agent trend are the solid signal.
 
+## M18 — Nim (8th agent) + C arena rewrite + verdict report (2026-08-26)
+
+Nim (agent-nim): compiles through C via gcc, ARC/ORC memory. Conformance PASS,
+22/22, source-pure. Binary 178 KB, solo PSS 2.3 MB — C/Rust tier on footprint
+with real memory safety (a middle path between C's manual memory and Rust's
+borrow checker). N=1000 fleet number measuring separately. Answers the user's
+"Nim is surprisingly good sometimes" — on footprint, confirmed: it lands with
+the native-thread leaders, not the runtime-heavy pack.
+
+C arena/typed-handle rewrite: conformance PASS + 22/22 held (internal
+memory-layer change, wire frozen). Demonstrates the structures.md answer to
+"can C have type safety + custom allocators + easy memory": yes — opaque
+index+generation handles, tagged-union accessors, and an arena (bump-alloc,
+reset-to-free) for agent-owned buffers, with jansson kept for wire JSON.
+
+Independent rating audit (docs/rating-audit.md): a separate reviewer, no priors,
+1-10, corrected two house ratings — Pony concurrency-model up (buried strength,
+now 9/10) and Pony memory-at-scale down (measured worst, 3.5/10); C behind Rust
+on memory (no-TLS caveat). Verdict report: docs/report.html (published artifact),
+ranked by the 4 priorities that decide it (features=tie, then memory, run/spawn,
+dev). Rust wins 2 of 3 live axes; Go wins dev-iteration.
+
 ---
 
 ## Explicitly NOT measured (do not cite these as facts)

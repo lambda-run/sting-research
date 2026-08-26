@@ -1,0 +1,175 @@
+<title>Agent Fleet Verdict</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+:root{
+  --ground:#e9ecf0; --surface:#f7f8fa; --surface-2:#eef1f4;
+  --ink:#191c20; --muted:#5a626b; --faint:#8b929b;
+  --line:#d3d8de; --line-strong:#c0c6cd;
+  --brass:#a9741f; --brass-bg:#f0e6d2;
+  --good:#2e7d6b; --good-soft:#8fc4b7; --neutral:#a7adb4; --bad-soft:#d7a99e; --bad:#ad4f3c;
+  --shadow:0 1px 2px rgba(20,25,30,.06),0 10px 30px -14px rgba(20,25,30,.2);
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --ground:#0e1116; --surface:#161a20; --surface-2:#1c2128;
+  --ink:#e7eaed; --muted:#98a1aa; --faint:#6b7580;
+  --line:#262c34; --line-strong:#333b44;
+  --brass:#d2a24d; --brass-bg:#2a2415;
+  --good:#4aa992; --good-soft:#2f5f56; --neutral:#4a525b; --bad-soft:#6d4038; --bad:#d0694f;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 14px 34px -16px rgba(0,0,0,.65);
+}}
+:root[data-theme="dark"]{
+  --ground:#0e1116; --surface:#161a20; --surface-2:#1c2128;
+  --ink:#e7eaed; --muted:#98a1aa; --faint:#6b7580;
+  --line:#262c34; --line-strong:#333b44;
+  --brass:#d2a24d; --brass-bg:#2a2415;
+  --good:#4aa992; --good-soft:#2f5f56; --neutral:#4a525b; --bad-soft:#6d4038; --bad:#d0694f;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 14px 34px -16px rgba(0,0,0,.65);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);
+  font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:clamp(28px,5vw,68px) clamp(18px,4vw,40px)}
+.mono{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-family:"IBM Plex Sans Condensed",sans-serif;text-transform:uppercase;letter-spacing:.14em;
+  font-size:12px;font-weight:600;color:var(--brass)}
+h1{font-size:clamp(30px,5.2vw,52px);line-height:1.02;font-weight:700;letter-spacing:-.02em;margin:.35em 0 .15em;text-wrap:balance}
+h2{font-size:22px;font-weight:600;letter-spacing:-.01em;margin:0 0 3px;text-wrap:balance}
+.sub{color:var(--muted);max-width:66ch;font-size:16px}
+header{border-bottom:1px solid var(--line);padding-bottom:24px;margin-bottom:8px}
+
+.winner{display:flex;flex-wrap:wrap;gap:16px;align-items:stretch;margin-top:26px}
+.big{flex:2 1 320px;background:linear-gradient(160deg,var(--brass-bg),var(--surface));
+  border:1px solid var(--brass);border-radius:14px;padding:22px 24px;box-shadow:var(--shadow)}
+.big .k{font-family:"IBM Plex Sans Condensed",sans-serif;text-transform:uppercase;letter-spacing:.1em;font-size:11px;color:var(--muted);font-weight:600}
+.big .v{font-size:34px;font-weight:700;letter-spacing:-.02em;color:var(--brass);margin:2px 0 6px}
+.big .d{font-size:14.5px;color:var(--ink)}
+.alt{flex:1 1 220px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px;box-shadow:var(--shadow)}
+.alt .k{font-family:"IBM Plex Sans Condensed",sans-serif;text-transform:uppercase;letter-spacing:.1em;font-size:11px;color:var(--muted);font-weight:600}
+.alt .v{font-size:26px;font-weight:700;letter-spacing:-.01em;margin:2px 0 6px}
+.alt .d{font-size:13.5px;color:var(--muted)}
+
+section{margin-top:46px}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px;flex-wrap:wrap}
+.sec-head .n{font-family:"IBM Plex Mono",monospace;color:var(--brass);font-size:13px;font-weight:600}
+.pnote{color:var(--muted);font-size:14px;max-width:70ch;margin:0 0 16px}
+
+.prio{display:grid;grid-template-columns:auto 1fr;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
+.prow{display:contents}
+.pnum{background:var(--surface-2);padding:16px 18px;font-family:"IBM Plex Mono",monospace;font-weight:600;color:var(--brass);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.pbody{padding:16px 18px;border-bottom:1px solid var(--line)}
+.prio .prow:last-child .pnum,.prio .prow:last-child .pbody{border-bottom:none}
+.pbody h3{margin:0 0 3px;font-size:16px;font-weight:600}
+.pbody .win{color:var(--brass);font-weight:600}
+.pbody p{margin:4px 0 0;font-size:13.5px;color:var(--muted)}
+.pill{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--good);color:#fff;margin-left:6px}
+
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow);margin-top:14px}
+table{border-collapse:collapse;width:100%;min-width:680px}
+th,td{padding:10px 12px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{position:sticky;top:0;background:var(--surface-2);font-family:"IBM Plex Sans Condensed",sans-serif;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border-bottom:1px solid var(--line-strong)}
+tbody th{font-weight:600;font-size:15px}
+tbody tr:last-child td,tbody tr:last-child th{border-bottom:none}
+.win-row{background:linear-gradient(90deg,var(--brass-bg),transparent 55%)}
+.win-row th{color:var(--brass)}
+td.num{font-family:"IBM Plex Mono",monospace}
+.s{display:inline-block;min-width:26px;font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:12.5px;padding:2px 0;border-radius:6px}
+.g10{background:var(--good);color:#fff}.g8{background:var(--good-soft);color:#0d2a24}
+.g6{background:var(--neutral);color:#12151a}.g4{background:var(--bad-soft);color:#331711}.g2{background:var(--bad);color:#fff}
+:root[data-theme="dark"] .g8,:root:not([data-theme="light"]) .g8{color:#cdeee4}
+:root[data-theme="dark"] .g4,:root:not([data-theme="light"]) .g4{color:#f2d3ca}
+@media(prefers-color-scheme:dark){.g8{color:#cdeee4}.g4{color:#f2d3ca}}
+
+.notes{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.note{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--brass);border-radius:0 10px 10px 0;padding:14px 16px}
+.note h4{margin:0 0 5px;font-size:13px;font-family:"IBM Plex Sans Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;color:var(--brass)}
+.note p{margin:0;font-size:13.5px;color:var(--muted)}.note b{color:var(--ink)}
+footer{margin-top:48px;padding-top:22px;border-top:1px solid var(--line);color:var(--faint);font-size:13px}
+footer b{color:var(--muted)}
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">Agent Fleet · verdict report · 2026-08-26</div>
+  <h1>Which language runs the fleet?</h1>
+  <p class="sub">Eight coding agents, one identical contract, ranked by the four things that actually matter — in order. Every number is measured; ratings are an independent 1–10 audit, not the author's.</p>
+
+  <div class="winner">
+    <div class="big">
+      <div class="k">The pick</div>
+      <div class="v">Rust</div>
+      <div class="d">Wins memory and run-speed outright; the design is proven across 8 languages, so its one weakness — an 18 s compile — is a cost you've already paid. <b>186 MB for 1,000 agents, 14 s, 0.185 MB each.</b></div>
+    </div>
+    <div class="alt">
+      <div class="k">If still iterating</div>
+      <div class="v">Go</div>
+      <div class="d">Fastest to change: stdlib does everything, 317 lines, ~1–2 s warm compile. Costs ~3× the memory.</div>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="sec-head"><div><h2>The four priorities, in order</h2></div><div class="n">// what matters</div></div>
+  <p class="pnote">Ranked the way the decision is actually made: does it do the job, then how heavy, how fast to run &amp; spawn, and how quickly you can change it.</p>
+  <div class="prio">
+    <div class="prow"><div class="pnum">1</div><div class="pbody">
+      <h3>Does it do what we want? <span class="pill">all pass</span></h3>
+      <p>Every agent is feature-complete and <b>proven</b>: agent loop, four tools, deterministic compaction, retry, path confinement, SSE streaming, in-process fleet mode — byte-identical on the wire, 22/22 behavioral checks each. The most important axis, and it's a tie. So the decision falls to the next three.</p>
+    </div></div>
+    <div class="prow"><div class="pnum">2</div><div class="pbody">
+      <h3>Memory footprint — <span class="win">Rust</span></h3>
+      <p>1,000 real agents in one process: <b>Rust 186 MB</b> (holds under real TLS) · C 94 MB (no-TLS-flattered) · Go 489 · OCaml 538 · Erlang 1,157 · Elixir 1,358 · Pony 1,443 MB. Native-thread runtimes stay lean; process/actor runtimes cost ~1.1–1.4 MB/agent regardless of language.</p>
+    </div></div>
+    <div class="prow"><div class="pnum">3</div><div class="pbody">
+      <h3>Fast to run &amp; spawn — <span class="win">Rust</span></h3>
+      <p>Run (1,000 agents wall): <b>Rust 14 s</b> · Go 114 · OCaml 123 · Elixir 132 · C 228 · Pony 286. Spawn (startup): native ~5 ms vs BEAM ~300 ms. Rust is the only one both lean <i>and</i> fast at scale — the others' memory-tuned configs serialize CPU.</p>
+    </div></div>
+    <div class="prow"><div class="pnum">4</div><div class="pbody">
+      <h3>Dev / iteration speed — <span class="win">Go</span></h3>
+      <p>Compile: C 0.3 s · OCaml 0.4 · Elixir 2.9 · Go 7.3 (1–2 warm) · Pony 8.2 · <b>Rust 18.4 s</b> ← the friction. Go's stdlib + 317 lines make it fastest to change. This is the one axis Rust loses — a development cost, not a runtime one.</p>
+    </div></div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><div><h2>Independent 1–10 ratings</h2></div><div class="n">// audited</div></div>
+  <p class="pnote">Scored by a separate reviewer with no priors, anchored to the measurements — and told to challenge unfair ratings. It moved Pony's concurrency-model score <b>up</b> (a genuine strength that was buried) and its memory-at-scale <b>down</b> (measured worst at N=1000). Operation speed is not an axis — the workload is network-bound and tied for all.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Axis</th><th>Rust</th><th>C</th><th>OCaml</th><th>Go</th><th>Pony</th><th>Elixir</th><th>Erlang</th><th>Nim*</th></tr></thead>
+    <tbody>
+      <tr><th>Memory (fleet)</th><td><span class="s g10">10</span></td><td><span class="s g8">9</span></td><td><span class="s g6">6.5</span></td><td><span class="s g6">7</span></td><td><span class="s g4">3.5</span></td><td><span class="s g4">4</span></td><td><span class="s g4">4.5</span></td><td><span class="s g8">8.5</span></td></tr>
+      <tr><th>Artifact size</th><td><span class="s g8">9</span></td><td><span class="s g6">7</span></td><td><span class="s g6">6.5</span></td><td><span class="s g6">7</span></td><td><span class="s g6">6.5</span></td><td><span class="s g4">4.5</span></td><td><span class="s g4">5</span></td><td><span class="s g8">8</span></td></tr>
+      <tr><th>Compile time</th><td><span class="s g2">3</span></td><td><span class="s g10">10</span></td><td><span class="s g8">9.5</span></td><td><span class="s g6">7</span></td><td><span class="s g4">5.5</span></td><td><span class="s g8">8</span></td><td><span class="s g10">10</span></td><td><span class="s g6">6</span></td></tr>
+      <tr><th>Dev ease</th><td><span class="s g6">7</span></td><td><span class="s g4">5</span></td><td><span class="s g6">7.5</span></td><td><span class="s g8">9</span></td><td><span class="s g4">4.5</span></td><td><span class="s g8">8</span></td><td><span class="s g4">4</span></td><td><span class="s g6">6.5</span></td></tr>
+      <tr><th>Dev speed</th><td><span class="s g6">7</span></td><td><span class="s g4">5</span></td><td><span class="s g8">8</span></td><td><span class="s g8">9</span></td><td><span class="s g4">5</span></td><td><span class="s g8">8</span></td><td><span class="s g4">4.5</span></td><td><span class="s g6">6.5</span></td></tr>
+      <tr><th>AI-friendly</th><td><span class="s g8">8.5</span></td><td><span class="s g6">6</span></td><td><span class="s g6">7</span></td><td><span class="s g8">8</span></td><td><span class="s g4">4.5</span></td><td><span class="s g6">6.5</span></td><td><span class="s g4">5.5</span></td><td><span class="s g4">5</span></td></tr>
+      <tr><th>Type completeness</th><td><span class="s g8">9.5</span></td><td><span class="s g2">2</span></td><td><span class="s g10">10</span></td><td><span class="s g4">4</span></td><td><span class="s g8">8</span></td><td><span class="s g2">3.5</span></td><td><span class="s g2">3.5</span></td><td><span class="s g6">6.5</span></td></tr>
+      <tr><th>Testing</th><td><span class="s g8">9</span></td><td><span class="s g4">5.5</span></td><td><span class="s g8">8</span></td><td><span class="s g8">9</span></td><td><span class="s g6">7</span></td><td><span class="s g8">8.5</span></td><td><span class="s g6">6</span></td><td><span class="s g6">7</span></td></tr>
+      <tr><th>Concurrency model</th><td><span class="s g8">8</span></td><td><span class="s g4">4.5</span></td><td><span class="s g6">5.5</span></td><td><span class="s g6">7.5</span></td><td><span class="s g8">9</span></td><td><span class="s g10">10</span></td><td><span class="s g10">10</span></td><td><span class="s g6">6</span></td></tr>
+    </tbody>
+  </table></div>
+  <div class="notes">
+    <div class="note"><h4>The Pony correction</h4><p>Its actor model — per-actor GC, no global pause, static data-race freedom — is a genuine <b>9/10</b>, buried before. But its memory at N=1000 is the <b>worst measured</b> (1.44 MB/agent). Strong on model, weak on memory; the two are scored separately now.</p></div>
+    <div class="note"><h4>Type completeness splits the field</h4><p>OCaml 10, Rust 9.5 (sum types, exhaustive matching, no null) vs Go 4, C 2, Elixir/Erlang 3.5 (dynamic). This is <b>why Go shipped a retry bug</b> the typed languages couldn't — and why Rust caught its own.</p></div>
+    <div class="note"><h4>Nim, the eighth</h4><p>Compiles through C: <b>178 KB binary, 2.3 MB solo</b> — C/Rust tier on footprint, with real memory safety. Conformance PASS, 22/22. Its 1,000-fleet number is measuring now.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><div><h2>How it was proven</h2></div><div class="n">// trust the machine</div></div>
+  <p class="pnote">Nine real bugs surfaced across eleven build rounds — a workdir escape in five agents, a latent retry bug in the "trusted" reference, an HTTP-library bug, a memory-golf process cap that crashed the 1,000-fleet — none found by reading, all by machinery, none survived.</p>
+  <div class="notes">
+    <div class="note"><h4>Conformance</h4><p>A mock provider captures each agent's real request bytes; a differ confirms tools, prompt, message shapes, and content + tool-call-argument byte-lengths are identical across all eight. Key order is free; every length is pinned.</p></div>
+    <div class="note"><h4>Behavior</h4><p>22 black-box checks per agent — error paths, 429/5xx/body-429 retry, turn cap, on-disk edit/write effects — verified from disk state and captured bytes, never from a builder's report.</p></div>
+    <div class="note"><h4>Purity</h4><p>Every source stands alone in its own language: no cross-references, enforced by a scanner. Pony reads as Pony, Rust as Rust.</p></div>
+  </div>
+</section>
+
+<footer>
+  <p><b>Verdict.</b> Feature-parity is settled — all eight do the job. That leaves memory, run/spawn, and iteration, where <b>Rust wins two of three</b> and loses only compile time, a one-time development cost now that the design is proven. Choose <b>Go</b> while the agent is still changing shape; choose <b>Rust</b> to run the fleet. The BEAM pair (Elixir, Erlang) win on fault-tolerance if uptime outranks footprint.</p>
+  <p style="color:var(--faint);font-size:12.5px;margin-top:9px">Measured on one 16-core Linux box, 2026-08-26. Full data: MEASUREMENTS.md (M1–M17); ratings: docs/rating-audit.md (independent). *Nim added this round; fleet number pending.</p>
+</footer>
+</div>

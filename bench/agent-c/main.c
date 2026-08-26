@@ -25,9 +25,11 @@
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -79,23 +81,101 @@ static void endpoint_parse(const char *url) {
 		 colon ? (int)(colon - g_hosthdr) : (int)strlen(g_hosthdr), g_hosthdr);
 }
 
+/* ---- arena: per-agent bump allocator over mmap'd blocks ----
+ *
+ * alloc = bump a cursor; there is no per-object free. arena_reset drops
+ * everything at once (a whole turn's scratch, or a whole agent's history).
+ * Blocks are anonymous mmaps, so only touched pages become resident, the
+ * glibc malloc arenas see none of this churn, and a future checkpoint
+ * (FL13) could switch the mapping to a file with no layout change. */
+
+typedef struct ArenaBlock {
+	struct ArenaBlock *prev;
+	size_t off, cap; /* usable bytes after the header */
+} ArenaBlock;
+
+typedef struct {
+	ArenaBlock *cur;
+} Arena;
+
+#define ARENA_BLOCK_BYTES (256u * 1024)
+
+static void *arena_alloc(Arena *a, size_t n) {
+	n = (n + 15) & ~(size_t)15;
+	if (!a->cur || a->cur->cap - a->cur->off < n) {
+		size_t want = sizeof(ArenaBlock) + (n > ARENA_BLOCK_BYTES ? n : ARENA_BLOCK_BYTES);
+		ArenaBlock *b =
+		    mmap(NULL, want, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (b == MAP_FAILED) abort(); /* out of address space: unrecoverable */
+		b->prev = a->cur;
+		b->off = 0;
+		b->cap = want - sizeof(ArenaBlock);
+		a->cur = b;
+	}
+	void *p = (char *)(a->cur + 1) + a->cur->off;
+	a->cur->off += n;
+	return p;
+}
+
+static char *arena_strndup(Arena *a, const char *s, size_t n) {
+	char *p = arena_alloc(a, n + 1);
+	memcpy(p, s, n);
+	p[n] = 0;
+	return p;
+}
+
+static char *arena_strdup(Arena *a, const char *s) {
+	return arena_strndup(a, s, strlen(s));
+}
+
+/* Keeps the first block for reuse, unmaps the rest, and rewinds. */
+static void arena_reset(Arena *a) {
+	while (a->cur && a->cur->prev) {
+		ArenaBlock *b = a->cur;
+		a->cur = b->prev;
+		munmap(b, sizeof *b + b->cap);
+	}
+	if (a->cur) a->cur->off = 0;
+}
+
+static void arena_free(Arena *a) {
+	arena_reset(a);
+	if (a->cur) munmap(a->cur, sizeof *a->cur + a->cur->cap);
+	a->cur = NULL;
+}
+
 /* ---- small helpers ---- */
 
-/* Growable byte buffer; buf.p is owned by the holder and always
- * NUL-terminated, so it doubles as a C string. */
+/* Growable byte buffer; always NUL-terminated, so buf.p doubles as a C
+ * string. With `arena` set, growth bumps that arena (stale copies are
+ * reclaimed by the owner's arena_reset) and buf_release is a no-op;
+ * otherwise buf.p is malloc-owned and buf_release frees it. */
 typedef struct {
 	char *p;
 	size_t len, cap;
+	Arena *arena;
 } Buf;
 
 static void buf_append(Buf *b, const void *data, size_t n) {
 	if (b->len + n + 1 > b->cap) {
 		b->cap = b->cap ? b->cap : 8192;
 		while (b->cap < b->len + n + 1) b->cap *= 2;
-		b->p = realloc(b->p, b->cap);
+		if (b->arena) {
+			char *fresh = arena_alloc(b->arena, b->cap);
+			if (b->len) memcpy(fresh, b->p, b->len);
+			b->p = fresh;
+		} else {
+			b->p = realloc(b->p, b->cap);
+		}
 	}
 	memcpy(b->p + b->len, data, n);
 	b->p[b->len += n] = 0;
+}
+
+static void buf_release(Buf *b) {
+	if (!b->arena) free(b->p);
+	b->p = NULL;
+	b->len = b->cap = 0;
 }
 
 /* Owned printf-style string. */
@@ -219,9 +299,11 @@ static int tls_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, voi
 }
 
 /* Connects and runs one request/response, streaming the response into `sink`.
- * 0 on success, -1 on transport failure. */
-static int http_roundtrip(const char *key, const char *body, SinkFn sink, void *ctx) {
-	Buf req = {0};
+ * The request bytes are staged in `scratch` (reset by the caller each turn;
+ * NULL falls back to malloc). 0 on success, -1 on transport failure. */
+static int http_roundtrip(const char *key, const char *body, SinkFn sink, void *ctx,
+			  Arena *scratch) {
+	Buf req = {.arena = scratch};
 	char *hdr = str_fmt("POST %s HTTP/1.1\r\nHost: %s\r\n"
 			    "Authorization: Bearer %s\r\nContent-Type: application/json\r\n"
 			    "Content-Length: %zu\r\nConnection: close\r\n\r\n",
@@ -235,34 +317,36 @@ static int http_roundtrip(const char *key, const char *body, SinkFn sink, void *
 			   : plain_exchange(fd, req.p, req.len, sink, ctx);
 		close(fd);
 	}
-	free(req.p);
+	buf_release(&req);
 	return rc;
 }
 
-/* POSTs `body` to the configured endpoint. Returns the OWNED response body
- * (chunked transfer decoded) and sets *status, or NULL on any transport
- * error. Connection: close per request keeps the framing trivial. */
-static char *api_post(const char *key, const char *body, int *status) {
-	Buf raw = {0};
-	int rc = http_roundtrip(key, body, sink_to_buf, &raw);
+/* POSTs `body` to the configured endpoint, staging the raw exchange in
+ * `scratch`. Returns the response body (chunked transfer decoded) and sets
+ * *status, or NULL on any transport error. The returned body lives in
+ * `scratch` too when one is given (valid until the next arena_reset), and is
+ * malloc-OWNED otherwise. Connection: close keeps the framing trivial. */
+static char *api_post(const char *key, const char *body, int *status, Arena *scratch) {
+	Buf raw = {.arena = scratch};
+	int rc = http_roundtrip(key, body, sink_to_buf, &raw, scratch);
 	if (rc != 0 || raw.len == 0) {
-		free(raw.p);
+		buf_release(&raw);
 		return NULL;
 	}
 	char *headers_end = memmem(raw.p, raw.len, "\r\n\r\n", 4);
 	if (!headers_end || sscanf(raw.p, "HTTP/%*s %d", status) != 1) {
-		free(raw.p);
+		buf_release(&raw);
 		return NULL;
 	}
 	const char *body_start = headers_end + 4;
 	size_t body_len = raw.len - (size_t)(body_start - raw.p);
 	*headers_end = 0; /* the headers are now a C string */
-	Buf out = {0};
+	Buf out = {.arena = scratch};
 	if (strcasestr(raw.p, "transfer-encoding:") && strcasestr(raw.p, "chunked"))
 		chunked_decode(body_start, body_len, &out);
 	else buf_append(&out, body_start, body_len);
 	if (!out.p) buf_append(&out, "", 0);
-	free(raw.p);
+	buf_release(&raw);
 	return out.p;
 }
 
@@ -544,11 +628,11 @@ static int sse_result(HttpSse *h, json_t **resp_out, char *errbuf, size_t errcap
 
 /* One streamed request attempt. REQ_OK sets *resp_out (owned). */
 static int request_streamed(const char *key, const char *body, json_t **resp_out, char *errbuf,
-			    size_t errcap) {
+			    size_t errcap, Arena *scratch) {
 	SseAccum acc = {0};
 	HttpSse h = {0};
 	h.acc = &acc;
-	http_roundtrip(key, body, http_sse_feed, &h);
+	http_roundtrip(key, body, http_sse_feed, &h, scratch);
 	int rc = sse_result(&h, resp_out, errbuf, errcap);
 	http_sse_free(&h);
 	return rc;
@@ -558,9 +642,9 @@ static int request_streamed(const char *key, const char *body, json_t **resp_out
  * HTTP 429/5xx and decode failures retry, an api error retries only on 429.
  * REQ_OK sets *resp_out (owned). */
 static int request_json(const char *key, const char *body, json_t **resp_out, char *errbuf,
-			size_t errcap) {
+			size_t errcap, Arena *scratch) {
 	int status = 0;
-	char *raw = api_post(key, body, &status);
+	char *raw = api_post(key, body, &status, scratch);
 	if (!raw) {
 		snprintf(errbuf, errcap, "network error");
 		return REQ_RETRY;
@@ -569,12 +653,12 @@ static int request_json(const char *key, const char *body, json_t **resp_out, ch
 		char *cut = str_trunc(raw, ARGS_TRACE_CAP, "truncated");
 		snprintf(errbuf, errcap, "http %d: %s", status, cut);
 		free(cut);
-		free(raw);
+		if (!scratch) free(raw);
 		return REQ_RETRY;
 	}
 	json_error_t jerr;
 	json_t *resp = json_loads(raw, 0, &jerr);
-	free(raw);
+	if (!scratch) free(raw);
 	if (!resp) {
 		snprintf(errbuf, errcap, "decode: %s", jerr.text);
 		return REQ_RETRY;
@@ -760,94 +844,205 @@ static json_t *tools_build(void) {
 	return tools;
 }
 
-/* ---- F5: deterministic compaction (a pure function of the message list) ---- */
+/* ---- typed history: arena-backed message records ----
+ *
+ * The conversation lives as plain C records in the agent's arena; jansson is
+ * only rebuilt from them once per request (and stays the wire codec). The
+ * Role discriminant makes each record a tagged union: tool_call_id exists
+ * only on ROLE_TOOL, calls[] only on ROLE_ASSISTANT, and the checked
+ * accessors below refuse the wrong variant instead of reading garbage. */
 
-static bool msg_has_role(const json_t *history, size_t i, const char *role) {
-	const char *v = json_get_str(json_array_get(history, i), "role");
-	return v && !strcmp(v, role);
+typedef enum { ROLE_SYSTEM, ROLE_USER, ROLE_ASSISTANT, ROLE_TOOL } Role;
+
+typedef struct {
+	const char *id, *name;
+	const char *args; /* rewritten in place by compaction */
+} CallRec;
+
+typedef struct {
+	Role role;
+	const char *content;      /* NULL = field absent on the wire */
+	const char *tool_call_id; /* ROLE_TOOL only */
+	CallRec *calls;           /* ROLE_ASSISTANT only */
+	size_t ncalls;
+} MsgRec;
+
+/* Distinct index kinds as distinct structs, so a message position can never
+ * be handed where a tool-call position belongs (or vice versa) without the
+ * compiler noticing. */
+typedef struct {
+	size_t v;
+} MsgIdx;
+
+/* Handle = index + generation (structures.md S1). The generation advances on
+ * every structural edit (remove/insert), so a handle held across compaction
+ * dereferences to NULL instead of some shifted, wrong message. Appends do
+ * not shift positions and leave handles valid. */
+typedef struct {
+	uint32_t idx, gen;
+} MsgHandle;
+
+typedef struct {
+	MsgRec *msgs; /* arena-backed vector */
+	size_t len, cap;
+	uint32_t gen;
+	Arena *arena;
+} History;
+
+/* Appended zeroed record. NOTE: the returned pointer is invalidated by the
+ * NEXT push (the vector may move) — hold a MsgHandle across pushes instead. */
+static MsgRec *history_push(History *h, Role role) {
+	if (h->len == h->cap) {
+		size_t cap = h->cap ? h->cap * 2 : 16;
+		MsgRec *fresh = arena_alloc(h->arena, cap * sizeof *fresh);
+		if (h->len) memcpy(fresh, h->msgs, h->len * sizeof *fresh);
+		h->msgs = fresh;
+		h->cap = cap;
+	}
+	MsgRec *m = &h->msgs[h->len++];
+	memset(m, 0, sizeof *m);
+	m->role = role;
+	return m;
 }
+
+static MsgRec *history_at(History *h, MsgIdx i) {
+	return i.v < h->len ? &h->msgs[i.v] : NULL;
+}
+
+static MsgHandle history_handle(const History *h, MsgIdx i) {
+	return (MsgHandle){.idx = (uint32_t)i.v, .gen = h->gen};
+}
+
+/* NULL when the handle predates a structural edit (stale generation). */
+static MsgRec *history_deref(History *h, MsgHandle hd) {
+	if (hd.gen != h->gen) return NULL;
+	return history_at(h, (MsgIdx){hd.idx});
+}
+
+/* Checked variant accessors: the wrong role yields empty, never garbage. */
+static const char *msg_tool_call_id(const MsgRec *m) {
+	return m->role == ROLE_TOOL ? m->tool_call_id : NULL;
+}
+
+static CallRec *msg_calls(const MsgRec *m, size_t *n) {
+	if (m->role != ROLE_ASSISTANT) {
+		*n = 0;
+		return NULL;
+	}
+	*n = m->ncalls;
+	return m->calls;
+}
+
+/* ---- F5: deterministic compaction (a pure function of the history) ---- */
 
 /* F5 budget contribution of one message (R7.2): its content plus every tool
  * call's function name and arguments — a fat write/edit payload lives in the
  * arguments, not the content. */
-static size_t msg_budget_bytes(const json_t *msg) {
-	size_t total = 0, k;
-	json_t *call;
-	const char *content = json_get_str(msg, "content");
-	if (content) total += strlen(content);
-	json_array_foreach(json_object_get(msg, "tool_calls"), k, call) {
-		const json_t *fn = json_object_get(call, "function");
-		const char *name = json_get_str(fn, "name");
-		const char *args = json_get_str(fn, "arguments");
-		if (name) total += strlen(name);
-		if (args) total += strlen(args);
-	}
+static size_t msg_budget_bytes(const MsgRec *m) {
+	size_t total = m->content ? strlen(m->content) : 0, ncalls;
+	const CallRec *calls = msg_calls(m, &ncalls);
+	for (size_t k = 0; k < ncalls; k++) total += strlen(calls[k].name) + strlen(calls[k].args);
 	return total;
 }
 
-static size_t history_budget_bytes(const json_t *history) {
-	size_t total = 0, i;
-	json_t *m;
-	json_array_foreach(history, i, m) total += msg_budget_bytes(m);
+static size_t history_budget_bytes(const History *h) {
+	size_t total = 0;
+	for (size_t i = 0; i < h->len; i++) total += msg_budget_bytes(&h->msgs[i]);
 	return total;
 }
 
-/* Replaces string field `key` of `obj` with its first COMPACT_TOOL_CAP bytes
- * plus the "...[compacted]" tag; short or absent values are left alone. */
-static void compact_field(json_t *obj, const char *key) {
-	const char *value = json_get_str(obj, key);
-	if (!value || strlen(value) <= COMPACT_TOOL_CAP) return;
-	char *cut = str_trunc(value, COMPACT_TOOL_CAP, "compacted");
-	json_object_set_new(obj, key, json_str_lossy(cut));
+/* Replaces *field with its first COMPACT_TOOL_CAP bytes plus the
+ * "...[compacted]" tag; short or absent values are left alone. */
+static void compact_str(Arena *a, const char **field) {
+	if (!*field || strlen(*field) <= COMPACT_TOOL_CAP) return;
+	char *cut = str_trunc(*field, COMPACT_TOOL_CAP, "compacted");
+	*field = arena_strdup(a, cut);
 	free(cut);
 }
 
 /* F5 step 1 for one aged-out message: shrink a tool result's content and
  * every tool-call argument (R7.2). */
-static void compact_message(json_t *msg) {
-	const char *role = json_get_str(msg, "role");
-	if (role && !strcmp(role, "tool")) compact_field(msg, "content");
-	size_t k;
-	json_t *call;
-	json_array_foreach(json_object_get(msg, "tool_calls"), k, call)
-	    compact_field(json_object_get(call, "function"), "arguments");
+static void compact_message(Arena *a, MsgRec *m) {
+	if (m->role == ROLE_TOOL) compact_str(a, &m->content);
+	size_t ncalls;
+	CallRec *calls = msg_calls(m, &ncalls);
+	for (size_t k = 0; k < ncalls; k++) compact_str(a, &calls[k].args);
+}
+
+static bool msg_is_marker(const MsgRec *m) {
+	return m->role == ROLE_USER && m->content && !strcmp(m->content, COMPACT_MARK);
 }
 
 /* F5 step 2: removes the oldest (assistant, tool*) group and maintains the
- * single marker message at index 2. False when nothing more can go — the
- * layout is unexpected, or only protected messages remain. Never removes the
- * system message, the first user message, or the protected tail, and never
- * splits a group. */
-static bool drop_oldest_group(json_t *history, bool *marked) {
-	size_t n = json_array_size(history);
+ * single marker message at index 2 (a structural edit: bumps the
+ * generation). False when nothing more can go — the layout is unexpected,
+ * or only protected messages remain. Never removes the system message, the
+ * first user message, or the protected tail, and never splits a group. */
+static bool drop_oldest_group(History *h, bool *marked) {
+	size_t n = h->len;
 	if (n <= COMPACT_KEEP_LAST) return false;
 	size_t protected_from = n - COMPACT_KEEP_LAST;
 	size_t lo = *marked ? 3 : 2, hi = lo + 1;
-	if (lo >= protected_from || !msg_has_role(history, lo, "assistant")) return false;
-	while (hi < protected_from && msg_has_role(history, hi, "tool")) hi++;
-	if (hi < n && msg_has_role(history, hi, "tool")) return false; /* straddles the tail */
-	for (size_t k = hi; k-- > lo;) json_array_remove(history, k);
+	if (lo >= protected_from || h->msgs[lo].role != ROLE_ASSISTANT) return false;
+	while (hi < protected_from && h->msgs[hi].role == ROLE_TOOL) hi++;
+	if (hi < n && h->msgs[hi].role == ROLE_TOOL) return false; /* straddles the tail */
+	memmove(h->msgs + lo, h->msgs + hi, (n - hi) * sizeof *h->msgs);
+	h->len -= hi - lo;
+	h->gen++;
 	if (!*marked) {
-		json_array_insert_new(
-		    history, 2, json_pack("{s:s,s:s}", "role", "user", "content", COMPACT_MARK));
+		history_push(h, ROLE_USER); /* grow by one, then shift up */
+		memmove(h->msgs + 3, h->msgs + 2, (h->len - 3) * sizeof *h->msgs);
+		h->msgs[2] = (MsgRec){.role = ROLE_USER, .content = COMPACT_MARK};
+		h->gen++;
 		*marked = true;
 	}
 	return true;
 }
 
-static void history_compact(json_t *history) {
+static void history_compact(History *h) {
 	/* Step 1 (§7 ruling, extended by §10 R7.2): ALWAYS shrink every tool
 	 * result — and every assistant tool-call argument — older than the last
 	 * COMPACT_KEEP_LAST messages, unconditionally, even when the history is
 	 * under budget. Determinism requires it. */
-	for (size_t i = 0; i + COMPACT_KEEP_LAST < json_array_size(history); i++)
-		compact_message(json_array_get(history, i));
+	for (size_t i = 0; i + COMPACT_KEEP_LAST < h->len; i++)
+		compact_message(h->arena, &h->msgs[i]);
 	/* Step 2: only if still over budget, drop the oldest groups. */
-	if (history_budget_bytes(history) <= COMPACT_BUDGET) return;
-	const char *at2 = json_get_str(json_array_get(history, 2), "content");
-	bool marked = at2 && !strcmp(at2, COMPACT_MARK);
-	while (history_budget_bytes(history) > COMPACT_BUDGET)
-		if (!drop_oldest_group(history, &marked)) break;
+	if (history_budget_bytes(h) <= COMPACT_BUDGET) return;
+	bool marked = h->len > 2 && msg_is_marker(&h->msgs[2]);
+	while (history_budget_bytes(h) > COMPACT_BUDGET)
+		if (!drop_oldest_group(h, &marked)) break;
+}
+
+/* ---- wire serialization: records -> jansson, once per request ---- */
+
+static json_t *msg_to_json(const MsgRec *m) {
+	static const char *const role_names[] = {"system", "user", "assistant", "tool"};
+	json_t *o = json_object();
+	json_object_set_new(o, "role", json_string(role_names[m->role]));
+	const char *id = msg_tool_call_id(m);
+	if (id) json_object_set_new(o, "tool_call_id", json_string(id));
+	if (m->content) json_object_set_new(o, "content", json_str_lossy(m->content));
+	size_t ncalls;
+	const CallRec *calls = msg_calls(m, &ncalls);
+	if (ncalls) {
+		json_t *arr = json_array();
+		for (size_t k = 0; k < ncalls; k++) {
+			json_t *fn = json_pack("{s:s}", "name", calls[k].name);
+			json_object_set_new(fn, "arguments", json_str_lossy(calls[k].args));
+			json_t *call =
+			    json_pack("{s:s,s:s}", "id", calls[k].id, "type", "function");
+			json_object_set_new(call, "function", fn);
+			json_array_append_new(arr, call);
+		}
+		json_object_set_new(o, "tool_calls", arr);
+	}
+	return o;
+}
+
+static json_t *history_to_json(const History *h) {
+	json_t *arr = json_array();
+	for (size_t i = 0; i < h->len; i++) json_array_append_new(arr, msg_to_json(&h->msgs[i]));
+	return arr;
 }
 
 /* ---- the loop ---- */
@@ -893,15 +1088,19 @@ typedef struct {
  * since jansson refcounts are not atomic). */
 static const char *g_key, *g_model = DEFAULT_MODEL, *g_prompt = "";
 static bool g_stream;
+/* The tools array never changes: dumped by jansson once at startup, its bytes
+ * are spliced into every request body — one copy per process, not one tree
+ * per agent. */
+static const char *g_tools_json = "[]";
 
 /* Runs one request with the full retry budget and capped exponential backoff.
  * Returns the OWNED response, or NULL with the last error in `errbuf` (a
  * non-transient api error, or transient failures exhausting the budget). */
-static json_t *request_with_retries(const char *body, char *errbuf, size_t errcap) {
+static json_t *request_with_retries(const char *body, char *errbuf, size_t errcap, Arena *scratch) {
 	json_t *resp = NULL;
 	for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-		int rc = g_stream ? request_streamed(g_key, body, &resp, errbuf, errcap)
-				  : request_json(g_key, body, &resp, errbuf, errcap);
+		int rc = g_stream ? request_streamed(g_key, body, &resp, errbuf, errcap, scratch)
+				  : request_json(g_key, body, &resp, errbuf, errcap, scratch);
 		if (rc == REQ_OK) return resp;
 		if (rc == REQ_FAIL) return NULL;
 		retry_backoff(attempt);
@@ -909,92 +1108,107 @@ static json_t *request_with_retries(const char *body, char *errbuf, size_t errca
 	return NULL;
 }
 
+/* Copies the wire fields of one response tool call into the assistant's
+ * echo record — only id/name/arguments; provider extras are dropped so the
+ * next request's bytes stay canonical. */
+static void echo_call(Arena *arena, CallRec *slot, const json_t *call) {
+	const json_t *fn = json_object_get(call, "function");
+	slot->id = arena_strdup(arena, json_get_str(call, "id") ?: "");
+	slot->name = arena_strdup(arena, json_get_str(fn, "name") ?: "");
+	slot->args = arena_strdup(arena, json_get_str(fn, "arguments") ?: "");
+}
+
 static int agent_run(const Agent *a) {
-	json_t *history = json_array();
-	json_array_append_new(history,
-			      json_pack("{s:s,s:s}", "role", "system", "content", SYSTEM_PROMPT));
-	json_t *user_msg = json_pack("{s:s}", "role", "user");
-	json_object_set_new(user_msg, "content", json_str_lossy(g_prompt));
-	json_array_append_new(history, user_msg);
-	json_t *tools = tools_build();
+	Arena arena = {0};   /* whole-run: history records and strings */
+	Arena scratch = {0}; /* one turn's request/response bytes; reset per turn */
+	History hist = {.arena = &arena};
+	history_push(&hist, ROLE_SYSTEM)->content = SYSTEM_PROMPT;
+	history_push(&hist, ROLE_USER)->content = g_prompt;
+	int code = 1;
+	bool report = false; /* the success and turn-limit exits print [mem] */
 
 	for (int turn = 0; turn < MAX_TURNS; turn++) {
-		history_compact(history);
-		json_t *req = g_stream ? json_pack("{s:s,s:O,s:O,s:b}", "model", g_model,
-						   "messages", history, "tools", tools, "stream", 1)
-				       : json_pack("{s:s,s:O,s:O}", "model", g_model, "messages",
-						   history, "tools", tools);
-		char *body = json_dumps(req, JSON_COMPACT);
+		history_compact(&hist);
+		/* Body = jansson dump of {model, messages} with the static
+		 * tools bytes (and the stream flag) spliced in before the
+		 * closing brace — byte-identical to dumping one object, since
+		 * every fragment is jansson-encoded. */
+		json_t *req =
+		    json_pack("{s:s,s:o}", "model", g_model, "messages", history_to_json(&hist));
+		char *base = json_dumps(req, JSON_COMPACT);
 		json_decref(req);
+		Buf body = {.arena = &scratch};
+		buf_append(&body, base, strlen(base) - 1); /* all but the final '}' */
+		free(base);
+		buf_append(&body, ",\"tools\":", 9);
+		buf_append(&body, g_tools_json, strlen(g_tools_json));
+		if (g_stream) buf_append(&body, ",\"stream\":true", 14);
+		buf_append(&body, "}", 1);
 
 		char lasterr[512] = "";
-		json_t *resp = request_with_retries(body, lasterr, sizeof lasterr);
-		free(body);
+		json_t *resp = request_with_retries(body.p, lasterr, sizeof lasterr, &scratch);
+		arena_reset(&scratch); /* this turn's wire bytes, gone at once */
 		if (!resp) {
 			fprintf(a->err, "failed: %s\n", lasterr);
-			json_decref(history);
-			json_decref(tools);
-			return 1;
+			goto done;
 		}
 		json_t *choices = json_object_get(resp, "choices");
 		if (json_array_size(choices) == 0) {
 			fprintf(a->err, "no choices\n");
 			json_decref(resp);
-			json_decref(history);
-			json_decref(tools);
-			return 1;
+			goto done;
 		}
 		json_t *msg = json_object_get(json_array_get(choices, 0), "message");
 		const char *content = json_get_str(msg, "content");
 		json_t *calls = json_object_get(msg, "tool_calls");
 		size_t ncalls = json_is_array(calls) ? json_array_size(calls) : 0;
 
-		/* Re-echo only the fields the wire model defines — role,
-		 * content, tool_calls{id,type,function{name,arguments}} —
-		 * dropping provider extras, so request bytes stay canonical. */
-		json_t *assistant = json_pack("{s:s}", "role", "assistant");
-		if (content && *content)
-			json_object_set_new(assistant, "content", json_str_lossy(content));
-		json_array_append_new(history, assistant);
+		/* Echo the assistant turn into the typed history. The record
+		 * is completed BEFORE any further push: a later push may move
+		 * the vector, so the raw pointer must not outlive it. */
+		MsgRec *assistant = history_push(&hist, ROLE_ASSISTANT);
+		if (content && *content) assistant->content = arena_strdup(&arena, content);
+		if (ncalls) {
+			CallRec *slots = arena_alloc(&arena, ncalls * sizeof *slots);
+			for (size_t k = 0; k < ncalls; k++)
+				echo_call(&arena, &slots[k], json_array_get(calls, k));
+			assistant->calls = slots;
+			assistant->ncalls = ncalls;
+		}
 		if (ncalls == 0) {
 			fprintf(a->out, "%s\n", content ? content : "");
 			json_decref(resp);
-			json_decref(history);
-			json_decref(tools);
-			if (a->solo) mem_report();
-			return 0;
+			code = 0;
+			report = true;
+			goto done;
 		}
-		json_t *echoed = json_array();
-		json_object_set_new(assistant, "tool_calls", echoed); /* filled below, in place */
+		/* Address the assistant by handle from here on: each push below
+		 * may move the record vector, and the handle stays valid across
+		 * appends (only structural edits invalidate it). */
+		MsgHandle assistant_hd = history_handle(&hist, (MsgIdx){hist.len - 1});
 		for (size_t k = 0; k < ncalls; k++) {
-			json_t *call = json_array_get(calls, k),
-			       *fn = json_object_get(call, "function");
-			const char *id = json_get_str(call, "id") ?: "";
-			const char *name = json_get_str(fn, "name") ?: "";
-			const char *args = json_get_str(fn, "arguments") ?: "";
-			json_array_append_new(echoed, json_pack("{s:s,s:s,s:{s:s,s:s}}", "id", id,
-								"type", "function", "function",
-								"name", name, "arguments", args));
-			char *out = tool_dispatch(a->cwd, name, args);
-			char *args_cut = str_trunc(args, ARGS_TRACE_CAP, "truncated");
-			fprintf(a->err, "\xc2\xb7 %s(%s) -> %zu bytes\n", name, args_cut,
+			CallRec call = history_deref(&hist, assistant_hd)->calls[k];
+			char *out = tool_dispatch(a->cwd, call.name, call.args);
+			char *args_cut = str_trunc(call.args, ARGS_TRACE_CAP, "truncated");
+			fprintf(a->err, "\xc2\xb7 %s(%s) -> %zu bytes\n", call.name, args_cut,
 				strlen(out));
 			free(args_cut);
 			char *result = str_trunc(out, TOOL_RESULT_CAP, "truncated");
 			free(out);
-			json_t *tool_msg =
-			    json_pack("{s:s,s:s}", "role", "tool", "tool_call_id", id);
-			json_object_set_new(tool_msg, "content", json_str_lossy(result));
+			MsgRec *tool_msg = history_push(&hist, ROLE_TOOL);
+			tool_msg->tool_call_id = call.id;
+			tool_msg->content = arena_strdup(&arena, result);
 			free(result);
-			json_array_append_new(history, tool_msg);
 		}
 		json_decref(resp);
 	}
 	fprintf(a->err, "turn limit\n");
-	json_decref(history);
-	json_decref(tools);
-	if (a->solo) mem_report();
-	return 1;
+	report = true;
+done:
+	arena_free(&arena);
+	arena_free(&scratch);
+	if (a->solo && report) mem_report();
+	return code;
 }
 
 /* ---- R9: fleet mode — N agents, one process, one thread each ---- */
@@ -1030,10 +1244,13 @@ static void *fleet_thread(void *arg) {
 static int run_fleet(int n, const char *dir) {
 	mkdir(dir, 0777);
 	FleetSlot *slots = calloc((size_t)n, sizeof *slots);
+	pthread_attr_t attr; /* the loop is shallow and iterative; 8MB default */
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, 256 * 1024);
 	for (int i = 0; i < n; i++) {
 		slots[i].idx = i + 1;
 		snprintf(slots[i].wd, sizeof slots[i].wd, "%s/a%d", dir, i + 1);
-		if (pthread_create(&slots[i].tid, NULL, fleet_thread, &slots[i])) {
+		if (pthread_create(&slots[i].tid, &attr, fleet_thread, &slots[i])) {
 			/* mark the slot failed instead of tearing the fleet down */
 			fprintf(stderr, "a%d: spawn failed\n", i + 1);
 			slots[i].tid = 0;
@@ -1096,6 +1313,9 @@ int main(int argc, char **argv) {
 		SSL_CTX_set_default_verify_paths(g_ssl_ctx);
 		SSL_CTX_set_verify(g_ssl_ctx, SSL_VERIFY_PEER, NULL);
 	}
+	json_t *tools = tools_build();
+	g_tools_json = json_dumps(tools, JSON_COMPACT);
+	json_decref(tools);
 	if (fleet_n > 0) return run_fleet(fleet_n, fleet_dir);
 	Agent a = {.cwd = cwd, .out = stdout, .err = stderr, .solo = true};
 	return agent_run(&a);
@@ -1112,17 +1332,19 @@ static int fails;
 		}                                                                                  \
 	} while (0)
 
-static json_t *mkmsg(const char *role, const char *content) {
-	return json_pack("{s:s,s:s}", "role", role, "content", content);
+static void t_push(History *h, Role role, const char *content) {
+	history_push(h, role)->content = arena_strdup(h->arena, content);
 }
 
 /* Assistant message with one write tool call carrying `args`. */
-static json_t *mkcall(const char *args) {
-	json_t *m = json_pack("{s:s}", "role", "assistant");
-	json_object_set_new(m, "tool_calls",
-			    json_pack("[{s:s,s:s,s:{s:s,s:o}}]", "id", "c", "type", "function",
-				      "function", "name", "write", "arguments", json_string(args)));
-	return m;
+static void t_push_call(History *h, const char *args) {
+	CallRec *call = arena_alloc(h->arena, sizeof *call);
+	call->id = "c";
+	call->name = "write";
+	call->args = arena_strdup(h->arena, args);
+	MsgRec *m = history_push(h, ROLE_ASSISTANT);
+	m->calls = call;
+	m->ncalls = 1;
 }
 
 /* Feeds an entire fixture through the incremental parser in `piece`-sized
@@ -1190,98 +1412,97 @@ int main(void) {
 	char kb[1001];
 	memset(kb, 'y', 1000);
 	kb[1000] = 0;
-	json_t *ms0 = json_array();
-	json_array_append_new(ms0, mkmsg("system", "sys"));
-	json_array_append_new(ms0, mkmsg("user", "first task"));
+	Arena ar0 = {0};
+	History h0 = {.arena = &ar0};
+	t_push(&h0, ROLE_SYSTEM, "sys");
+	t_push(&h0, ROLE_USER, "first task");
 	for (int i = 0; i < 5; i++) { /* 12 msgs total, ~5KB << budget */
-		json_array_append_new(ms0, mkmsg("assistant", "calling tool"));
-		json_array_append_new(ms0, mkmsg("tool", kb));
+		t_push(&h0, ROLE_ASSISTANT, "calling tool");
+		t_push(&h0, ROLE_TOOL, kb);
 	}
-	history_compact(ms0);
-	const char *c0 = json_get_str(json_array_get(ms0, 3), "content");
-	CHECK(c0 && strlen(c0) == 514 && strstr(c0, "...[compacted]"),
+	history_compact(&h0);
+	const char *c = h0.msgs[3].content;
+	CHECK(c && strlen(c) == 514 && strstr(c, "...[compacted]"),
 	      "0: old tool shrunk under budget");
-	c0 = json_get_str(json_array_get(ms0, 5), "content");
-	CHECK(c0 && strlen(c0) == 514, "0: last pre-window tool shrunk too");
-	c0 = json_get_str(json_array_get(ms0, 7), "content");
-	CHECK(c0 && strlen(c0) == 1000, "0: tool inside last 6 untouched");
-	CHECK(json_array_size(ms0) == 12 && !msg_has_role(ms0, 2, "user"),
-	      "0: nothing removed, no marker");
-	json_decref(ms0);
+	c = h0.msgs[5].content;
+	CHECK(c && strlen(c) == 514, "0: last pre-window tool shrunk too");
+	c = h0.msgs[7].content;
+	CHECK(c && strlen(c) == 1000, "0: tool inside last 6 untouched");
+	CHECK(h0.len == 12 && !msg_is_marker(&h0.msgs[2]), "0: nothing removed, no marker");
+	arena_free(&ar0);
 
 	/* F5 case A: step 1 alone suffices (20 groups x 10KB -> old tools shrink) */
-	char big[10001];
+	char *big = malloc(10001);
 	memset(big, 'x', 10000);
 	big[10000] = 0;
-	json_t *ms = json_array();
-	json_array_append_new(ms, mkmsg("system", "sys"));
-	json_array_append_new(ms, mkmsg("user", "first task"));
+	Arena arA = {0};
+	History hA = {.arena = &arA};
+	t_push(&hA, ROLE_SYSTEM, "sys");
+	t_push(&hA, ROLE_USER, "first task");
 	for (int i = 0; i < 20; i++) {
-		json_array_append_new(ms, mkmsg("assistant", "calling tool"));
-		json_array_append_new(ms, mkmsg("tool", big));
+		t_push(&hA, ROLE_ASSISTANT, "calling tool");
+		t_push(&hA, ROLE_TOOL, big);
 	}
-	size_t n0 = json_array_size(ms);
-	history_compact(ms);
-	CHECK(history_budget_bytes(ms) <= COMPACT_BUDGET, "A: budget respected");
-	CHECK(json_array_size(ms) == n0, "A: no messages removed");
-	const char *c = json_get_str(json_array_get(ms, 3), "content");
+	size_t n0 = hA.len;
+	history_compact(&hA);
+	CHECK(history_budget_bytes(&hA) <= COMPACT_BUDGET, "A: budget respected");
+	CHECK(hA.len == n0, "A: no messages removed");
+	c = hA.msgs[3].content;
 	CHECK(c && strlen(c) == 514 && strstr(c, "...[compacted]"), "A: old tool truncated");
-	c = json_get_str(json_array_get(ms, n0 - 1), "content");
+	c = hA.msgs[n0 - 1].content;
 	CHECK(c && strlen(c) == 10000, "A: recent tool untouched");
-	json_decref(ms);
+	arena_free(&arA);
 
 	/* F5 case B: step 2 needed (300 groups x 5KB -> still over after step 1) */
 	big[5000] = 0;
-	ms = json_array();
-	json_array_append_new(ms, mkmsg("system", "sys"));
-	json_array_append_new(ms, mkmsg("user", "first task"));
+	Arena arB = {0};
+	History hB = {.arena = &arB};
+	t_push(&hB, ROLE_SYSTEM, "sys");
+	t_push(&hB, ROLE_USER, "first task");
 	for (int i = 0; i < 300; i++) {
-		json_array_append_new(ms, mkmsg("assistant", "calling tool"));
-		json_array_append_new(ms, mkmsg("tool", big));
+		t_push(&hB, ROLE_ASSISTANT, "calling tool");
+		t_push(&hB, ROLE_TOOL, big);
 	}
-	size_t N = json_array_size(ms);
-	char *last6[6];
-	for (int i = 0; i < 6; i++)
-		last6[i] = json_dumps(json_array_get(ms, N - 6 + (size_t)i),
-				      JSON_COMPACT | JSON_SORT_KEYS);
-	history_compact(ms);
-	CHECK(history_budget_bytes(ms) <= COMPACT_BUDGET, "B: budget respected");
-	CHECK(msg_has_role(ms, 0, "system"), "B: system kept");
-	c = json_get_str(json_array_get(ms, 1), "content");
-	CHECK(msg_has_role(ms, 1, "user") && c && !strcmp(c, "first task"), "B: first user kept");
-	c = json_get_str(json_array_get(ms, 2), "content");
-	CHECK(msg_has_role(ms, 2, "user") && c && !strcmp(c, COMPACT_MARK), "B: marker at index 2");
-	CHECK(msg_has_role(ms, 3, "assistant"), "B: groups still start with assistant");
-	size_t M = json_array_size(ms);
+	size_t N = hB.len;
+	char *last6[6]; /* wire dumps: pins serialization AND protected-tail bytes */
+	for (int i = 0; i < 6; i++) {
+		json_t *o = msg_to_json(&hB.msgs[N - 6 + (size_t)i]);
+		last6[i] = json_dumps(o, JSON_COMPACT);
+		json_decref(o);
+	}
+	history_compact(&hB);
+	CHECK(history_budget_bytes(&hB) <= COMPACT_BUDGET, "B: budget respected");
+	CHECK(hB.msgs[0].role == ROLE_SYSTEM, "B: system kept");
+	CHECK(hB.msgs[1].role == ROLE_USER && !strcmp(hB.msgs[1].content, "first task"),
+	      "B: first user kept");
+	CHECK(msg_is_marker(&hB.msgs[2]), "B: marker at index 2");
+	CHECK(hB.msgs[3].role == ROLE_ASSISTANT, "B: groups still start with assistant");
+	size_t M = hB.len;
 	CHECK(M < N, "B: messages removed");
-	for (int i = 0; i < 6; i++) { /* last 6 byte-identical, in order */
-		char *now = json_dumps(json_array_get(ms, M - 6 + (size_t)i),
-				       JSON_COMPACT | JSON_SORT_KEYS);
+	for (int i = 0; i < 6; i++) { /* last 6 byte-identical on the wire, in order */
+		json_t *o = msg_to_json(&hB.msgs[M - 6 + (size_t)i]);
+		char *now = json_dumps(o, JSON_COMPACT);
+		json_decref(o);
 		CHECK(!strcmp(now, last6[i]), "B: last-6 message intact");
 		free(now);
 	}
 	int markers = 0;
-	for (size_t i = 0; i < M; i++) {
-		c = json_get_str(json_array_get(ms, i), "content");
-		if (c && !strcmp(c, COMPACT_MARK)) markers++;
-	}
+	for (size_t i = 0; i < M; i++)
+		if (msg_is_marker(&hB.msgs[i])) markers++;
 	CHECK(markers == 1, "B: exactly one marker");
 
 	/* F5 case C: recompaction reuses the marker instead of adding another */
 	for (int i = 0; i < 300; i++) {
-		json_array_append_new(ms, mkmsg("assistant", "calling tool"));
-		json_array_append_new(ms, mkmsg("tool", big));
+		t_push(&hB, ROLE_ASSISTANT, "calling tool");
+		t_push(&hB, ROLE_TOOL, big);
 	}
-	history_compact(ms);
-	CHECK(history_budget_bytes(ms) <= COMPACT_BUDGET, "C: budget respected");
+	history_compact(&hB);
+	CHECK(history_budget_bytes(&hB) <= COMPACT_BUDGET, "C: budget respected");
 	markers = 0;
-	M = json_array_size(ms);
-	for (size_t i = 0; i < M; i++) {
-		c = json_get_str(json_array_get(ms, i), "content");
-		if (c && !strcmp(c, COMPACT_MARK)) markers++;
-	}
+	for (size_t i = 0; i < hB.len; i++)
+		if (msg_is_marker(&hB.msgs[i])) markers++;
 	CHECK(markers == 1, "C: marker not duplicated");
-	json_decref(ms);
+	arena_free(&arB);
 	for (int i = 0; i < 6; i++) free(last6[i]);
 
 	/* F5 case D (§10 R7.2): tool-call arguments count toward the budget and
@@ -1289,34 +1510,86 @@ int main(void) {
 	char *fat = malloc(40001);
 	memset(fat, 'z', 40000);
 	fat[40000] = 0;
-	json_t *msd = json_array();
-	json_array_append_new(msd, mkmsg("system", "sys"));
-	json_array_append_new(msd, mkmsg("user", "first task"));
-	json_array_append_new(msd, mkcall(fat)); /* index 2: will age out */
-	json_array_append_new(msd, mkmsg("tool", "wrote x"));
+	Arena arD = {0};
+	History hD = {.arena = &arD};
+	t_push(&hD, ROLE_SYSTEM, "sys");
+	t_push(&hD, ROLE_USER, "first task");
+	t_push_call(&hD, fat); /* index 2: will age out */
+	t_push(&hD, ROLE_TOOL, "wrote x");
 	for (int i = 0; i < 4; i++) {
-		json_array_append_new(msd, mkmsg("assistant", "calling tool"));
-		json_array_append_new(msd, mkmsg("tool", "ok"));
+		t_push(&hD, ROLE_ASSISTANT, "calling tool");
+		t_push(&hD, ROLE_TOOL, "ok");
 	}
-	json_array_append_new(msd, mkcall(fat)); /* index 12: inside last 6 */
-	json_array_append_new(msd, mkmsg("tool", "wrote y"));
-	size_t before = history_budget_bytes(msd);
+	t_push_call(&hD, fat); /* index 12: inside last 6 */
+	t_push(&hD, ROLE_TOOL, "wrote y");
+	size_t before = history_budget_bytes(&hD);
 	CHECK(before > 80000, "D: arguments counted in budget");
-	history_compact(msd);
-	const json_t *fn = json_object_get(
-	    json_array_get(json_object_get(json_array_get(msd, 2), "tool_calls"), 0), "function");
-	c = json_get_str(fn, "arguments");
+	history_compact(&hD);
+	c = hD.msgs[2].calls[0].args;
 	CHECK(c && strlen(c) == 514 && strstr(c, "...[compacted]"),
 	      "D: old fat argument truncated");
-	fn = json_object_get(
-	    json_array_get(json_object_get(json_array_get(msd, 12), "tool_calls"), 0), "function");
-	c = json_get_str(fn, "arguments");
+	c = hD.msgs[12].calls[0].args;
 	CHECK(c && strlen(c) == 40000, "D: recent fat argument untouched");
-	CHECK(history_budget_bytes(msd) < before, "D: budget shrank");
-	CHECK(json_array_size(msd) == 14 && !msg_has_role(msd, 2, "user"),
-	      "D: nothing removed, no marker");
-	json_decref(msd);
+	CHECK(history_budget_bytes(&hD) < before, "D: budget shrank");
+	CHECK(hD.len == 14 && !msg_is_marker(&hD.msgs[2]), "D: nothing removed, no marker");
+	arena_free(&arD);
+	free(big);
 	free(fat);
+
+	/* Arena: cross-block allocation, strdup, and reset-then-reuse */
+	Arena ar = {0};
+	char *small = arena_strdup(&ar, "alpha");
+	char *huge = arena_alloc(&ar, 3u * ARENA_BLOCK_BYTES); /* forces a second block */
+	memset(huge, 'h', 3u * ARENA_BLOCK_BYTES);
+	CHECK(!strcmp(small, "alpha") && huge[3u * ARENA_BLOCK_BYTES - 1] == 'h',
+	      "arena: allocations independent across blocks");
+	arena_reset(&ar);
+	char *reused = arena_strdup(&ar, "beta");
+	CHECK(!strcmp(reused, "beta"), "arena: usable after reset");
+	arena_free(&ar);
+
+	/* Typed handles: a structural edit makes an old handle dereference NULL */
+	Arena arH = {0};
+	History hH = {.arena = &arH};
+	t_push(&hH, ROLE_SYSTEM, "s");
+	t_push(&hH, ROLE_USER, "u");
+	for (int i = 0; i < 5; i++) { /* 12 msgs: two groups sit before the tail */
+		t_push(&hH, ROLE_ASSISTANT, "a");
+		t_push(&hH, ROLE_TOOL, "t");
+	}
+	MsgIdx lastmsg = {hH.len - 1};
+	MsgHandle hd = history_handle(&hH, lastmsg);
+	CHECK(history_deref(&hH, hd) == history_at(&hH, lastmsg), "handle: live deref works");
+	bool marked = false;
+	CHECK(drop_oldest_group(&hH, &marked), "handle: a group can drop");
+	CHECK(history_deref(&hH, hd) == NULL, "handle: stale after structural edit");
+	CHECK(msg_is_marker(&hH.msgs[2]), "handle: marker inserted");
+	size_t nc = 99;
+	CHECK(msg_calls(&hH.msgs[0], &nc) == NULL && nc == 0,
+	      "accessor: calls refuse non-assistant");
+	CHECK(msg_tool_call_id(&hH.msgs[0]) == NULL, "accessor: tool_call_id refuses non-tool");
+	arena_free(&arH);
+
+	/* Wire serialization: exact key order per role, pinned byte-for-byte */
+	Arena arS = {0};
+	History hS = {.arena = &arS};
+	t_push(&hS, ROLE_SYSTEM, "sys");
+	MsgRec *toolrec = history_push(&hS, ROLE_TOOL);
+	toolrec->tool_call_id = "c1";
+	toolrec->content = "out";
+	t_push_call(&hS, "{}");
+	hS.msgs[2].content = "hi";
+	json_t *wirej = history_to_json(&hS);
+	char *dump = json_dumps(wirej, JSON_COMPACT);
+	json_decref(wirej);
+	CHECK(!strcmp(dump, "[{\"role\":\"system\",\"content\":\"sys\"},"
+			    "{\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"out\"},"
+			    "{\"role\":\"assistant\",\"content\":\"hi\",\"tool_calls\":"
+			    "[{\"id\":\"c\",\"type\":\"function\",\"function\":"
+			    "{\"name\":\"write\",\"arguments\":\"{}\"}}]}]"),
+	      dump);
+	free(dump);
+	arena_free(&arS);
 
 	/* R9: SSE assembly — chunked transfer, CRLF and LF lines, a comment
 	 * keepalive, content and tool-call arguments split across events */
