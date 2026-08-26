@@ -258,6 +258,29 @@ cross-agent log interleaving.
 Final round-7 state: all six agents byte-identical on the R7.2-corrected wire,
 22/22 behavioral each; agent-rs additionally passes the fleet path-escape check.
 
+## M15 — agent-erl: pure Erlang, the BEAM-floor control (2026-08-26)
+
+Built to test whether agent-ex's Elixir numbers were inflated by Elixir's extra
+stdlib apps. Single self-contained source escript, vendored ~200-line JSON, zero
+deps, 714 LOC (472 excl. selftests), 29,331 bytes. Conformance PASS (byte-length
+profile identical to canonical), 22/22 behavioral, live Median run passed.
+
+    Elixir (agent-ex) solo PSS   64.1 MB   ~10 BEAM apps (+elixir,logger,compiler)
+    Erlang (agent-erl) solo PSS  62.8 MB    7 BEAM apps (kernel stdlib crypto
+                                            asn1 public_key inets ssl)
+    delta                        ~1.3 MB   NOT a category win
+
+HYPOTHESIS (pure Erlang meaningfully lighter) = FALSIFIED. Erlang loads 3 fewer
+apps but the ~60 MB BEAM VM floor dominates both. On BEAM the language choice is
+ergonomics, not footprint — and Elixir is materially pleasanter to write. This
+retroactively validates using agent-ex as the BEAM data point in M10-M13.
+
+Note on "byte-identical": the conformance differ re-parses captured JSON, so key
+ORDER is free across languages; what is pinned is valid JSON with identical
+tools/system/shape and identical content + per-tool_call-argument byte-lengths.
+Erlang's vendored encoder emits a different key order and still passes — correct,
+because the wire semantics (not the serializer's field order) are what matter.
+
 ---
 
 ## Explicitly NOT measured (do not cite these as facts)

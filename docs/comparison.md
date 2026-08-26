@@ -1,6 +1,9 @@
 # Language comparison — the six (now seven) minimal agents
-All implement the identical v2 contract, proven byte-identical on the wire and
-22/22 on behavioral validation. So every difference below is a pure
+All implement the identical v2 contract, proven conformant on the wire (the
+differ re-parses each captured request and compares tools, system prompt,
+message shapes, and content + per-tool_call argument BYTE-LENGTHS — so JSON key
+order is free but every string length must match) and 22/22 on behavioral
+validation. So every difference below is a pure
 language/runtime property, not an implementation artifact. Measured on this box
 2026-08-26 unless noted. Full data: ../MEASUREMENTS.md.
 
@@ -76,9 +79,12 @@ development speed outranks everything else.
 Built agent-erl in pure Erlang specifically to check whether Elixir's numbers
 were inflated by its extra stdlib apps. **They were not:**
 
-    Elixir solo PSS   64.1 MB  (loads elixir + logger apps on top of OTP)
-    Erlang solo PSS   62.7 MB  (OTP only, 7 apps)
-    difference        ~1.4 MB  — within noise
+    Elixir solo PSS   64.1 MB  (~10 BEAM apps: +elixir, logger, compiler)
+    Erlang solo PSS   62.8 MB  (7 BEAM apps: kernel stdlib crypto asn1
+                                public_key inets ssl)
+    difference        ~1.3 MB  — Erlang drops 3 apps, saves 1-2 MB, not a
+                                category win. The ~60 MB BEAM VM floor
+                                (scheduler + allocator carveouts) is identical.
 
 The BEAM VM is the floor; the language on top of it is an ergonomics choice, not
 a footprint one. Erlang's only edges: 29KB source escript (vs Elixir's 1.2MB —
