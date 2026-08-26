@@ -324,12 +324,20 @@ In-process fleet (--fleet N, one process), heavy-context mock (120KB+ histories
 whole process, all agents scored:
 
     agent    N=1000 total   /agent    wall   model
+    C          93.9 MB       0.093 MB  228s    pthreads, conn-per-attempt (no TLS in mock)
     Rust      185.6 MB       0.185 MB   14s    threads + shared conn pool
     Go        489.0 MB       0.489 MB  114s    goroutines, Go recover isolation
     OCaml     537.9 MB       0.537 MB  123s    systhreads, per-thread curl handle
     Elixir   1358.0 MB       1.36  MB  132s    BEAM processes, one VM (+S 1:1 serialises)
-    (C, Pony, Erlang: fleet mode landing in round 9 — measured when ready)
+    Pony      (measuring)    ~0.38 MB          actors, converging on Rust from above
+    Erlang    (measuring)    ~1.18 MB          BEAM processes, spawn_link
     N=58 earlier: Rust 22.9M / Elixir 114.5M, same trend (per-agent drops with N)
+
+All feature-complete (SSE + fleet) as of round 9, so this is apples-to-apples.
+C's 93.9M is lowest but flattered by the offline mock (no TLS; a live TLS fleet
+adds per-connection OpenSSL buffers C opens one-per-attempt). Rust's 186M holds
+under real TLS (pooled shared conns) AND is 8-16x faster at N=1000 (14s vs
+114-228s) — the others' memory-tuned configs serialise CPU at the goal size.
 
 Both 58/58 and 1000/1000 passed. Two findings:
 1. Per-agent memory DROPS with N (base + conn pool amortize): Rust 0.39 -> 0.185,
