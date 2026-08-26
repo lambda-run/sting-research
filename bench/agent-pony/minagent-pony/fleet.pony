@@ -36,8 +36,7 @@ actor Fleet
           _FleetSlot(this, FilePath(auth, Path.join(wd, "exit")), log)
         Agent(env, key, url, model, wd, prompt, stream, log, log, slot)
       else
-        // mirror the reference: mark the slot failed rather than abort
-        // the whole fleet
+        // mark the slot failed rather than abort the whole fleet
         env.err.print(wd + ": cannot create workdir")
         match CreateFile(FilePath(auth, Path.join(wd, "exit")))
         | let f: File =>

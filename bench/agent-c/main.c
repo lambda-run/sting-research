@@ -1,9 +1,11 @@
 /* minagent-c: an agent is HTTP + tool calling + JSON. This is that claim, in C.
  *
- * Contract: bench/spec/ (tools.json, system-prompt.txt) plus bench/minimal-go
- * semantics with the v2 features from UPGRADE.md — the edit tool (F6),
- * deterministic history compaction (F5, §7 ruling), and the OPENROUTER_URL
- * conformance hook (§6).
+ * Contract: bench/spec/ (tools.json, system-prompt.txt, GOAL.md) with the
+ * loop, retry, and wire semantics of bench/UPGRADE.md — the edit tool (F6),
+ * deterministic history compaction (F5, §7 ruling), the OPENROUTER_URL
+ * conformance hook (§6), and SSE streaming + fleet mode (§12). Every
+ * user-visible string, limit, and request byte below is part of that
+ * contract; conformance is checked mechanically against captured requests.
  *
  * Ownership convention: a function documented as returning an OWNED value
  * transfers ownership to the caller (release with free() or json_decref());
@@ -275,8 +277,8 @@ static char *api_post(const char *key, const char *body, int *status) {
 /* How one request attempt ended. */
 enum { REQ_OK, REQ_RETRY, REQ_FAIL };
 
-/* One tool call accumulated across deltas: id/type replace, name/arguments
- * concatenate (agent-rs assemble_sse semantics). */
+/* One tool call accumulated across deltas. Per §12, id and type take the
+ * latest value seen while name and arguments concatenate across events. */
 typedef struct {
 	char id[128], type[32];
 	Buf name, args;
@@ -309,6 +311,36 @@ typedef struct {
 } HttpSse;
 
 /* One complete SSE line (without its newline). */
+/* The accumulator slot for wire index `idx`, growing the array (gaps
+ * included, initialized to type "function") as needed. */
+static CallAcc *sse_call_at(SseAccum *acc, size_t idx) {
+	while (acc->ncalls <= idx) {
+		if (acc->ncalls == acc->ccap) {
+			acc->ccap = acc->ccap ? acc->ccap * 2 : 4;
+			acc->calls = realloc(acc->calls, acc->ccap * sizeof *acc->calls);
+		}
+		CallAcc *e = &acc->calls[acc->ncalls++];
+		memset(e, 0, sizeof *e);
+		snprintf(e->type, sizeof e->type, "function");
+	}
+	return &acc->calls[idx];
+}
+
+/* Folds one tool_calls delta entry into its slot: id/type replace,
+ * name/arguments concatenate. */
+static void sse_merge_call(SseAccum *acc, const json_t *tc) {
+	CallAcc *e = sse_call_at(acc, (size_t)json_integer_value(json_object_get(tc, "index")));
+	const char *id = json_get_str(tc, "id");
+	if (id) snprintf(e->id, sizeof e->id, "%s", id);
+	const char *type = json_get_str(tc, "type");
+	if (type) snprintf(e->type, sizeof e->type, "%s", type);
+	const json_t *fn = json_object_get(tc, "function");
+	const char *name = json_get_str(fn, "name");
+	if (name) buf_append(&e->name, name, strlen(name));
+	const char *args = json_get_str(fn, "arguments");
+	if (args) buf_append(&e->args, args, strlen(args));
+}
+
 static void sse_line(SseAccum *acc, const char *line) {
 	if (acc->done || acc->decode_err || acc->api_error) return;
 	if (strncmp(line, "data:", 5)) return; /* comments, keepalives, blanks */
@@ -341,28 +373,7 @@ static void sse_line(SseAccum *acc, const char *line) {
 	}
 	size_t k;
 	json_t *tc;
-	json_array_foreach(json_object_get(delta, "tool_calls"), k, tc) {
-		size_t idx = (size_t)json_integer_value(json_object_get(tc, "index"));
-		while (acc->ncalls <= idx) { /* grow to cover the index, gaps included */
-			if (acc->ncalls == acc->ccap) {
-				acc->ccap = acc->ccap ? acc->ccap * 2 : 4;
-				acc->calls = realloc(acc->calls, acc->ccap * sizeof *acc->calls);
-			}
-			CallAcc *e = &acc->calls[acc->ncalls++];
-			memset(e, 0, sizeof *e);
-			snprintf(e->type, sizeof e->type, "function");
-		}
-		CallAcc *e = &acc->calls[idx];
-		const char *id = json_get_str(tc, "id");
-		if (id) snprintf(e->id, sizeof e->id, "%s", id);
-		const char *type = json_get_str(tc, "type");
-		if (type) snprintf(e->type, sizeof e->type, "%s", type);
-		const json_t *fn = json_object_get(tc, "function");
-		const char *name = json_get_str(fn, "name");
-		if (name) buf_append(&e->name, name, strlen(name));
-		const char *args = json_get_str(fn, "arguments");
-		if (args) buf_append(&e->args, args, strlen(args));
-	}
+	json_array_foreach(json_object_get(delta, "tool_calls"), k, tc) sse_merge_call(acc, tc);
 	json_decref(chunk);
 }
 
@@ -455,6 +466,29 @@ static void http_sse_free(HttpSse *h) {
 	if (h->acc->api_error) json_decref(h->acc->api_error);
 }
 
+/* OWNED response in the non-streaming shape, built from a complete stream. */
+static json_t *sse_synthesize(const SseAccum *acc) {
+	json_t *message = json_pack("{s:s}", "role", "assistant");
+	if (acc->has_content)
+		json_object_set_new(message, "content",
+				    json_str_lossy(acc->content.p ? acc->content.p : ""));
+	if (acc->ncalls) {
+		json_t *calls = json_array();
+		for (size_t i = 0; i < acc->ncalls; i++) {
+			const CallAcc *e = &acc->calls[i];
+			json_t *fn = json_pack("{s:s}", "name", e->name.p ? e->name.p : "");
+			json_object_set_new(fn, "arguments",
+					    json_str_lossy(e->args.p ? e->args.p : ""));
+			json_t *call = json_pack("{s:s,s:s}", "id", e->id, "type", e->type);
+			json_object_set_new(call, "function", fn);
+			json_array_append_new(calls, call);
+		}
+		json_object_set_new(message, "tool_calls", calls);
+	}
+	return json_pack("{s:[{s:s,s:o}]}", "choices", "finish_reason", acc->finish, "message",
+			 message);
+}
+
 /* Classifies a finished (or cut) stream. REQ_OK hands back an OWNED response
  * in the non-streaming shape; REQ_RETRY/REQ_FAIL describe why in `errbuf`.
  * A transport cut surfaces as missing headers or a missing finish_reason —
@@ -504,25 +538,7 @@ static int sse_result(HttpSse *h, json_t **resp_out, char *errbuf, size_t errcap
 		snprintf(errbuf, errcap, "decode: stream ended without finish_reason");
 		return REQ_RETRY;
 	}
-	json_t *message = json_pack("{s:s}", "role", "assistant");
-	if (acc->has_content)
-		json_object_set_new(message, "content",
-				    json_str_lossy(acc->content.p ? acc->content.p : ""));
-	if (acc->ncalls) {
-		json_t *calls = json_array();
-		for (size_t i = 0; i < acc->ncalls; i++) {
-			CallAcc *e = &acc->calls[i];
-			json_t *fn = json_pack("{s:s}", "name", e->name.p ? e->name.p : "");
-			json_object_set_new(fn, "arguments",
-					    json_str_lossy(e->args.p ? e->args.p : ""));
-			json_t *call = json_pack("{s:s,s:s}", "id", e->id, "type", e->type);
-			json_object_set_new(call, "function", fn);
-			json_array_append_new(calls, call);
-		}
-		json_object_set_new(message, "tool_calls", calls);
-	}
-	*resp_out = json_pack("{s:[{s:s,s:o}]}", "choices", "finish_reason", acc->finish, "message",
-			      message);
+	*resp_out = sse_synthesize(acc);
 	return REQ_OK;
 }
 
@@ -541,8 +557,8 @@ static int request_streamed(const char *key, const char *body, json_t **resp_out
 /* ---- tools ---- */
 
 /* Runs `cmd` via bash -c in `cwd`. Owned combined stdout+stderr; a nonzero
- * exit is reported in-band with an "exit error:" prefix, as the Go original
- * formats it. */
+ * exit is reported in-band with the contract's "exit error:" prefix so the
+ * model sees the failure alongside the output. */
 static char *tool_bash(const char *cwd, const char *cmd) {
 	int fds[2];
 	if (pipe(fds)) return strdup("error: pipe failed");
@@ -911,8 +927,9 @@ static int agent_run(const Agent *a) {
 		json_t *calls = json_object_get(msg, "tool_calls");
 		size_t ncalls = json_is_array(calls) ? json_array_size(calls) : 0;
 
-		/* Re-echo only the fields the wire model defines, as the Go
-		 * reference structs do — provider extras are dropped. */
+		/* Re-echo only the fields the wire model defines — role,
+		 * content, tool_calls{id,type,function{name,arguments}} —
+		 * dropping provider extras, so request bytes stay canonical. */
 		json_t *assistant = json_pack("{s:s}", "role", "assistant");
 		if (content && *content)
 			json_object_set_new(assistant, "content", json_str_lossy(content));

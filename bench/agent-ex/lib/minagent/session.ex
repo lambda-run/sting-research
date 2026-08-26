@@ -70,8 +70,9 @@ defmodule Minagent.Session do
     end)
   end
 
-  # Echo back only the wire fields the API defines, dropping provider extras
-  # such as "reasoning" (the Go reference sheds them via struct decoding).
+  # Echo back only the wire fields the contract defines for an assistant
+  # message — role, content, tool_calls — dropping provider extras such as
+  # "reasoning" so they never re-enter the request bytes.
   defp echo(reply) do
     message = %{"role" => "assistant", "content" => reply["content"] || ""}
 

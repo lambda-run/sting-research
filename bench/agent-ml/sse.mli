@@ -11,6 +11,6 @@
     a mid-JSON cut and [DONE] with no finish — is a ["decode: ..."] error, which
     the caller retries with the same backoff.
 
-    Mirrors [assemble_sse] in agent-rs, the reference. *)
+    Semantics per UPGRADE.md §12 (R9.STREAM). *)
 
 val assemble : string -> (Yojson.Safe.t, string) result

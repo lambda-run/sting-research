@@ -8,7 +8,8 @@ type t = Yojson.Safe.t
 
 val string_member : string -> t -> string
 (** [string_member key m] is the string at [key], or [""] when absent or not a
-    string — mirroring Go's zero-value decoding. *)
+    string — missing wire fields read as empty rather than raising, so every
+    consumer treats an absent field and an empty one alike. *)
 
 val role : t -> string
 val content : t -> string

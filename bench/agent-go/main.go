@@ -151,23 +151,33 @@ var tools = []Tool{
 	}},
 }
 
+// toolArgs is the decoded argument set across all four tools; each tool reads
+// only its own fields, and a field a tool did not receive is simply "".
+type toolArgs struct {
+	Cmd       string `json:"cmd"`
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	OldString string `json:"old_string"`
+	NewString string `json:"new_string"`
+}
+
 // dispatch runs one tool call and returns its result as the string relayed to
 // the model. Tool failures are reported in-band, never as Go errors: the model
 // is expected to read them and adapt.
 func dispatch(cwd, name, argsJSON string) string {
-	var args map[string]string
-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+	var a toolArgs
+	if err := json.Unmarshal([]byte(argsJSON), &a); err != nil {
 		return "bad arguments: " + err.Error()
 	}
 	switch name {
 	case "bash":
-		return runBash(cwd, args["cmd"])
+		return runBash(cwd, a.Cmd)
 	case "read":
-		return readFile(cwd, args["path"])
+		return readFile(cwd, a.Path)
 	case "write":
-		return writeFile(cwd, args["path"], args["content"])
+		return writeFile(cwd, a.Path, a.Content)
 	case "edit":
-		return editFile(cwd, args["path"], args["old_string"], args["new_string"])
+		return editFile(cwd, a.Path, a.OldString, a.NewString)
 	default:
 		return "unknown tool " + name
 	}
@@ -283,6 +293,16 @@ func truncateArgs(tcs []ToolCall) []ToolCall {
 	return tcs
 }
 
+// groupEnd returns the index just past the (assistant, tool*) turn group
+// that starts at i: the assistant message plus its run of tool results.
+func groupEnd(ms []Message, i int) int {
+	j := i + 1
+	for j < len(ms) && ms[j].Role == "tool" {
+		j++
+	}
+	return j
+}
+
 // compact is a pure function bounding the conversation's budget size.
 // Step 1 truncates ALL tool outputs and tool-call arguments older than the
 // last keepTail messages, unconditionally (§7: no budget gate, no early
@@ -309,10 +329,7 @@ func compact(ms []Message) []Message {
 	}
 	dropped := false
 	for totalSize(out) > budget && i < len(out)-keepTail && out[i].Role == "assistant" {
-		j := i + 1
-		for j < len(out) && out[j].Role == "tool" {
-			j++
-		}
+		j := groupEnd(out, i)
 		if j > len(out)-keepTail { // group reaches into the protected tail
 			break
 		}
@@ -409,8 +426,8 @@ type sseChunk struct {
 
 // assembleSSE accumulates a streaming reply into the exact Response shape a
 // non-streaming reply has, so everything downstream — history, compaction,
-// dispatch, subsequent request bytes — is unchanged (ref: agent-rs
-// assemble_sse).
+// dispatch, subsequent request bytes — is unchanged (UPGRADE.md §12
+// R9.STREAM).
 //
 // Non-data lines (SSE comments, event/retry fields, blanks) are skipped and
 // CRLF is tolerated; "data: [DONE]" ends the stream. Deltas merge: content

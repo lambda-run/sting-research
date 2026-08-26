@@ -1,7 +1,7 @@
-(* minimal: an agent is HTTP + tool calling + JSON. OCaml port of minimal-go.
-   yojson for JSON, ocurl (libcurl) for HTTP/TLS; the testable core (tool
-   dispatch, compaction, SSE assembly, message helpers) lives in the [agent]
-   library.
+(* minimal: an agent is HTTP + tool calling + JSON — this is that claim in
+   OCaml, against the bench contract (spec/, UPGRADE.md). yojson for JSON,
+   ocurl (libcurl) for HTTP/TLS; the testable core (tool dispatch, compaction,
+   SSE assembly, message helpers) lives in the [agent] library.
 
    §12: [--stream] switches the transport to SSE (assembled back into the
    non-streaming response shape, so everything downstream is unchanged);
@@ -97,7 +97,7 @@ let attempt_request cfg http ~body =
               let described = Printf.sprintf "api %d: %s" code text in
               if code = 429 then Retry described else Fail described))
 
-(* retry transient failures with exponential backoff, per the Go contract:
+(* retry transient failures with exponential backoff, per the agent contract:
    attempts 0..retries, sleep min(2^attempt, 30)s between them *)
 let request_with_retries cfg http ~body =
   let rec go attempt last_err =
@@ -140,8 +140,9 @@ let report_memory log =
 
 (* ---- one agent ---- *)
 
-(* rebuild the assistant message with only the fields we understand, mirroring
-   Go's struct round-trip: unknown fields dropped, empty fields omitted *)
+(* rebuild the assistant message with only the wire fields the contract
+   names — unknown fields dropped, empty fields omitted — so what we send back
+   is exactly what we understood *)
 let assistant_message ~content ~tool_calls : Message.t =
   let open Yojson.Safe.Util in
   `Assoc

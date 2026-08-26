@@ -330,7 +330,7 @@ whole process, all agents scored:
     OCaml     537.9 MB       0.537 MB  123s    systhreads, per-thread curl handle
     Elixir   1358.0 MB       1.36  MB  132s    BEAM processes, one VM (+S 1:1 serialises)
     Pony     1443.1 MB       1.44  MB  286s    actors — see correction below
-    Erlang    FAILED (0/1000, 2s)  — +P 1024 golf cap exhausted at N=1000, fixing
+    Erlang   1157.0 MB       1.12  MB          BEAM processes (after +P 16384 fix)
     N=58 earlier: Rust 22.9M / Elixir 114.5M, same trend (per-agent drops with N)
 
 All feature-complete (SSE + fleet) as of round 9, so this is apples-to-apples.

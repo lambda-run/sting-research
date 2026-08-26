@@ -11,8 +11,9 @@ defmodule Minagent.Text do
   @doc """
   Replace invalid UTF-8 bytes with U+FFFD.
 
-  Jason refuses to encode invalid UTF-8; Go's encoder performs the same
-  replacement, so scrubbed tool output stays byte-identical across languages.
+  Jason refuses to encode invalid UTF-8, and the conformance profile expects
+  invalid bytes to become U+FFFD, so scrubbing keeps tool output both
+  encodable and byte-identical across implementations of the contract.
   """
   @spec scrub(binary()) :: String.t()
   def scrub(bin) do

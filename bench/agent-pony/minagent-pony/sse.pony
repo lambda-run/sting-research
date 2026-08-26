@@ -4,7 +4,7 @@ class val DecodeError
   """
   A response body that could not be turned into a usable completion —
   malformed JSON, or an SSE stream that ended without a finish_reason.
-  The agent classifies it as retryable, like the reference.
+  The agent classifies it as retryable (UPGRADE.md §12).
   """
 
   let message: String
@@ -17,8 +17,8 @@ primitive Sse
   R9.STREAM: accumulate a `text/event-stream` response body into the
   exact JSON shape a non-streaming response has, so everything
   downstream — history, compaction, tool dispatch, subsequent request
-  bytes — is unchanged. Pure, testable offline; reference semantics
-  from agent-rs `assemble_sse`.
+  bytes — is unchanged. Pure, testable offline; the accumulation rules
+  are UPGRADE.md §12's.
 
   SSE comments (`: ...`), event fields, and blank lines are skipped;
   `data:` payload deltas are merged — content appended, tool calls
@@ -138,7 +138,7 @@ primitive Sse
     tool calls are emitted in index order, content only when any
     content delta arrived.
     """
-    // index order, like the reference's BTreeMap (tiny n)
+    // ascending index order (tiny n, so a simple insertion sort)
     let ordered = Array[(U64, String, String, String, String)]
     for c in calls.values() do
       var pos: USize = 0

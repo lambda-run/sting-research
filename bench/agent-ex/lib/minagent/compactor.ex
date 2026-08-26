@@ -50,41 +50,53 @@ defmodule Minagent.Compactor do
       when i < cutoff and byte_size(content) > 500 ->
         %{message | "content" => keep_500(content)}
 
-      %{"tool_calls" => [_ | _]} = message, i when i < cutoff ->
-        Map.update!(message, "tool_calls", fn calls -> Enum.map(calls, &truncate_call/1) end)
+      %{"tool_calls" => [_ | _] = calls} = message, i when i < cutoff ->
+        %{message | "tool_calls" => Enum.map(calls, &truncate_call/1)}
 
       message, _i ->
         message
     end)
   end
 
-  defp truncate_call(%{"function" => %{"arguments" => args}} = call) when byte_size(args) > 500,
-    do: put_in(call["function"]["arguments"], keep_500(args))
+  defp truncate_call(%{"function" => %{"arguments" => args} = function} = call)
+       when byte_size(args) > 500 do
+    %{call | "function" => %{function | "arguments" => keep_500(args)}}
+  end
 
   defp truncate_call(call), do: call
 
   defp keep_500(s), do: Text.scrub(binary_part(s, 0, 500)) <> "...[compacted]"
 
-  # step 2: drop oldest (assistant, tool*) groups; one marker replaces all dropped
-  defp drop_oldest_turns(messages) do
-    with true <- content_bytes(messages) > @budget,
-         [system, first_user | rest] when length(rest) > @protected_tail <- messages do
-      {middle, tail} = Enum.split(rest, length(rest) - @protected_tail)
-      groups = turn_groups(middle)
-      # a group whose tool results spill into the protected tail is undroppable
-      undroppable = if match?([%{"role" => "tool"} | _], tail), do: 1, else: 0
-      floor_bytes = content_bytes([system, first_user, @marker | tail])
-      kept = drop_while_over_budget(groups, floor_bytes, undroppable)
-
-      if kept == groups do
-        messages
-      else
-        [system, first_user, @marker | Enum.concat(kept) ++ tail]
-      end
+  # step 2: drop oldest (assistant, tool*) groups; one marker replaces all
+  # dropped. Guard clauses first: a history too short to have a droppable
+  # middle, or one step 1 already brought under budget, passes through.
+  defp drop_oldest_turns([system, first_user | rest] = messages)
+       when length(rest) > @protected_tail do
+    if content_bytes(messages) <= @budget do
+      messages
     else
-      _ -> messages
+      shrink_middle(system, first_user, Enum.split(rest, length(rest) - @protected_tail))
     end
   end
+
+  defp drop_oldest_turns(messages), do: messages
+
+  defp shrink_middle(system, first_user, {middle, tail}) do
+    groups = turn_groups(middle)
+    floor_bytes = content_bytes([system, first_user, @marker | tail])
+    kept = drop_while_over_budget(groups, floor_bytes, undroppable(tail))
+
+    if kept == groups do
+      [system, first_user | middle ++ tail]
+    else
+      [system, first_user, @marker | Enum.concat(kept) ++ tail]
+    end
+  end
+
+  # a group whose tool results spill into the protected tail is undroppable:
+  # dropping only its assistant half would orphan those tool messages
+  defp undroppable([%{"role" => "tool"} | _tail]), do: 1
+  defp undroppable(_tail), do: 0
 
   defp drop_while_over_budget(groups, floor_bytes, undroppable) do
     over? = floor_bytes + Enum.sum(Enum.map(groups, &content_bytes/1)) > @budget
@@ -109,10 +121,11 @@ defmodule Minagent.Compactor do
 
   defp message_bytes(message) do
     byte_size(message["content"] || "") +
-      Enum.sum(
-        Enum.map(message["tool_calls"] || [], fn %{"function" => function} ->
-          byte_size(function["name"] || "") + byte_size(function["arguments"] || "")
-        end)
-      )
+      Enum.sum(Enum.map(message["tool_calls"] || [], &call_bytes/1))
   end
+
+  # every tool call in our history carries exactly these fields (the wire
+  # echo-back is restricted to them), so the shape is safe to require
+  defp call_bytes(%{"function" => %{"name" => name, "arguments" => args}}),
+    do: byte_size(name) + byte_size(args)
 end

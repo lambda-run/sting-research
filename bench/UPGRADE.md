@@ -186,3 +186,43 @@ R9.FLEET (all agents lacking it: go, c, ml, pony, erl):
 
 No live runs (offline mock covers both). Report: LOC delta, transport mode,
 per-agent marginal MB, and confirm --stream-off conformance still PASSES.
+
+## 13. ROUND 10 — source purity (comment-only, behavior frozen)
+Each codebase must stand alone in its own language. Remove EVERY mention of
+another language (Go, Rust, OCaml, Elixir, Erlang, Pony) and every agent-XX
+path reference from your SOURCE comments and docstrings. Where a comment
+explained behavior by analogy to another language ("matches Go's strings.Count",
+"mirrors agent-rs assemble_sse"), rewrite it to explain the behavior in this
+language's own terms, citing the SPEC (UPGRADE.md / the contract) not a sibling
+implementation. Comment/docstring edits ONLY — no code, no wire, no behavior
+change. Re-verify: conformance diff PASS + 22/22 unchanged. Applies to source
+files only; the shared bench/spec, bench/conformance, and docs/ legitimately
+compare languages and are out of scope.
+
+## 14. ROUND 11 — clean code (typed JSON, early returns, flatten nesting)
+Behavior + wire frozen (semantic conformance: key order free, content + per-call
+argument byte-LENGTHS pinned; all 22 checks unchanged — I verify).
+
+Anti-pattern to eliminate (real example, OCaml map_arguments): reaching into
+tool_call arguments via 4 nested Assoc/List/String matches. That is hand-walking
+an untyped JSON tree. Fix it structurally:
+
+1. TYPED (de)serialization where the language offers it — use it instead of
+   manual tree-walking: OCaml ppx_yojson_conv / a typed record + [@@deriving];
+   Rust serde derive on Message/ToolCall (not Value spelunking); Go already-typed
+   structs; Elixir/Erlang: pattern-match on maps with named binds, not nested
+   case. Compaction should be a flat map over typed tool calls, not a tree walk.
+   NOTE: the wire echo-back is deliberately restricted to role/content/tool_calls
+   — a typed struct that models exactly those fields is CORRECT and conforms;
+   just don't accidentally drop/add a field that changes a pinned byte-length.
+2. EARLY RETURNS / guard clauses — invert deep conditionals; handle the reject/
+   empty/error case first and return, so the happy path is un-nested.
+3. FLATTEN nesting — extract helpers, name intermediate values; no pyramid of
+   matches. Prefer combinators (map/filter/fold) over manual recursion where it
+   reads cleaner.
+
+Keep it readable, not clever. Dependency additions ARE allowed if they're the
+standard serde lib for the language (ppx_yojson_conv, serde_derive, jason, etc.)
+and don't bloat the artifact unreasonably (note the size delta). Offline tests
+must pass. No live runs. Report: what you restructured, any dep added, before/
+after LOC of the worst function(s), and confirm conformance + 22/22.

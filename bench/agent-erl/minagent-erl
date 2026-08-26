@@ -1,14 +1,17 @@
 #!/usr/bin/env escript
-%%! +S 1:1 +P 1024 +Q 1024 +A 1 +sbwt none +sbwtdcpu none +sbwtdio none +hms 46 +hmbs 46
-%%% minagent-erl — a minimal coding agent in pure Erlang (no Elixir, no deps).
+%%! +S 1:1 +P 16384 +Q 16384 +A 1 +sbwt none +sbwtdcpu none +sbwtdio none +hms 46 +hmbs 46
+%%% minagent-erl — a minimal coding agent in pure Erlang (OTP only, no deps).
 %%%
 %%% Footprint (round 8, UPGRADE.md §11): the emulator-args line above trades the
 %%% single-agent process's unused parallelism for a much smaller VM floor. On a
 %%% 16-core box the default 16 schedulers each carve out their own allocator
 %%% carriers; a single-agent, sequential loop needs exactly one. +S 1:1 collapses
 %%% those carve-outs (the dominant win); +P/+Q shrink the pre-allocated process
-%%% and port tables from ~1M/64K entries to 1024 (70 procs, a handful of ports
-%%% suffice); +sbwt* stop schedulers busy-spinning; +hms/+hmbs give processes a
+%%% and port tables from the ~1M/64K defaults to 16384 — small enough to stay
+%%% within noise of the golfed floor (~+0.2 MB PSS), large enough for --fleet at
+%%% ~5000 agents (each agent needs a few processes/ports for its httpc handler
+%%% and socket, so a 1024 cap crashed --fleet 1000 with a system-limit error);
+%%% +sbwt* stop schedulers busy-spinning; +hms/+hmbs give processes a
 %%% small minimum heap. None of this touches the wire bytes or tool behaviour —
 %%% only how the BEAM lays out memory. (Shrinking allocator carriers directly,
 %%% e.g. +MBlmbcs, backfires: more, smaller carriers raise PSS, so we don't.)
@@ -17,12 +20,13 @@
 %%% on the BEAM with only OTP applications loaded: it speaks the OpenRouter
 %%% chat-completions protocol, exposes four tools (bash/read/write/edit), and
 %%% loops until the model answers without a tool call or the 20-turn cap is hit.
-%%% JSON is a small vendored encoder/decoder (below) — OTP 25 has no :json.
+%%% JSON is a small vendored encoder/decoder (below) — OTP 25 ships no json module.
 %%%
 %%% Conformance contract: bench/spec/{tools.json,system-prompt.txt} + UPGRADE.md
 %%% (F1 loop, F3/F6 tools, F4 retry, F5 compaction with the R7.2 correction,
 %%% R7.1 workdir confinement, §6 OPENROUTER_URL). The captured request bytes are
-%%% diffed against agent-go; every value here that touches the wire is frozen.
+%%% diffed byte-for-byte by the conformance harness; every value here that
+%%% touches the wire is frozen by that check.
 
 %% ---- contract constants (load-bearing; do not tune) ----
 -define(DEFAULT_ENDPOINT, "https://openrouter.ai/api/v1/chat/completions").
@@ -35,7 +39,7 @@
 -define(TOOL_OUTPUT_LIMIT, 30000).   % bytes of tool output relayed to the model
 -define(TRUNC_SUFFIX, <<"...[truncated]">>).
 
-%% Compaction (UPGRADE.md §3, §7, R7.2). All frozen by the cross-language diff.
+%% Compaction (UPGRADE.md §3, §7, R7.2). All frozen by the conformance diff.
 -define(BUDGET,     120000).           % max total measured bytes per request
 -define(KEEP_TAIL,  6).                % trailing messages compaction never touches
 -define(TOOL_KEEP,  500).              % bytes kept from a compacted tool output / arg
@@ -105,8 +109,8 @@ run_single(Cwd, Prompt, Ctx) ->
         {error, Reason} -> eprint("~s~n", [Reason]), finish(1)
     end.
 
-%% N agents as plain BEAM processes in ONE VM, each in <dir>/aI with its own
-%% agent.log and exit file — the direct Erlang analogue of agent-ex's --fleet.
+%% R9.FLEET (§12): N agents as plain BEAM processes in ONE VM, each in <dir>/aI
+%% with its own agent.log and exit file, same per-agent wire as single mode.
 run_fleet(N, Dir, Prompt, Ctx) ->
     Parent = self(),
     _ = [spawn_link(fun() -> Parent ! {fleet_done, I, fleet_member(Dir, I, Prompt, Ctx)} end)
@@ -441,7 +445,7 @@ http_post(Ctx, Body) ->
 
 %% ---- streaming (R9.STREAM): async delivery, assemble text/event-stream ----
 %% Only 2xx responses stream; error statuses arrive whole (empirically verified
-%% against :httpc) and go through the same status classification as the sync path.
+%% against httpc) and go through the same status classification as the sync path.
 classify_stream({error, Reason}) ->
     {retry, fmt("transport: ~p", [Reason])};
 classify_stream({status, Status, _Raw}) when Status =:= 429; Status >= 500 ->
@@ -566,7 +570,7 @@ tool(Name, Desc, Props, Required) ->
                            {<<"required">>, {arr, Required}}]}}]}}]}.
 
 %% ========================================================================
-%% vendored JSON (OTP 25 has no :json module)
+%% vendored JSON (OTP 25 ships no json module)
 %% ========================================================================
 json_encode(Term) -> iolist_to_binary(enc(Term)).
 
@@ -684,10 +688,9 @@ to_number(L) ->
     end.
 
 %% ========================================================================
-%% SSE assembly (R9.STREAM): fold a complete text/event-stream body into the
+%% SSE assembly (R9.STREAM, §12): fold a complete text/event-stream body into the
 %% EXACT map shape a non-streaming response has, so history/compaction/dispatch/
-%% subsequent request bytes are unchanged. Mirrors agent-rs assemble_sse and the
-%% sibling BEAM impl (agent-ex Minagent.SSE):
+%% subsequent request bytes are unchanged. Per the §12 contract:
 %%   - split on CRLF/LF; only `data:` lines are payloads (comments/keepalives skip)
 %%   - deltas merge: content appended; tool calls keyed by `index`, name and
 %%     arguments concatenated across chunks; id/type replaced when present

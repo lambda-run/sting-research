@@ -2,9 +2,9 @@ defmodule Minagent do
   @moduledoc """
   minimal: an agent is HTTP + tool calling + JSON.
 
-  BEAM edition of `bench/agent-go/main.go` under the v2 contract
-  (`bench/spec/` + `UPGRADE.md`): bash/read/write/edit tools (F6),
-  deterministic context compaction (F5), `OPENROUTER_URL` override (§6).
+  An OTP escript implementing the bench contract (`bench/spec/` +
+  `UPGRADE.md`): bash/read/write/edit tools (F6), deterministic context
+  compaction (F5), `OPENROUTER_URL` override (§6), SSE streaming (§12).
 
   Two modes:
 

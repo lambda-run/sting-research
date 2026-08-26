@@ -1,4 +1,5 @@
-//! A minimal coding agent: HTTP + tool calling + JSON, a port of agent-go.
+//! A minimal coding agent: HTTP + tool calling + JSON, implementing the v2
+//! ladder contract in bench/UPGRADE.md.
 //!
 //! v2 contract: bash/read/write/edit tools (F6), deterministic context
 //! compaction (F5), `OPENROUTER_URL` endpoint override (§6). Wire bytes and
@@ -1051,7 +1052,7 @@ mod tests {
         let mut msgs = vec![m("system", "s"), m("user", "u")];
         for _ in 0..20 {
             msgs.push(call_with_args("x".repeat(10_000)));
-            msgs.push(m("tool", "wrote stats.go"));
+            msgs.push(m("tool", "wrote out.txt"));
         }
         assert!(bytes(&msgs) > BUDGET, "arguments count toward the budget");
         let out = compact(msgs);

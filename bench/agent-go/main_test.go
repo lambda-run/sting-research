@@ -359,7 +359,7 @@ func TestCompactBoundsArgumentPayloads(t *testing.T) {
 	}
 }
 
-// Disambiguation (builder-ml): truncation is per tool_call arguments string,
+// R7.2 disambiguation: truncation is per tool_call arguments string,
 // individually — never the concatenation, never the name, and calls at or
 // under 500B are left alone even when a sibling call in the same message is
 // truncated.

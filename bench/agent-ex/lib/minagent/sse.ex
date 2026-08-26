@@ -2,8 +2,7 @@ defmodule Minagent.SSE do
   @moduledoc """
   R9.STREAM (§12): assemble a `text/event-stream` body into the exact map
   shape of a non-streaming response, so everything downstream — history,
-  compaction, dispatch, subsequent request bytes — is unchanged. Mirrors
-  agent-rs `assemble_sse`.
+  compaction, dispatch, subsequent request bytes — is unchanged.
 
   SSE comments and blank lines are skipped and CRLF is handled; `data:`
   payload deltas are merged — content appended, tool calls keyed by `index`

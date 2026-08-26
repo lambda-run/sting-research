@@ -352,7 +352,7 @@ class iso _TestEdit is UnitTest
     match agent.Edit("aba aba", "ab", "x")
     | USize(2) => None
     else h.fail("duplicate old_string not counted") end
-    // occurrences counted by non-overlapping scan (same as Go strings.Count)
+    // occurrences counted by a non-overlapping left-to-right scan
     match agent.Edit("aaa", "aa", "b")
     | let s: String => h.assert_eq[String]("ba", s)
     else h.fail("non-overlapping scan changed") end

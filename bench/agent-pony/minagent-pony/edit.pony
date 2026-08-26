@@ -13,8 +13,8 @@ primitive Edit
     """
     Return the edited content when `old_string` occurs exactly once in
     `content`, or the occurrence count (0, or N > 1) when the edit is
-    rejected. Occurrences are counted by non-overlapping scan, matching
-    Go's `strings.Count`; an empty `old_string` counts as 0.
+    rejected. Occurrences are counted by a non-overlapping
+    left-to-right scan; an empty `old_string` counts as 0.
     """
     var count: USize = 0
     var first: USize = 0
