@@ -10,7 +10,7 @@
 ## byte below is part of that contract; conformance is checked mechanically
 ## against captured request bytes.
 
-import std/[json, os, osproc, strutils, streams]
+import std/[json, os, strutils, posix]
 import std/httpclient
 
 const
@@ -161,14 +161,59 @@ proc pathEscapes(path: string): bool =
       return true
   false
 
+proc childEnv(): cstringArray =
+  var pairs: seq[string]
+  for key, val in envPairs():
+    pairs.add(key & "=" & val)
+  allocCStringArray(pairs)
+
 proc runBash(cwd, cmd: string): string =
-  ## Runs cmd via `bash -c` in cwd, returning combined stdout+stderr. A nonzero
+  ## Runs cmd via `bash -c` in cwd, returning combined stdout+stderr; a nonzero
   ## exit is reported in-band with an "exit error:" prefix so the model sees it.
-  let p = startProcess("bash", workingDir = cwd, args = ["-c", cmd],
-                       options = {poStdErrToStdOut, poUsePath})
-  let output = p.outputStream.readAll()
-  let code = p.waitForExit()
-  p.close()
+  ##
+  ## Uses posix_spawn rather than fork/exec: glibc spawns via
+  ## clone(CLONE_VM|CLONE_VFORK), so a fleet of many threads never inherits an
+  ## allocator lock another thread was holding at spawn time (a plain fork under
+  ## threads can deadlock the child that way). posix_spawn has no working-dir
+  ## step, so the spawned shell cd's into cwd itself before running the command.
+  var fds: array[2, cint]
+  if pipe(fds) != 0:
+    return "error: pipe failed"
+  var actions: Tposix_spawn_file_actions
+  var attr: Tposix_spawnattr
+  discard posix_spawn_file_actions_init(actions)
+  discard posix_spawnattr_init(attr)
+  discard posix_spawn_file_actions_adddup2(actions, fds[1], 1)
+  discard posix_spawn_file_actions_adddup2(actions, fds[1], 2)
+  discard posix_spawn_file_actions_addclose(actions, fds[0])
+  discard posix_spawn_file_actions_addclose(actions, fds[1])
+  var argv = allocCStringArray(
+    ["bash", "-c", "cd \"$1\" || exit 127; exec bash -c \"$2\"", "bash", cwd, cmd])
+  var env = childEnv()
+  var pid: Pid
+  let rc = posix_spawnp(pid, "bash", actions, attr, argv, env)
+  discard posix_spawn_file_actions_destroy(actions)
+  discard posix_spawnattr_destroy(attr)
+  deallocCStringArray(argv)
+  discard close(fds[1])            # parent keeps only the read end
+  if rc != 0:
+    deallocCStringArray(env)
+    discard close(fds[0])
+    return "error: spawn failed"
+  var output = ""
+  var buf: array[8192, char]
+  while true:
+    let n = read(fds[0], addr buf[0], buf.len)
+    if n <= 0: break
+    let start = output.len
+    output.setLen(start + n)
+    copyMem(addr output[start], addr buf[0], n)
+  discard close(fds[0])
+  deallocCStringArray(env)
+  var status: cint
+  discard waitpid(pid, status, 0)
+  let code = if WIFEXITED(status): WEXITSTATUS(status).int
+             else: 128 + WTERMSIG(status).int
   if code != 0:
     return "exit error: exit status " & $code & "\n" & output
   output

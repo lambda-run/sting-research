@@ -379,11 +379,25 @@ borrow checker). N=1000 fleet number measuring separately. Answers the user's
 "Nim is surprisingly good sometimes" — on footprint, confirmed: it lands with
 the native-thread leaders, not the runtime-heavy pack.
 
-C arena/typed-handle rewrite: conformance PASS + 22/22 held (internal
-memory-layer change, wire frozen). Demonstrates the structures.md answer to
-"can C have type safety + custom allocators + easy memory": yes — opaque
-index+generation handles, tagged-union accessors, and an arena (bump-alloc,
-reset-to-free) for agent-owned buffers, with jansson kept for wire JSON.
+C arena/typed-handle rewrite (conformance PASS + 22/22 held; internal
+memory-layer change, wire frozen). The structures.md answer to "can C have type
+safety + custom allocators + easy memory": YES on all three —
+- Type safety: Role-discriminated MsgRec with checked accessors (refuse wrong
+  variant), MsgIdx wrapper vs raw sizes, MsgHandle{idx,gen} where structural
+  edits bump the generation so a stale handle derefs NULL. It guards a real
+  hazard the moving-vector layout introduces (holding a MsgRec* across a push).
+- Allocator: chained-mmap bump arena (256KB blocks), reset-to-free per turn.
+- Easy/checkpointable: anonymous now, one flag from file-backed = checkpointable.
+HONEST MEMORY RESULT (the null-ish part, as asked): the arena ALONE was a NET
+REGRESSION (+8.5KB/agent) — jansson's transient request/response trees dominate
+per-agent cost, not the agent's own buffers, and mmap granularity adds overhead.
+Net came out ~3% POSITIVE only because the arena enabled a static tools-bytes
+splice (jansson dumps the constant tools array ONCE/process instead of a
+per-thread tree per agent, killing ~8-10KB/agent). Real wins are malloc-churn
+reduction + checkpoint-ready layout + the safety, NOT headline MB. Confirms the
+dispatch caveat: keeping jansson for wire JSON means jansson bounds the memory,
+so the arena's value is safety/checkpointing, not bytes. Binary +544B, no
+pre-existing latent bug found (old jansson nodes were heap-stable).
 
 Independent rating audit (docs/rating-audit.md): a separate reviewer, no priors,
 1-10, corrected two house ratings — Pony concurrency-model up (buried strength,
