@@ -28,7 +28,7 @@ HTTP/SSE/JSON ecosystem") did not materialize:
 
 ```sh
 export PATH=/home/ubuntu/.local/share/ponyup/bin:$PATH
-cd /home/ubuntu/agentfleet/bench/minimal-pony
+cd /home/ubuntu/agentfleet/bench/agent-pony
 corral fetch
 corral run -- ponyc -Dopenssl_3.0.x minagent-pony -o bin
 OPENROUTER_API_KEY=... ./bin/minagent-pony -C <dir> <prompt...>
@@ -75,7 +75,7 @@ Source: `minagent-pony/main.pony` (~440 lines). Binary: 660 KB.
 
 ## Contract conformance notes
 
-Matches minimal-go: model `stealth/ox-alpha`, tools bash/read/write with the
+Matches agent-go: model `stealth/ox-alpha`, tools bash/read/write with the
 same schemas, 20-turn cap, 8 retries on 429/5xx/decode/transport errors with
 exponential backoff capped at 30 s, 30 000-char tool-output truncation, `-C`
 dir flag, tool-call trace on stderr, `[mem]` report on exit. Differences:
@@ -146,5 +146,5 @@ Numbers (report per UPGRADE.md §5):
   final-request compaction profile byte-identical (62042B, marker present,
   F5 OK) across all six languages.
 - Layout: live-run scratch moved to bench/runs/pony/ (w1-w3, fleet);
-  minimal-pony/ is source only. LOC after addenda: main 469 + compact 89 +
+  agent-pony/ is source only. LOC after addenda: main 469 + compact 89 +
   edit 27 = 585 agent, test 227.

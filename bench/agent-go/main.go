@@ -215,43 +215,9 @@ func main() {
 	for turn := 0; turn < *maxTurns; turn++ {
 		msgs = compact(msgs)
 		body, _ := json.Marshal(Req{Model: *model, Messages: msgs, Tools: tools})
-		var r Resp
-		var lastErr error
-		for attempt := 0; attempt <= *retries; attempt++ {
-			req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
-			req.Header.Set("Authorization", "Bearer "+key)
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := client.Do(req)
-			if err != nil {
-				lastErr = err
-				backoff(attempt)
-				continue
-			}
-			raw, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode == 429 || resp.StatusCode >= 500 {
-				lastErr = fmt.Errorf("http %d: %s", resp.StatusCode, truncS(string(raw), 120))
-				backoff(attempt)
-				continue
-			}
-			if err := json.Unmarshal(raw, &r); err != nil {
-				lastErr = fmt.Errorf("decode: %v", err)
-				backoff(attempt)
-				continue
-			}
-			if r.Error != nil {
-				lastErr = fmt.Errorf("api %d: %s", r.Error.Code, r.Error.Message)
-				if r.Error.Code == 429 {
-					backoff(attempt)
-					continue
-				}
-				break
-			}
-			lastErr = nil
-			break
-		}
-		if lastErr != nil {
-			fmt.Fprintln(os.Stderr, "failed:", lastErr)
+		r, err := call(client, url, key, body, *retries)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "failed:", err)
 			os.Exit(1)
 		}
 		if len(r.Choices) == 0 {
@@ -276,6 +242,47 @@ func main() {
 	fmt.Fprintln(os.Stderr, "turn limit")
 	report()
 	os.Exit(1)
+}
+
+// call POSTs body and retries on transport errors, HTTP 429/5xx, and body-level
+// 429s. r is declared per attempt: Unmarshal leaves fields absent from the new
+// JSON untouched, so reusing r across attempts kept a stale r.Error forever.
+func call(c *http.Client, url, key string, body []byte, retries int) (Resp, error) {
+	var lastErr error
+	for attempt := 0; attempt <= retries; attempt++ {
+		var r Resp
+		req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.Do(req)
+		if err != nil {
+			lastErr = err
+			backoff(attempt)
+			continue
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode == 429 || resp.StatusCode >= 500 {
+			lastErr = fmt.Errorf("http %d: %s", resp.StatusCode, truncS(string(raw), 120))
+			backoff(attempt)
+			continue
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			lastErr = fmt.Errorf("decode: %v", err)
+			backoff(attempt)
+			continue
+		}
+		if r.Error != nil {
+			lastErr = fmt.Errorf("api %d: %s", r.Error.Code, r.Error.Message)
+			if r.Error.Code == 429 {
+				backoff(attempt)
+				continue
+			}
+			return Resp{}, lastErr
+		}
+		return r, nil
+	}
+	return Resp{}, lastErr
 }
 
 func backoff(attempt int) {

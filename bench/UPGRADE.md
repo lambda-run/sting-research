@@ -1,5 +1,5 @@
 # UPGRADE.md — round 2 spec for all minimal agents (golf + features)
-Applies to: minimal-c, minimal-ml, minimal-ex, minimal-pony (and any future port).
+Applies to: agent-c, agent-ml, agent-ex, agent-pony (and any future port).
 Goal: every agent implements the same v2 contract so the ladder stays comparable.
 
 ## 1. GOLF (do second, after features work)

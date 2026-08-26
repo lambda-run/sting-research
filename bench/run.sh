@@ -1,7 +1,7 @@
 #!/bin/bash
 # run.sh <fleetdir> <n> <procpattern> <cmd-template...>
 #   template: occurrences of {DIR} and {PROMPT} are substituted per agent.
-# Example: ./run.sh minimal-c/fleet 12 minagent-c ./minimal-c/minagent-c -C {DIR} {PROMPT}
+# Example: ./run.sh agent-c/fleet 12 minagent-c ./agent-c/minagent-c -C {DIR} {PROMPT}
 set -u
 export PATH=/home/ubuntu/.local/go/bin:$PATH
 F="$1"; N="$2"; PAT="$3"; shift 3

@@ -58,15 +58,13 @@ Start with `docs/plan.md`. Item 1 is a one-line change and is still the highest
       round2/            4 panelists
       run-round*.sh      how the panels were run
     bench/
-      minimal-go/        235-line agent, 60/60 on the real suite
-      minimal-rs/        152-line agent, 58/60
-      sizeof-go/         pi-go struct sizes via unsafe.Sizeof
-      sizeof-c/          proposed C fleet structures + OpenSSL per-conn measurement
-      minimal-c/         434-line C agent      — 12/12 live, 2.10 MB/agent  [M10]
-      minimal-ml/        294-line OCaml agent  — 12/12 live, 4.52 MB/agent  [M10]
-      minimal-ex/        300-line Elixir agent — 12/12 live; 1 VM x 12 procs
+      agent-go/        235-line agent, 60/60 on the real suite
+      agent-rs/        152-line agent, 58/60
+      agent-c/         434-line C agent      — 12/12 live, 2.10 MB/agent  [M10]
+      agent-ml/        294-line OCaml agent  — 12/12 live, 4.52 MB/agent  [M10]
+      agent-ex/        300-line Elixir agent — 12/12 live; 1 VM x 12 procs
                          = 9.0 MB/agent vs 12 VMs = 61.2 MB/agent (6.8x)    [M10]
-      minimal-pony/      450-line Pony agent   — 12/12 live, 7.81 MB/agent;
+      agent-pony/      450-line Pony agent   — 12/12 live, 7.81 MB/agent;
                          feasibility prediction falsified                    [M10]
       seed.sh / run.sh   task seeder + generic scored fleet runner
 

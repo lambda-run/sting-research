@@ -1,21 +1,18 @@
 # build artifacts / dep caches
-bench/minimal-rs/target/
-bench/minimal-ml/_build/
-bench/minimal-ex/_build/
-bench/minimal-ex/deps/
-bench/minimal-pony/_corral/
-bench/minimal-pony/_repos/
-bench/minimal-pony/bin/
+bench/agent-rs/target/
+bench/agent-ml/_build/
+bench/agent-ex/_build/
+bench/agent-ex/deps/
+bench/agent-pony/_corral/
+bench/agent-pony/_repos/
+bench/agent-pony/bin/
 # built binaries (rebuildable from source)
-bench/minimal-go/minagent
-bench/minimal-go/minagent2
-bench/minimal-c/minagent-c
-bench/minimal-c/test-c
-bench/minimal-ml/minagent-ml
-bench/minimal-ex/minagent-ex
-bench/sizeof-c/sz
-bench/sizeof-c/sz2
-bench/sizeof-c/tls
+bench/agent-go/minagent
+bench/agent-go/minagent2
+bench/agent-c/minagent-c
+bench/agent-c/test-c
+bench/agent-ml/minagent-ml
+bench/agent-ex/minagent-ex
 # run scratch: fleets, workdirs, captures, logs
 bench/runs/
 bench/conformance/work-*

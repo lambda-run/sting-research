@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,6 +166,60 @@ func TestCompactStableWhenMarkerPresent(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("marker appears %d times after recompaction", count)
+	}
+}
+
+// ---- call: retry loop ----
+
+func replay(t *testing.T, bodies []string, codes []int) (*httptest.Server, *int) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		i := n
+		if i >= len(bodies) {
+			i = len(bodies) - 1
+		}
+		n++
+		w.WriteHeader(codes[i])
+		fmt.Fprint(w, bodies[i])
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &n
+}
+
+const okBody = `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`
+
+// Regression (validator scenario V5/body429): an HTTP-200 body-level 429 must
+// not leave a stale r.Error that survives the next attempt's Unmarshal.
+func TestCallBody429ThenSuccess(t *testing.T) {
+	srv, n := replay(t, []string{`{"error":{"message":"rate limited","code":429}}`, okBody}, []int{200, 200})
+	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3)
+	if err != nil {
+		t.Fatalf("call failed: %v", err)
+	}
+	if *n != 2 {
+		t.Fatalf("expected 2 requests, got %d", *n)
+	}
+	if len(r.Choices) == 0 || r.Choices[0].Message.Content != "ok" {
+		t.Fatalf("bad response: %+v", r)
+	}
+}
+
+func TestCallHTTP429ThenSuccess(t *testing.T) {
+	srv, n := replay(t, []string{`slow down`, okBody}, []int{429, 200})
+	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3)
+	if err != nil || *n != 2 || len(r.Choices) == 0 {
+		t.Fatalf("err=%v requests=%d resp=%+v", err, *n, r)
+	}
+}
+
+func TestCallFatalAPIErrorDoesNotRetry(t *testing.T) {
+	srv, n := replay(t, []string{`{"error":{"message":"bad key","code":401}}`}, []int{200})
+	_, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3)
+	if err == nil || !strings.Contains(err.Error(), "api 401") {
+		t.Fatalf("expected api 401 error, got %v", err)
+	}
+	if *n != 1 {
+		t.Fatalf("non-429 api error must not retry, got %d requests", *n)
 	}
 }
 

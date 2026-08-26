@@ -49,14 +49,14 @@ remain [E].)
 | `conn_t` | 72 B | 8 |
 | `verify_slot_t` | 24 B | 8 |
 
-Source: `bench/sizeof-c/sz.c`, `sz2.c`.
+Source: `bench/sizeof-c/` (removed in cleanup; recoverable from git history @50bffbe).
 Derived: 10,000 × 72 B = **703 KB** — fits in L2 (8 MiB).
 
 ## M4 — pi-go struct sizes (`unsafe.Sizeof`, pi-go's own types)
 
 `TextContent` 32 · `ToolCall` 96 · `UserMessage` 40 · `AssistantMessage` 296 ·
 `ToolResultMessage` 120 · `Usage` 96 · `ToolDef` 48 · `Context` 64 · `Model` 232
-Source: `bench/sizeof-go/main.go`.
+Source: `bench/sizeof-go/` (removed in cleanup; recoverable from git history @50bffbe).
 
 ## M5 — The fleet ladder (n=60, identical task, scored by running `go test`)
 
@@ -106,16 +106,16 @@ Source: `bench/sizeof-go/main.go`.
 
 ## M10 — Five-language agent ladder (n=12, 2026-08-26)
 
-Each agent independently implemented against the bench/minimal-go/main.go
+Each agent independently implemented against the bench/agent-go/main.go
 contract (same wire format, tools, prompts, retry policy), then run as a
 12-agent fleet on the identical Median() task, scored by actually running
 `go test`, memory sampled at 1 Hz via smaps_rollup (`bench/run.sh`).
 
 | harness | LOC | binary | pass | wall | peak fleet PSS | PSS/agent |
 |---|---:|---:|---:|---:|---:|---:|
-| C (`bench/minimal-c`) | 434 | 31 KB dyn | **12/12** | 55 s | 25.2 MB | **2.10 MB** |
-| OCaml (`bench/minimal-ml`) | 294 | 3.2 MB | **12/12** | 43 s | 54.3 MB | 4.52 MB |
-| Pony (`bench/minimal-pony`) | 450 | 660 KB | **12/12** | 61 s | 93.7 MB | 7.81 MB |
+| C (`bench/agent-c`) | 434 | 31 KB dyn | **12/12** | 55 s | 25.2 MB | **2.10 MB** |
+| OCaml (`bench/agent-ml`) | 294 | 3.2 MB | **12/12** | 43 s | 54.3 MB | 4.52 MB |
+| Pony (`bench/agent-pony`) | 450 | 660 KB | **12/12** | 61 s | 93.7 MB | 7.81 MB |
 | Elixir, 1 VM × 12 procs | 300 | 1.2 MB escript | **12/12** | **36 s** | 108.2 MB | 9.02 MB |
 | Elixir, 12 forked VMs | 300 | — | **12/12** | 48 s | 734.0 MB | 61.2 MB |
 | (Go minimal, smoke n=1) | 235 | 6.51 MB | 1/1 | 47 s | — | 12.4 MB solo |
@@ -141,6 +141,41 @@ Findings:
   (cohttp/piaf + ocaml-tls) that the claim targets went untested.
 - Solo-agent PSS: C 2.7 MB · OCaml 8.4 MB · Pony 10.1 MB · Elixir 64.1 MB
   (BEAM VM boot 0.30–0.38 s, ~68 MB before any work; Go ≈ 5 ms).
+
+## M11 — v2 ladder: six byte-identical agents (n=12, 2026-08-26)
+
+All six agents upgraded to the v2 contract (F5 deterministic compaction, F6
+edit tool, endpoint override) and PROVEN identical before the run: request
+bytes captured against a scripted mock and diffed across languages — tools
+array, system prompt, message shapes, and the compacted-history profile are
+byte-identical in all six. Behavior validated black-box per language:
+22 checks — tool error paths, HTTP-429/5xx/body-429 fault injection with
+retry-same-body assertion, 20-turn cap, on-disk edit/write effects.
+
+| agent | LOC | pass | wall | fleet PSS | PSS/agent |
+|---|---:|---:|---:|---:|---:|
+| agent-rs (Rust) | 224 | 12/12 | 90 s | 5.9 MB | **0.49 MB** |
+| agent-c (C) | 502+107 test | 12/12 | 71 s | 25.0 MB | 2.08 MB |
+| agent-ml (OCaml) | 310 | 12/12 | 74 s | 51.2 MB | 4.27 MB |
+| agent-go (reference) | 317 | 12/12 | 68 s | 80.9 MB | 6.74 MB |
+| agent-pony (Pony) | 585 | 12/12 | 84 s | 108.3 MB | 9.03 MB |
+| agent-ex (Elixir, 12 VMs) | 316 | 12/12 | 57 s | 632.1 MB | 52.7 MB |
+
+72/72. Because the agents are wire-identical, the per-agent spread is now a
+pure language/runtime cost, not implementation noise.
+
+Defects found BY THE VALIDATION MACHINERY, not by review or live runs:
+- agent-go (reference), v1 AND v2: stale `r.Error` across retries — a body-level
+  429 (HTTP 200 + {"error":{"code":429}}) poisoned the response struct; every
+  later successful decode left the stale error in place → retries exhausted.
+  Present through every 60/60 live run; body-level errors are exactly the
+  shared-pool 429 shape from the n=60 failures. Fixed + regression-tested.
+- agent-rs v1: tool results capped at 30000 bytes with no "...[truncated]"
+  marker (wire bytes silently differed from Go through all v1 runs).
+- ponylang/http 0.6.4: `finished()` never fires for Content-Length responses
+  (invisible live: OpenRouter always answers chunked). Fixed in-tree.
+- 3× independent misreadings of the F5 truncation rule (lazy vs unconditional)
+  and 2× improvised tool-schema wording — the byte-diff caught all five.
 
 ---
 
