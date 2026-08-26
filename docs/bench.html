@@ -181,8 +181,8 @@ a{color:var(--brass)}
         <td class="num"><span class="chip r3">1.2 MB</span> <span class="q">+ BEAM</span></td>
         <td class="num"><span class="chip r4">2.9 s</span></td></tr>
       <tr><th><span class="lang"><span class="dot" style="background:#c0524a"></span>Erlang</span></th>
-        <td class="num"><span class="chip r2">~9 MB</span> <span class="q">1 VM</span></td>
-        <td class="num"><span class="chip r1">63 MB</span></td>
+        <td class="num"><span class="chip r3">~1.4 MB</span> <span class="q">1 VM</span></td>
+        <td class="num"><span class="chip r1">44 MB</span></td>
         <td class="num"><span class="chip r4">29 KB</span> <span class="q">+ BEAM</span></td>
         <td class="num"><span class="chip r5">~0 s</span></td></tr>
     </tbody>
@@ -239,6 +239,7 @@ a{color:var(--brass)}
   <div class="notes">
     <div class="note"><h3>AI-friendly ≠ easy to write</h3><p>It's fluency (training-data density) <b>plus</b> guardrails that catch the AI's mistakes. Rust tops it because its compiler rejected bug classes the AI shipped in Go. C scores low despite huge corpus: <b>zero guardrails</b> for silent memory bugs.</p></div>
     <div class="note"><h3>Type completeness</h3><p>OCaml &amp; Rust model the domain in the type system — sum types for messages/tools/states, exhaustive matching, no null. Go has structs + nil + stringly-typed dispatch. <b>Elixir/Erlang are dynamically typed</b> (dialyzer optional, unused here); C has no ADTs.</p></div>
+    <div class="note"><h3>BEAM’s hidden variable</h3><p>Default 16 schedulers each carve their own allocator; under heavy churn Erlang ballooned to <b>245 MB</b>. Pinning <span class="mono">+S 1:1</span> flattens it to <b>~44 MB regardless of load</b> — the single biggest footprint lever found this round, one config line.</p></div>
     <div class="note"><h3>The Go paradox</h3><p>Easiest &amp; fastest to write (317 lines) — and precisely how it <b>shipped a latent retry bug</b> that survived every live run. Low type completeness is the cost of that ease.</p></div>
   </div>
 </section>

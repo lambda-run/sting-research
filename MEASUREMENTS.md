@@ -297,7 +297,16 @@ Footprint golf (memory/binary, wire + behavior frozen, no live runs):
     ml      13.4 -> 9.0M                     3.3 -> 2.2MB  GC tune + link strip
     go      12.0 -> 8.2M   6.4 -> 3.1M       6.8MB (=)     GOMAXPROCS=1, GC off, 4MiB soft limit
     ex      56  -> 37.6M   3.0 -> 1.4M       1.2MB (=)     +S 1:1, busy-wait off, +P/+Q table caps
-    (rs 0.35M and c 2.08M already at the floor; erl golf pending)
+    erl     245M -> 43.7M (heavy)   see note                29K (=)       +S 1:1, +P/+Q table caps
+    (rs 0.35M and c 2.08M already at the floor)
+
+BEAM workload-sensitivity (erl, the round's most interesting finding): default
+16 schedulers each carve their own allocator carriers, so under heavy binary
+churn Erlang ballooned to 245M PSS — which is why M15's light-run 62.8M and a
+heavy run disagree 4x on the SAME VM. Pinning +S 1:1 flattens it to ~44M
+regardless of workload. This applies to Elixir too (same VM); agent-ex's +S 1:1
+is the same lever. So the honest BEAM solo floor is ~38-44M golfed, workload-flat
+ — not the 55-63M light figures.
 
 All tuning is env-overridable (explicit GOGC/GOMAXPROCS/emu_args win). Rejected
 as wrong-direction: upx (Go — decompresses into private pages, destroys fleet
