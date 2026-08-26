@@ -329,15 +329,26 @@ whole process, all agents scored:
     Go        489.0 MB       0.489 MB  114s    goroutines, Go recover isolation
     OCaml     537.9 MB       0.537 MB  123s    systhreads, per-thread curl handle
     Elixir   1358.0 MB       1.36  MB  132s    BEAM processes, one VM (+S 1:1 serialises)
-    Pony      (measuring)    ~0.38 MB          actors, converging on Rust from above
-    Erlang    (measuring)    ~1.18 MB          BEAM processes, spawn_link
+    Pony     1443.1 MB       1.44  MB  286s    actors — see correction below
+    Erlang    FAILED (0/1000, 2s)  — +P 1024 golf cap exhausted at N=1000, fixing
     N=58 earlier: Rust 22.9M / Elixir 114.5M, same trend (per-agent drops with N)
 
 All feature-complete (SSE + fleet) as of round 9, so this is apples-to-apples.
 C's 93.9M is lowest but flattered by the offline mock (no TLS; a live TLS fleet
 adds per-connection OpenSSL buffers C opens one-per-attempt). Rust's 186M holds
 under real TLS (pooled shared conns) AND is 8-16x faster at N=1000 (14s vs
-114-228s) — the others' memory-tuned configs serialise CPU at the goal size.
+114-286s) — the others' memory-tuned configs serialise CPU at the goal size.
+
+TWO SCALE FINDINGS the low-N measurements hid:
+- Pony's builder extrapolated ~0.38 MB/agent from a LIGHT mock at N<=64. Under
+  real heavy-context load at N=1000 it is 1.44 MB/agent (1443 MB total) — it does
+  NOT converge on Rust; the actor + per-agent connection cost grows with real
+  history. A caution against extrapolating fleet cost from light/small runs.
+- Erlang's round-8 footprint golf (+P 1024 process cap) CRASHES --fleet 1000
+  (VM exceeds the process table at ~2s, 0/1000). The memory golf and fleet mode
+  conflict directly; fix in progress (raise +P). A concrete example of an
+  optimization for one scale breaking another — only exposed by measuring at the
+  goal size, not the toy size.
 
 Both 58/58 and 1000/1000 passed. Two findings:
 1. Per-agent memory DROPS with N (base + conn pool amortize): Rust 0.39 -> 0.185,
