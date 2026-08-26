@@ -151,7 +151,7 @@ a{color:var(--brass)}
       <tr><th>Go</th><td class="num"><span class="chip r4">489 MB</span></td><td class="num">0.489 MB</td><td class="num">114 s</td><td class="q">goroutines · recover-isolated</td></tr>
       <tr><th>OCaml</th><td class="num"><span class="chip r4">538 MB</span></td><td class="num">0.537 MB</td><td class="num">123 s</td><td class="q">systhreads · per-thread curl</td></tr>
       <tr><th>Pony</th><td class="num"><span class="chip r2">1,443 MB</span></td><td class="num">1.44 MB</td><td class="num">286 s</td><td class="q">actors · light-run estimate was 4× too low</td></tr>
-      <tr><th>Erlang</th><td class="num"><span class="chip r1">crashed</span></td><td class="num">—</td><td class="num">2 s</td><td class="q">+P 1024 golf cap exhausted at N=1000 · fixing</td></tr>
+      <tr><th>Erlang</th><td class="num"><span class="chip r2">1,157 MB</span></td><td class="num">1.12 MB</td><td class="num">—</td><td class="q">BEAM processes · +P raised to 16384 after golf-cap crash</td></tr>
       <tr><th>Elixir</th><td class="num"><span class="chip r2">1,358 MB</span></td><td class="num">1.36 MB</td><td class="num">132 s</td><td class="q">BEAM · one VM · +S 1:1 serialises</td></tr>
     </tbody>
   </table></div>
@@ -159,7 +159,8 @@ a{color:var(--brass)}
     <span><b>Per-agent memory drops with scale</b> — base &amp; connection pool amortize: Rust 0.39→0.185 from N=58 to N=1000.</span>
     <span><b>Rust is the only one lean AND fast at N=1000</b> (14 s); the others' memory-tuned configs serialize CPU at the goal size.</span>
     <span>Process-per-agent (no fleet mode) would be 10–40× worse: Go 8.2 GB, Elixir 37.6 GB.</span>
-    <span><b>Measuring at the goal size, not the toy, caught two things:</b> Pony’s light-run estimate (0.38) was 4× too low (real: 1.44), and Erlang’s memory-golf process cap crashes the 1000-fleet outright.</span>
+    <span><b>A clean split at scale:</b> native-thread runtimes (C, Rust, Go, OCaml) cost 0.09–0.54 MB/agent; process/actor runtimes (Erlang, Elixir, Pony) cluster at 1.1–1.4 MB — the per-agent process/actor + socket machinery dominates, whichever of the three you pick.</span>
+    <span><b>Measuring at the goal size, not the toy, caught two things:</b> Pony’s light-run estimate (0.38) was 4× too low (real: 1.44), and Erlang’s memory-golf process cap crashed the 1000-fleet until +P was raised.</span>
   </div>
 </section>
 
