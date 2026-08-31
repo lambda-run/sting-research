@@ -7,6 +7,8 @@ bench/agent-pony/_corral/
 bench/agent-pony/_repos/
 bench/agent-pony/bin/
 # built binaries (rebuildable from source)
+bench/fleet
+bench/fleet.c
 bench/agent-go/minagent
 bench/agent-go/minagent2
 bench/agent-c/minagent-c
@@ -24,6 +26,7 @@ bench/conformance/vc
 bench/conformance/out-*
 bench/conformance/.lock
 *.log
+__pycache__/
 .claude/worktrees/
 
 # --- built agent binaries (rebuildable from source) ---
@@ -55,3 +58,11 @@ bench/conformance/work-*/
 bench/conformance/cap-*/
 bench/conformance/out-*
 bench/conformance/vout.txt
+# --- agent-zen build output (emitted C, binaries, offline test captures) ---
+bench/agent-zen/build/
+# --- run scratch: live runs, memory-compare captures/workdirs ---
+bench/live/
+bench/memory-compare/cap/
+bench/memory-compare/work/
+bench/memory-compare/__pycache__/
+.vscode/

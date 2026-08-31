@@ -56,7 +56,7 @@ Start with `docs/plan.md`. Item 1 is a one-line change and is still the highest
       corrections.md     referee rulings against round 1 (measured, not argued)
       round1/            5 panelists
       round2/            4 panelists
-      run-round*.sh      how the panels were run
+                         (run-round*.sh drivers deleted; prompts in git history)
     bench/
       agent-go/        235-line agent, 60/60 on the real suite
       agent-rs/        152-line agent, 58/60
@@ -67,6 +67,7 @@ Start with `docs/plan.md`. Item 1 is a one-line change and is still the highest
       agent-pony/      450-line Pony agent   — 12/12 live, 7.81 MB/agent;
                          feasibility prediction falsified                    [M10]
       seed.sh / run.sh   task seeder + generic scored fleet runner
+                         (run.sh is a thin wrapper over fleet.zen, a Zen program)
 
 ## House rules
 
