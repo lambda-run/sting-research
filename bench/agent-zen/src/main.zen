@@ -12,7 +12,7 @@ str, String = std.text
 Vec = std.collections
 Alloc, AllocError = std.mem
 FsError = std.env
-Fault, Agent, run_agent, DEFAULT_URL, DEFAULT_MODEL, ArgMissing = agent
+Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, ArgMissing = agent
 
 join_args = (a: Alloc, argv: Vec<str>, start: usize) Res<str, AllocError> {
     out ::= a.String().try();
@@ -92,7 +92,7 @@ main = (env: Env) Res<i32, Fault> {
     // exactly as on success; the fault itself is re-raised afterwards.
     failed: Res<(), Fault> = Ok(());
     code ::= 1;
-    run_agent(ag, prompt, out, log).match({
+    ag.run_agent(prompt, out, log).match({
         Ok(c)  => { code = c; },
         Err(e) => {
             failed = Err(e);
