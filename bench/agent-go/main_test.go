@@ -509,8 +509,20 @@ func TestAssembleSSEErrorEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Error == nil || r.Error.Code != 429 {
+	if r.Error == nil || !r.Error.is429() {
 		t.Fatalf("want body-level 429, got %+v", r)
+	}
+}
+
+// b.ai returns the body-level error code as a string, not a number.
+func TestAssembleSSEErrorEventStringCode(t *testing.T) {
+	src := "data: {\"error\":{\"message\":\"rate limited\",\"code\":\"429\"}}\n"
+	r, err := assembleSSE(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Error == nil || !r.Error.is429() {
+		t.Fatalf("want body-level 429 from string code, got %+v", r)
 	}
 }
 

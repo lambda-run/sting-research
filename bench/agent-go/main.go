@@ -100,9 +100,23 @@ type Choice struct {
 }
 
 // APIError is a body-level error, which can arrive on an HTTP 200.
+// Code is a JSON number on OpenRouter but a string on b.ai, so it stays
+// raw; compare through is429.
 type APIError struct {
-	Message string `json:"message"`
-	Code    int    `json:"code"`
+	Message string          `json:"message"`
+	Code    json.RawMessage `json:"code"`
+}
+
+func (e *APIError) is429() bool {
+	var n int
+	if json.Unmarshal(e.Code, &n) == nil {
+		return n == http.StatusTooManyRequests
+	}
+	var s string
+	if json.Unmarshal(e.Code, &s) == nil {
+		return s == "429"
+	}
+	return false
 }
 
 // Response is a chat-completions reply.
@@ -392,8 +406,8 @@ func call(c *http.Client, endpoint, key string, body []byte, retries int, stream
 			}
 		}
 		if r.Error != nil {
-			lastErr = fmt.Errorf("api %d: %s", r.Error.Code, r.Error.Message)
-			if r.Error.Code == http.StatusTooManyRequests {
+			lastErr = fmt.Errorf("api %s: %s", string(r.Error.Code), r.Error.Message)
+			if r.Error.is429() {
 				backoff(attempt)
 				continue
 			}
