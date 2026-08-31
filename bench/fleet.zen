@@ -1,0 +1,317 @@
+// fleet.zen — generic scored fleet runner. Zen port of the old run.sh.
+//
+// Usage: fleet <fleetdir> <n> <procpattern> <cmd-template...>
+//   template words {DIR} and {PROMPT} are substituted per agent.
+// Example: ./run.sh agent-c/fleet 12 minagent-c ./agent-c/minagent-c -C {DIR} {PROMPT}
+//
+// Per agent i: seeds fleetdir/aI (bench/seed.sh stays the fixture
+// contract), runs the substituted template with stdout+stderr captured
+// to aI/out.log and the exit code to aI/exit. While the agents run,
+// n/rss/pss of every process named PROCPATTERN is sampled once a
+// second into fleetdir/mem.log. Afterwards each workdir is scored with
+// `go test ./...` and one RESULT line is printed.
+
+str, String = std.text
+Vec = std.collections
+Alloc, AllocError = std.mem
+Thread, ThreadError, FsError = std.env
+ProcError = std.proc
+
+FleetError* = Usage | SeedFailed
+
+Error = AllocError | IoError | FsError | ThreadError | ProcError | FleetError
+
+BENCH = "/home/ubuntu/agentfleet/bench"
+
+PROMPT = "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+
+GO_TEST_CMD = "export PATH=/home/ubuntu/.local/go/bin:$PATH; go test ./... >/dev/null 2>&1"
+
+// sh single-quote a word: the only byte that cannot sit inside '...' is
+// ' itself, written as the close-quote/escaped-quote/open-quote idiom.
+sh_quote = (a: Alloc, w: str) Res<String, AllocError> {
+    out ::= a.String().try();
+    out.add_byte('\'').try();
+    w.split('\'').loop((h, piece) {
+        (out.len() > 1).then(() { out.add_bytes("'\\''").try(); });
+        out.add_bytes(piece).try();
+    });
+    out.add_byte('\'').try();
+    Ok(out)
+}
+
+// Substitute {DIR}/{PROMPT} in the template words and join them
+// sh-quoted: proc.run spawns sh -c, and the quoting hands the shell
+// exactly the argv the old bash array gave the agent.
+build_cmd = (a: Alloc, argv: Vec<str>, dir: str) Res<String, AllocError> {
+    out ::= a.String().try();
+    Range(4, argv.len).loop((h, i) {
+        w = ok_or(argv.get(i), AllocError.OutOfMemory).try();
+        word ::= w;
+        (w == "{DIR}").then(() { word = dir; });
+        (w == "{PROMPT}").then(() { word = PROMPT; });
+        (i > 4).then(() { out.add_byte(' ').try(); });
+        q = sh_quote(a, word).try();
+        out.add_bytes(q.view()).try();
+    });
+    Ok(out)
+}
+
+// Alloc failure inside a thread body cannot ride .try() (the body's
+// error set is ThreadError), so it is named Panicked — an arena that
+// cannot grow is exactly that.
+str_or_panicked = (r: Res<String, AllocError>) Res<String, ThreadError> {
+    r.match({
+        Ok(s)  => Ok(s),
+        Err(_) => Err(ThreadError.Panicked),
+    })
+}
+
+unit_or_panicked = (r: Res<(), FsError>) Res<(), ThreadError> {
+    r.match({
+        Ok(_)  => Ok(()),
+        Err(_) => Err(ThreadError.Panicked),
+    })
+}
+
+// One agent: run the command, write out.log (stdout then stderr, what
+// `> out.log 2>&1` captured) and the exit file. Never fails the join:
+// a command sh cannot run is exit 127, what the shell answered before.
+run_agent = (env: Env, fleet: str, idx: i64) Res<i32, ThreadError> {
+    a ::= env.mem.alloc();
+    dir = str_or_panicked(a.String("{}/a{}", fleet, idx)).try();
+    cmd = str_or_panicked(build_cmd(a, env.argv, dir.view())).try();
+    code ::= 127;
+    env.proc.run(a, "", cmd.view()).match({
+        Ok(r)  => {
+            code = r.code;
+            combined ::= a.String();
+            combined.match({
+                Ok(c)  => {
+                    c.add_bytes(r.out.view());
+                    c.add_bytes(r.err.view());
+                    a.String("{}/out.log", dir.view()).match({
+                        Ok(p)  => { env.fs.write(p.view(), c.view()); },
+                        Err(_) => {},
+                    });
+                },
+                Err(_) => {},
+            });
+        },
+        Err(_) => {},
+    });
+    exit_path = str_or_panicked(a.String("{}/exit", dir.view())).try();
+    exit_str  = str_or_panicked(a.String("{}\n", code)).try();
+    unit_or_panicked(env.fs.write(exit_path.view(), exit_str.view())).try();
+    Ok(code)
+}
+
+// First numeric field after the "Pss:" label on one smaps line.
+pss_of = (line: str) i64 {
+    found: Res<i64> = None;
+    pieces ::= line.split(' ');
+    pieces.next();
+    loop((h) {
+        found.match({
+            Ok(_) => h.break(),
+            None  => pieces.next().match({
+                None   => h.break(),
+                Ok(pc) => (pc.len > 0).then(() {
+                    pc.parse_i64().match({
+                        Ok(v) => { found = Ok(v); },
+                        None  => {},
+                    });
+                }),
+            }),
+        });
+    });
+    found.match({
+        Ok(v) => v,
+        None  => 0,
+    })
+}
+
+main = (env: Env) Res<i32, Error> {
+    (env.argv.len < 5).then(() {
+        env.out.errorln(
+            "usage: fleet <fleetdir> <n> <procpattern> <cmd-template...>"
+        ).try();
+        Err(FleetError.Usage).try();
+    });
+
+    a ::= env.mem.alloc();
+    fleet   = ok_or(env.argv.get(1), AllocError.OutOfMemory).try();
+    n_str   = ok_or(env.argv.get(2), AllocError.OutOfMemory).try();
+    pattern = ok_or(env.argv.get(3), AllocError.OutOfMemory).try();
+
+    n: i64 = n_str.parse_i64().match({
+        Ok(v) => v,
+        None  => {
+            env.out.errorln("fleet: n is not a number: {}", n_str).try();
+            Err(FleetError.Usage).try()
+        },
+    });
+    (n < 1).then(() {
+        env.out.errorln("fleet: n must be >= 1").try();
+        Err(FleetError.Usage).try();
+    });
+
+    memlog_path = a.String("{}/mem.log", fleet).try();
+    env.fs.remove(memlog_path.view()).try();
+
+    // seed every workdir up front, same as before
+    i ::= 1;
+    loop(() { i <= n }, (h) {
+        dir  = a.String("{}/a{}", fleet, i).try();
+        qdir = sh_quote(a, dir.view()).try();
+        cmd  = a.String("bash {}/seed.sh {}", BENCH, qdir.view()).try();
+        r    = env.proc.run(a, "", cmd.view()).try();
+        (r.code != 0).then(() {
+            env.out.errorln("fleet: seed failed for {}", dir.view()).try();
+            Err(FleetError.Usage).try();
+        });
+        i = i + 1;
+    });
+
+    // one thread per agent
+    threads ::= a.Vec<Thread>();
+    i = 1;
+    loop(() { i <= n }, (h) {
+        idx: i64 = i;
+        t        = env.threads.spawn(a, () Res<i32, ThreadError> {
+            run_agent(env, fleet, idx)
+        }).try();
+        threads.add(t).try();
+        i = i + 1;
+    });
+
+    t0 = env.clock.unix().seconds_of();
+
+    // sampler: while any process answers to the pattern, record one
+    // line a second. The tick arena keeps /proc reads out of the log's
+    // arena; the log itself lives in `a` and is rewritten each tick, so
+    // mem.log is tail-able while the fleet runs, as it was under bash.
+    env.threads.sleep(2000);
+    log  ::= a.String().try();
+    peak ::= a.String().try();
+    peak_kb: i64 = 0;
+    pgrep        = a.String(
+        "pgrep -x {}",
+        sh_quote(a, pattern).try().view()
+    ).try();
+    go ::= true;
+    loop(() { go }, (h) {
+        tick ::= env.mem.alloc();
+        r   = env.proc.run(tick, "", pgrep.view()).try();
+        out = r.out.view();
+        (r.code != 0 || out.is_empty()).then(() { go = false; });
+        go.then(() {
+            np: i64     = 0;
+            rss_kb: i64 = 0;
+            pss_kb: i64 = 0;
+            lines ::= out.split('\n');
+            loop((hl) {
+                lines.next().match({
+                    None     => hl.break(),
+                    Ok(line) => (line.len > 0).then(() {
+                        np    = np + 1;
+                        statm = tick.String("/proc/{}/statm", line);
+                        statm.match({
+                            Ok(p)  => env.fs.read(tick, p.view()).match({
+                                Ok(content) => {
+                                    fields ::= content.view().split(' ');
+                                    fields.next();
+                                    fields.next().match({
+                                        Ok(res) => res.parse_i64().match({
+                                            Ok(pages) => { rss_kb = rss_kb + pages * 4; },
+                                            None      => {},
+                                        }),
+                                        None    => {},
+                                    });
+                                },
+                                Err(_)      => {},
+                            }),
+                            Err(_) => {},
+                        });
+                        smaps = tick.String("/proc/{}/smaps_rollup", line);
+                        smaps.match({
+                            Ok(p)  => env.fs.read(tick, p.view()).match({
+                                Ok(content) => {
+                                    rows ::= content.view().split('\n');
+                                    loop((hr) {
+                                        rows.next().match({
+                                            None    => hr.break(),
+                                            Ok(row) => row.starts_with("Pss:").then(() {
+                                                pss_kb = pss_kb + pss_of(row);
+                                            }),
+                                        });
+                                    });
+                                },
+                                Err(_)      => {},
+                            }),
+                            Err(_) => {},
+                        });
+                    }),
+                });
+            });
+            epoch = env.clock.unix().seconds_of();
+            rt    = rss_kb * 10 / 1024;
+            pt    = pss_kb * 10 / 1024;
+            line  = a.String(
+                "{} n={} rss={}.{}M pss={}.{}M\n",
+                epoch,
+                np,
+                rt / 10,
+                rt - rt / 10 * 10,
+                pt / 10,
+                pt - pt / 10 * 10
+            );
+            line.match({
+                Ok(l)  => {
+                    log.add_bytes(l.view());
+                    (rss_kb > peak_kb).then(() {
+                        peak_kb = rss_kb;
+                        a.String("{}", l.view()).match({
+                            Ok(c)  => { peak = c; },
+                            Err(_) => {},
+                        });
+                    });
+                    env.fs.write(memlog_path.view(), log.view());
+                },
+                Err(_) => {},
+            });
+        });
+        go.then(() { env.threads.sleep(1000); });
+    });
+
+    // every agent home before the sampler's last process is gone
+    threads.loop((h, t) {
+        r: Res<i32, ThreadError> = t.join();
+        r.match({
+            Ok(_)  => {},
+            Err(_) => { env.out.errorln(
+                "fleet: an agent thread failed"
+            ).try(); },
+        });
+    });
+    t1 = env.clock.unix().seconds_of();
+
+    pass: i64 = 0;
+    i         = 1;
+    loop(() { i <= n }, (h) {
+        dir = a.String("{}/a{}", fleet, i).try();
+        r   = env.proc.run(a, dir.view(), GO_TEST_CMD).try();
+        (r.code == 0).then(() { pass = pass + 1; });
+        i = i + 1;
+    });
+
+    (peak_kb == 0).then(() { peak = a.String("no-samples\n").try(); });
+    env.out.println(
+        "RESULT pass={}/{} wall={}s peak: {}",
+        pass,
+        n,
+        t1 - t0,
+        peak.view()
+    ).try();
+    Ok(0)
+}
