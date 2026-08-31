@@ -1,0 +1,1137 @@
+// agent.zen — OpenAI protocol, compaction, tool dispatch and the turn loop.
+// The conversation core is single-slot; CLI/fleet orchestration is separate.
+
+Vec = std.collections
+str, String = std.text
+Alloc, AllocError = std.mem
+FsError = std.env
+Range, loop = std.core
+HttpClient, HttpResponse, HttpError = std.net.http
+H2Client, H2Error = std.net.http2
+Jsons, JsonId, Json, write_text, Nest, obj, arr = std.json.json_write
+read, JsonFault = std.json.json_read
+ProcError = std.proc
+
+// ------------------------------------------------------------------
+// OpenAI request and response JSON
+// ------------------------------------------------------------------
+
+// One model tool invocation, kept beside its JSON representation.
+ToolCall* = {
+    id*:    str,
+    kind*:  str,
+    name*:  str,
+    args*:  str,
+}
+
+// One chat message. Exactly the fields the API contract echoes back.
+Msg* = {
+    role*:         str,
+    content*:      str,
+    tool_calls*:   Vec<ToolCall>,
+    tool_call_id*: str,
+}
+
+// One JSON-schema property for a tool parameter.
+ToolParam* = {
+    name*:        str,
+    description*: str,
+    ptype*:       str,
+}
+
+// One OpenAI chat-completions tool schema.
+ToolSchema* = {
+    kind*:        str,
+    name*:        str,
+    description*: str,
+    params*:      Vec<ToolParam>,
+    required*:    Vec<str>,
+}
+
+// ToolSchema is not field-for-field JSON: `params` becomes a name-keyed map
+// and `ptype` travels under the key `type`. Keep that schema policy here, but
+// leave punctuation, escaping, comma state and matching closers to std.json.
+write_tool_schema = (out :: String, t: ToolSchema) Res<(), AllocError> {
+    tool ::= obj(out).try();
+    tool.text("type", t.kind, out).try();
+    tool.key("function", out).try();
+    fun ::= obj(out).try();
+    fun.text("name", t.name, out).try();
+    fun.text("description", t.description, out).try();
+    fun.key("parameters", out).try();
+    parameters ::= obj(out).try();
+    parameters.key("properties", out).try();
+    properties ::= obj(out).try();
+    Range(0, t.params.len).loop((h, i) {
+        p = ok_or(t.params.get(i), AllocError.OutOfMemory).try();
+        properties.key(p.name, out).try();
+        property ::= obj(out).try();
+        property.text("description", p.description, out).try();
+        property.text("type", p.ptype, out).try();
+        property.close(out).try();
+    });
+    properties.close(out).try();
+    parameters.key("required", out).try();
+    required ::= arr(out).try();
+    Range(0, t.required.len).loop((h, i) {
+        r = ok_or(t.required.get(i), AllocError.OutOfMemory).try();
+        required.next(out).try();
+        write_text(r, out).try();
+    });
+    required.close(out).try();
+    parameters.text("type", "object", out).try();
+    parameters.close(out).try();
+    fun.close(out).try();
+    tool.close(out)
+}
+
+// One tool-call argument bundle, decoded from the model's JSON.
+ToolArgs* = {
+    cmd*: str,
+    path*: str,
+    content*: str,
+    old_string*: str,
+    new_string*: str,
+}
+
+// Build the chat-completions request body.  Stream is omitted when false
+// so the non-streaming JSON bytes stay the frozen conformance baseline.
+// Punctuation goes through std.json's Nest: it owns the comma rule and
+// the matching closer, so no caller writes either by hand.
+build_request* = (
+    a                : Alloc,
+    msgs             : Vec<Msg>,
+    model            : str,
+    stream           : bool,
+    reasoning_effort : str
+)
+                 Res<String, AllocError> {
+    out  ::= a.String().try();
+    root ::= obj(out).try();
+    root.text("model", model, out).try();
+    root.key("messages", out).try();
+    ms ::= arr(out).try();
+    msgs.loop((h, m) {
+        ms.next(out).try();
+        write_msg(out, m).try();
+    });
+    ms.close(out).try();
+    root.key("tools", out).try();
+    write_tools(a, out).try();
+    reasoning_effort.is_empty().match({
+        true  => {},
+        false => root.text("reasoning_effort", reasoning_effort, out).try(),
+    });
+    stream.then(() {
+        root.key("stream", out).try();
+        out.add_bytes("true").try();
+    });
+    root.close(out).try();
+    Ok(out)
+}
+
+write_msg = (out :: String, m: Msg) Res<(), AllocError> {
+    msg ::= obj(out).try();
+    msg.text("role", m.role, out).try();
+    m.content.is_empty().match({
+        true  => {},
+        false => msg.text("content", m.content, out).try(),
+    });
+    (m.tool_calls.len > 0).then(() {
+        msg.key("tool_calls", out).try();
+        tcs ::= arr(out).try();
+        m.tool_calls.loop((h, tc) {
+            tcs.next(out).try();
+            call ::= obj(out).try();
+            call.text("id", tc.id, out).try();
+            call.text("type", tc.kind, out).try();
+            call.key("function", out).try();
+            fun ::= obj(out).try();
+            fun.text("name", tc.name, out).try();
+            fun.text("arguments", tc.args, out).try();
+            fun.close(out).try();
+            call.close(out).try();
+        });
+        tcs.close(out).try();
+    });
+    m.tool_call_id.is_empty().match({
+        true  => {},
+        false => msg.text("tool_call_id", m.tool_call_id, out).try(),
+    });
+    msg.close(out)
+}
+
+// Frozen tool schemas, built as native records and serialized without spaces.
+write_tools = (a: Alloc, out :: String) Res<(), AllocError> {
+    tools ::= a.Vec<ToolSchema>();
+
+    bash_params ::= a.Vec<ToolParam>();
+    bash_params.add(ToolParam(
+        name:        "cmd",
+        description: "the command",
+        ptype:       "string"
+    )).try();
+    bash_req ::= a.Vec<str>();
+    bash_req.add("cmd").try();
+    tools.add(ToolSchema(
+        kind:        "function",
+        name:        "bash",
+        description: "Run a shell command in the working directory.",
+        params:      bash_params,
+        required:    bash_req
+    )).try();
+
+    read_params ::= a.Vec<ToolParam>();
+    read_params.add(ToolParam(
+        name:        "path",
+        description: "relative path",
+        ptype:       "string"
+    )).try();
+    read_req ::= a.Vec<str>();
+    read_req.add("path").try();
+    tools.add(ToolSchema(
+        kind:        "function",
+        name:        "read",
+        description: "Read a file.",
+        params:      read_params,
+        required:    read_req
+    )).try();
+
+    write_params ::= a.Vec<ToolParam>();
+    write_params.add(ToolParam(
+        name:        "content",
+        description: "full contents",
+        ptype:       "string"
+    )).try();
+    write_params.add(ToolParam(
+        name:        "path",
+        description: "relative path",
+        ptype:       "string"
+    )).try();
+    write_req ::= a.Vec<str>();
+    write_req.add("path").try();
+    write_req.add("content").try();
+    tools.add(ToolSchema(
+        kind:        "function",
+        name:        "write",
+        description: "Write a file, replacing it entirely.",
+        params:      write_params,
+        required:    write_req
+    )).try();
+
+    edit_params ::= a.Vec<ToolParam>();
+    edit_params.add(ToolParam(
+        name:        "new_string",
+        description: "replacement text",
+        ptype:       "string"
+    )).try();
+    edit_params.add(ToolParam(
+        name:        "old_string",
+        description: "exact text to replace",
+        ptype:       "string"
+    )).try();
+    edit_params.add(ToolParam(
+        name:        "path",
+        description: "relative path",
+        ptype:       "string"
+    )).try();
+    edit_req ::= a.Vec<str>();
+    edit_req.add("path").try();
+    edit_req.add("old_string").try();
+    edit_req.add("new_string").try();
+    tools.add(ToolSchema(
+        kind:        "function",
+        name:        "edit",
+        description: "Replace an exact string in a file. The old string must appear exactly once.",
+        params:      edit_params,
+        required:    edit_req
+    )).try();
+
+    ts ::= arr(out).try();
+    tools.loop((h, t) {
+        ts.next(out).try();
+        write_tool_schema(out, t).try();
+    });
+    ts.close(out)
+}
+
+// Foreign error sets used by this module.
+ApiError* = {
+    code*: i64,
+    msg*:  str,
+}
+HttpFault* = Status(i32) | Transport(str) | Api(ApiError)
+ArgMissing* = { field*: str }
+ArgBad*     = { field*: str }
+Fault* = AllocError
+    | FsError
+    | JsonFault
+    | HttpFault
+    | ArgMissing
+    | ArgBad
+    | IoError
+    | ProcError
+    | HttpError
+
+// Extract the string value of a field, returning the empty string when the
+// field is missing or not a JSON string.
+field_or_empty = (tree :: Jsons, node: JsonId, name: str) str {
+    tree.field(node, name).match({
+        Ok(v) => tree.text(v).match({ Ok(s) => s, None => "" }),
+        None  => "",
+    })
+}
+
+// Build an HTTP API fault from a parsed `{error: {...}}` node.  The `code`
+// field arrives as a JSON number or a string depending on the provider, so
+// both Json.Num (the lexeme) and Json.Text are accepted.
+api_fault = (tree :: Jsons, err: JsonId) Fault {
+    code_text = tree.field(err, "code").match({
+        Ok(n) => tree.at(n).match({
+            Json.Num(lex) => lex,
+            Json.Text(s)  => s,
+            _             => "",
+        }),
+        None  => "",
+    });
+    code      = code_text.parse_i64().match({ Ok(v) => v, None => 0 });
+    msg       = tree.field(err, "message").match({
+        Ok(n) => tree.text(n).match({ Ok(s) => s, None => "" }),
+        None  => "",
+    });
+    HttpFault.Api(ApiError(code: code, msg: msg))
+}
+
+// Parse the model's non-streaming reply into one assistant message.
+// Body-level errors (HTTP 200 carrying {error:...}) are returned as
+// Fault.HttpFault(ApiError(...)) so the caller can retry 429s. The response
+// has two wrapper levels (`choices[0].message`) and flattens each nested
+// `function`, so this part is JSON-shape policy rather than record decoding.
+parse_response* = (a: Alloc, text: str) Res<Msg, Fault> {
+    tree ::= a.Jsons();
+    root = read(a, tree, text).try();
+
+    tree.field(root, "error").match({
+        Ok(err) => Err(api_fault(tree, err)).try(),
+        None    => {},
+    });
+
+    choices  = ok_or(
+        tree.field(root, "choices"),
+        JsonFault.Unexpected(0)
+    ).try();
+    choice0  = ok_or(tree.item(choices, 0), JsonFault.Unexpected(0)).try();
+    msg_node = ok_or(
+        tree.field(choice0, "message"),
+        JsonFault.Unexpected(0)
+    ).try();
+
+    role    = tree.field(msg_node, "role").match({
+        Ok(r) => tree.text(r).match({ Ok(s) => s, None => "assistant" }),
+        None  => "assistant",
+    });
+    content = tree.field(msg_node, "content").match({
+        Ok(c) => tree.text(c).match({ Ok(s) => s, None => "" }),
+        None  => "",
+    });
+
+    tcs ::= a.Vec<ToolCall>();
+    tree.field(msg_node, "tool_calls").match({
+        Ok(arr) => {
+            tree.at(arr).match({
+                Json.Arr(run) => {
+                    Range(0, run.len).loop((h, i) {
+                        tc_node = ok_or(
+                            tree.item(arr, i),
+                            JsonFault.Unexpected(0)
+                        ).try();
+                        id      = tree.field(tc_node, "id").match({
+                            Ok(v) => tree.text(
+                                v
+                            ).match({ Ok(s) => s, None => "" }),
+                            None  => "",
+                        });
+                        kind    = tree.field(tc_node, "type").match({
+                            Ok(v) => tree.text(
+                                v
+                            ).match({ Ok(s) => s, None => "function" }),
+                            None  => "function",
+                        });
+                        fn_node = ok_or(
+                            tree.field(tc_node, "function"),
+                            JsonFault.Unexpected(0)
+                        ).try();
+                        name    = tree.field(fn_node, "name").match({
+                            Ok(v) => tree.text(
+                                v
+                            ).match({ Ok(s) => s, None => "" }),
+                            None  => "",
+                        });
+                        args    = tree.field(fn_node, "arguments").match({
+                            Ok(v) => tree.text(
+                                v
+                            ).match({ Ok(s) => s, None => "{}" }),
+                            None  => "{}",
+                        });
+                        tcs.add(ToolCall(
+                            id: id,
+                            kind: kind,
+                            name: name,
+                            args: args
+                        )).try();
+                    });
+                },
+                _             => {},
+            });
+        },
+        None    => {},
+    });
+
+    Ok(Msg(role: role, content: content, tool_calls: tcs, tool_call_id: ""))
+}
+
+// Decode one tool-call argument object; missing fields become "".
+parse_tool_args* = (a: Alloc, json: str) Res<ToolArgs, Fault> {
+    tree ::= a.Jsons();
+    root = read(a, tree, json).try();
+    out ::= ToolArgs(
+        cmd: "",
+        path: "",
+        content: "",
+        old_string: "",
+        new_string: ""
+    );
+    @meta(out: ToolArgs).fields().loop((h, field) {
+        out.at(field) = field_or_empty(tree, root, field.name);
+    });
+    Ok(out)
+}
+
+// Constants frozen by the v2 contract.
+BUDGET*:       usize = 120000
+KEEP_TAIL*:    usize = 6
+TOOL_KEEP*:    usize = 500
+MAX_TURNS*:    usize = 20
+MAX_ATTEMPTS*: usize = 9
+TOOL_CAP*:     usize = 30000
+LOG_ARG_CAP*:  usize = 120
+MAX_BACKOFF*:  u64   = 30
+
+COMPACT_MARK*:   str = "[compacted: earlier turns removed]"
+COMPACT_SUFFIX*: str = "...[compacted]"
+TRUNC_SUFFIX*:   str = "...[truncated]"
+
+DEFAULT_URL*:   str = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_MODEL*: str = "stealth/ox-alpha"
+SYSTEM_PROMPT*: str = "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
+
+// Shared agent state for one conversation.
+Agent* = {
+    alloc*: Alloc,
+    env*:   Env,
+    cwd*:   str,
+    url*:   str,
+    key*:   str,
+    model*: str,
+    reasoning_effort*: str,
+    use_h2*: bool,
+}
+
+// ------------------------------------------------------------------
+// Request / model call
+// ------------------------------------------------------------------
+
+auth_header = (a: Alloc, key: str) Res<String, AllocError> {
+    a.String("Authorization: Bearer {}", key).try()
+}
+
+backoff_ms = (attempt: usize) u64 {
+    cap     = MAX_BACKOFF * 1000;
+    ms: u64 = 1000;
+    Range(0, attempt).loop((h, i) {
+        ms = (ms * 2 > cap).match({ true => cap, false => ms * 2 });
+    });
+    ms
+}
+
+// Absent HTTP/2 connection, typed (a bare None cannot infer the payload).
+no_h2 = () Res<H2Client> { None }
+
+// One POST over plain HTTP/1.1 (the only transport for http URLs, the
+// fallback for https when HTTP/2 is unavailable).
+http1_post = (ag :: Agent, headers: Vec<str>, body: str)
+             Res<HttpResponse, HttpFault> {
+    client = ag.env.net.http(ag.alloc);
+    client.post(ag.alloc, ag.url, headers, body).match({
+        Ok(resp)                    => Ok(resp),
+        Err(HttpError.Status(code)) => Err(HttpFault.Status(code)),
+        Err(_)                      => Err(HttpFault.Transport(
+            "transport failure"
+        )),
+    })
+}
+
+// One POST attempt over the best available transport.  A live HTTP/2
+// connection (https URLs) goes first; a transport-level H2 failure
+// drops the connection and falls back to HTTP/1.1 for this call.  An
+// answered error status keeps the connection and surfaces as
+// HttpFault.Status, exactly like the HTTP/1.1 path.  The response is
+// normalized to HttpResponse so the caller has one handling block.
+attempt_post = (ag :: Agent, h2 :: Res<H2Client>, headers: Vec<str>, body: str)
+               Res<HttpResponse, HttpFault> {
+    h2.match({
+        Ok(c0) => {
+            c ::= c0;
+            c.post(ag.alloc, headers, body).match({
+                Ok(r)                     => {
+                    h2 = Ok(c);   // keep the advanced stream state
+                    Ok(HttpResponse(status: r.status, body: r.body))
+                },
+                Err(H2Error.Status(code)) => {
+                    h2 = Ok(c);   // the response arrived; connection is sound
+                    Err(HttpFault.Status(code))
+                },
+                Err(_)                    => {
+                    c.close(ag.alloc);   // best-effort cleanup of the dead conn
+                    h2 = None;
+                    http1_post(ag, headers, body)
+                },
+            })
+        },
+        None   => http1_post(ag, headers, body),
+    })
+}
+
+// POST the current history, retrying transient failures.  Returns the
+// assistant message on success.  `h2` is the reusable HTTP/2 connection
+// for https URLs; it is None for http URLs and after an H2 failure.
+call_model* = (
+    ag   :: Agent,
+    h2   :: Res<H2Client>,
+    msgs : Vec<Msg>
+) Res<Msg, Fault> {
+    body = build_request(
+        ag.alloc,
+        msgs,
+        ag.model,
+        false,
+        ag.reasoning_effort
+    ).try();
+    auth = auth_header(ag.alloc, ag.key).try();
+
+    reply: Res<Msg> = None;
+    Range(0, MAX_ATTEMPTS).loop((h, attempt) {
+        headers ::= ag.alloc.Vec<str>();
+        headers.add(auth.view()).try();
+        headers.add("Content-Type: application/json").try();
+
+        attempt_post(ag, h2, headers, body.view()).match({
+            Ok(resp)                    => {
+                (resp.status >= 200 && resp.status < 300).match({
+                    false => {
+                        (resp.status != 429 && resp.status < 500).then(() {
+                            Err(HttpFault.Status(resp.status)).try();
+                        });
+                    },
+                    true  => {
+                        parse_response(ag.alloc, resp.body.view()).match({
+                            Err(HttpFault(hf)) => hf.match({
+                                Api(info)    => {
+                                    (info.code != 429).then(() {
+                                        Err(HttpFault.Api(info)).try();
+                                    });
+                                },
+                                Status(s)    => Err(HttpFault.Status(s)).try(),
+                                Transport(t) => Err(HttpFault.Transport(
+                                    t
+                                )).try(),
+                            }),
+                            Err(JsonFault(_))  => {
+                                // Malformed or unexpected response body:
+                                // retry like a transient API fault.
+                            },
+                            Err(e)             => Err(e).try(),
+                            Ok(m)              => { reply = Ok(m); h.break(); },
+                        });
+                    },
+                });
+            },
+            Err(HttpFault.Status(code)) => {
+                (code != 429 && code < 500).then(() {
+                    Err(HttpFault.Status(code)).try();
+                });
+            },
+            Err(_)                      => {
+                // Transport-level failure (connect, TLS, send, recv, decode):
+                // always retry with backoff.
+            },
+        });
+
+        (attempt + 1 < MAX_ATTEMPTS).then(() {
+            ag.env.threads.sleep(backoff_ms(attempt));
+        });
+    });
+    reply.match({
+        None  => Err(HttpFault.Transport("retries exhausted")),
+        Ok(m) => Ok(m),
+    })
+}
+
+// ------------------------------------------------------------------
+// Compaction (F5 / R7.2)
+// ------------------------------------------------------------------
+
+msg_size = (m: Msg) usize {
+    n ::= m.content.len;
+    m.tool_calls.loop((h, tc) { n = n + tc.name.len + tc.args.len; });
+    n
+}
+
+total_size = (msgs: Vec<Msg>) usize {
+    n ::= 0;
+    msgs.loop((h, m) { n = n + msg_size(m); });
+    n
+}
+
+// Cap a string to its first `limit` bytes plus a suffix.
+cap = (a: Alloc, s: str, limit: usize, suffix: str) Res<str, AllocError> {
+    (s.len <= limit).match({
+        true  => Ok(s),
+        false => {
+            out ::= a.String().try();
+            out.add_bytes(s.slice(0, limit)).try();
+            out.add_bytes(suffix).try();
+            Ok(out.view())
+        },
+    })
+}
+
+// Copy a string into arena `a`.  Empty strings borrow nothing, so they
+// are returned as-is.
+dup_str = (a: Alloc, s: str) Res<str, AllocError> {
+    (s.len == 0).match({
+        true  => Ok(s),
+        false => {
+            out ::= a.String().try();
+            out.add_bytes(s).try();
+            Ok(out.view())
+        },
+    })
+}
+
+// Deep-copy a message into arena `a`.  Used to keep a reply parsed in a
+// per-turn scratch arena alive in the long-lived conversation arena.
+dup_msg = (a: Alloc, m: Msg) Res<Msg, AllocError> {
+    tcs ::= a.Vec<ToolCall>();
+    m.tool_calls.loop((h, tc) {
+        tcs.add(ToolCall(
+            id:   dup_str(a, tc.id).try(),
+            kind: dup_str(a, tc.kind).try(),
+            name: dup_str(a, tc.name).try(),
+            args: dup_str(a, tc.args).try()
+        )).try();
+    });
+    Ok(Msg(
+        role: dup_str(a, m.role).try(),
+        content: dup_str(a, m.content).try(),
+        tool_calls: tcs,
+        tool_call_id: dup_str(a, m.tool_call_id).try()
+    ))
+}
+
+// Pure function: bound the conversation's budget.  Step 1 truncates all
+// tool results and assistant tool-call arguments older than the last six
+// messages, unconditionally.  Step 2 drops the oldest (assistant, tool*)
+// turn groups after the first user message, inserting one marker.
+compact* = (a: Alloc, msgs: Vec<Msg>) Res<Vec<Msg>, AllocError> {
+    out ::= a.Vec<Msg>();
+    msgs.loop((h, m) { out.add(m).try(); });
+
+    tail = (out.len > KEEP_TAIL).match({ true => out.len - KEEP_TAIL, false => 0 });
+    Range(0, tail).loop((h, i) {
+        truncate_tool(a, out, i).try();
+        truncate_assistant_args(a, out, i).try();
+    });
+
+    (total_size(out) <= BUDGET).match({
+        true  => Ok(out),
+        false => compact_drop(a, out),
+    })
+}
+
+// A string is already capped when it ends with the suffix and is no
+// longer than a capped value can be — capping it again would allocate
+// an identical copy every turn.
+already_capped = (s: str, limit: usize, suffix: str) bool {
+    s.len <= limit + suffix.len && s.ends_with(suffix)
+}
+
+truncate_tool = (a: Alloc, msgs :: Vec<Msg>, i: usize) Res<(), AllocError> {
+    m = ok_or(msgs.get(i), AllocError.OutOfMemory).try();
+    m.role.eq("tool").match({
+        false => Ok(()),
+        true  => {
+            already_capped(m.content, TOOL_KEEP, COMPACT_SUFFIX).match({
+                true  => Ok(()),
+                false => {
+                    capped = cap(a, m.content, TOOL_KEEP, COMPACT_SUFFIX).try();
+                    msgs.set(
+                        i,
+                        Msg(
+                            role: m.role,
+                            content: capped,
+                            tool_calls: m.tool_calls,
+                            tool_call_id: m.tool_call_id
+                        )
+                    ).match({
+                        Ok(_) => {},
+                        None  => Err(AllocError.OutOfMemory).try(),
+                    });
+                    Ok(())
+                },
+            })
+        },
+    })
+}
+
+truncate_assistant_args = (a: Alloc, msgs :: Vec<Msg>, i: usize)
+                          Res<(), AllocError> {
+    m = ok_or(msgs.get(i), AllocError.OutOfMemory).try();
+    m.role.eq("assistant").match({
+        false => Ok(()),
+        true  => {
+            any_big ::= false;
+            m.tool_calls.loop((h, tc) {
+                (tc.args.len > TOOL_KEEP
+                    && !already_capped(tc.args, TOOL_KEEP, COMPACT_SUFFIX))
+                    .then(() { any_big = true; });
+            });
+            any_big.match({
+                false => Ok(()),
+                true  => {
+                    new_tcs ::= a.Vec<ToolCall>();
+                    m.tool_calls.loop((h, tc) {
+                        new_args = cap(
+                            a,
+                            tc.args,
+                            TOOL_KEEP,
+                            COMPACT_SUFFIX
+                        ).try();
+                        new_tcs.add(ToolCall(
+                            id: tc.id,
+                            kind: tc.kind,
+                            name: tc.name,
+                            args: new_args
+                        )).try();
+                    });
+                    msgs.set(
+                        i,
+                        Msg(
+                            role: m.role,
+                            content: m.content,
+                            tool_calls: new_tcs,
+                            tool_call_id: m.tool_call_id
+                        )
+                    ).match({
+                        Ok(_) => {},
+                        None  => Err(AllocError.OutOfMemory).try(),
+                    });
+                    Ok(())
+                },
+            });
+        },
+    })
+}
+
+compact_drop = (a: Alloc, msgs :: Vec<Msg>) Res<Vec<Msg>, AllocError> {
+    start      ::= 2;
+    has_marker ::= (start < msgs.len) && ok_or(msgs.get(start), AllocError.OutOfMemory).try().content.eq(COMPACT_MARK);
+    i          ::= start;
+    has_marker.then(() { i = start + 1; });
+    removed ::= false;
+
+    loop(() {
+        (total_size(
+            msgs
+        ) > BUDGET) && (msgs.len > KEEP_TAIL) && (i < msgs.len - KEEP_TAIL)
+    }, (h) {
+        m = ok_or(msgs.get(i), AllocError.OutOfMemory).try();
+        m.role.eq("assistant").match({
+            true  => {
+                j ::= i + 1;
+                loop(() {
+                    (j < msgs.len) && ok_or(msgs.get(j), AllocError.OutOfMemory).try().role.eq("tool")
+                }, (h2) {
+                    j = j + 1;
+                });
+                (j > msgs.len - KEEP_TAIL).match({
+                    true  => h.break(),
+                    false => {
+                        Range(0, j - i).loop((h3, k) {
+                            msgs.take(i).match({
+                                Ok(_) => {},
+                                None  => Err(AllocError.OutOfMemory).try(),
+                            });
+                        });
+                        removed = true;
+                    },
+                });
+            },
+            false => h.break(),
+        });
+    });
+
+    (removed && !has_marker).match({
+        true  => insert_marker(a, msgs, start),
+        false => Ok(msgs),
+    })
+}
+
+insert_marker = (
+    a    : Alloc,
+    msgs : Vec<Msg>,
+    at   : usize
+) Res<Vec<Msg>, AllocError> {
+    out ::= a.Vec<Msg>();
+    msgs.loop((h, i, m) {
+        (i == at).then(() {
+            out.add(Msg(
+                role: "user",
+                content: COMPACT_MARK,
+                tool_calls: a.Vec<ToolCall>(),
+                tool_call_id: ""
+            )).try();
+        });
+        out.add(m).try();
+    });
+    Ok(out)
+}
+
+// ------------------------------------------------------------------
+// Tool dispatch
+// ------------------------------------------------------------------
+
+// Confine read/write/edit to the workdir: reject absolute paths and any
+// ".." component before joining.  bash stays unconfined by design.
+safe_join* = (a: Alloc, cwd: str, path: str) Res<str, Fault> {
+    (!path.is_empty()).ensure(ArgBad(field: "empty path")).try();
+    (path.index(0) != '/').ensure(ArgBad(field: "absolute path")).try();
+
+    // Walk the '/'-pieces with the Split cursor: O(path) in one pass,
+    // where Split.at would rescan from the first byte per piece.
+    parts ::= path.split('/');
+    bad   ::= false;
+    loop((h) {
+        parts.next().match({
+            Ok(p) => p.eq("..").then(() { bad = true; h.break(); }),
+            None  => h.break(),
+        });
+    });
+    (!bad).ensure(ArgBad(field: "path escapes workdir")).try();
+
+    out = join_path(a, cwd, path).try();
+    Ok(out.view())
+}
+
+run_bash_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
+    r = ag.env.proc.run(ag.alloc, ag.cwd, a.cmd).try();
+    out ::= r.out;
+    (r.err.len() > 0).then(() { out.add_bytes(r.err.view()).try(); });
+    (r.code != 0).match({
+        true  => {
+            tagged ::= ag.alloc.String("exit {}\n{}", r.code, out.view()).try();
+            Ok(tagged)
+        },
+        false => Ok(out),
+    })
+}
+
+read_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
+    p    = safe_join(ag.alloc, ag.cwd, a.path).try();
+    text = ag.env.fs.read(ag.alloc, p).match({
+        Ok(s)  => s,
+        Err(e) => {
+            msg = fs_message(e);
+            ag.alloc.String("error: {}", msg).try()
+        },
+    });
+    Ok(text)
+}
+
+write_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
+    p    = safe_join(ag.alloc, ag.cwd, a.path).try();
+    text = ag.env.fs.write(p, a.content).match({
+        Ok(_)  => ag.alloc.String("wrote {}", a.path).try(),
+        Err(e) => {
+            msg = fs_message(e);
+            ag.alloc.String("error: {}", msg).try()
+        },
+    });
+    Ok(text)
+}
+
+edit_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
+    p    = safe_join(ag.alloc, ag.cwd, a.path).try();
+    text = ag.env.fs.read(ag.alloc, p).match({
+        Ok(s)  => s,
+        Err(e) => {
+            msg = fs_message(e);
+            ag.alloc.String("error: {}", msg).try()
+        },
+    });
+
+    count = count_substr(text.view(), a.old_string);
+    count.match({
+        0 => {
+            out ::= ag.alloc.String("error: old_string not found").try();
+            Ok(out)
+        },
+        1 => {
+            replaced = replace_once(
+                ag.alloc,
+                text.view(),
+                a.old_string,
+                a.new_string
+            ).try();
+            ag.env.fs.write(p, replaced.view()).match({
+                Ok(_)  => ag.alloc.String("edited {}", a.path).try(),
+                Err(e) => {
+                    msg = fs_message(e);
+                    ag.alloc.String("error: {}", msg).try()
+                },
+            })
+        },
+        _ => {
+            out ::= ag.alloc.String(
+                "error: old_string is not unique ({} matches)",
+                count
+            ).try();
+            Ok(out)
+        },
+    })
+}
+
+count_substr = (haystack: str, needle: str) usize {
+    n ::= 0;
+    (needle.len > 0).then(() {
+        at ::= 0;
+        loop(at + needle.len <= haystack.len, (h) {
+            haystack.slice(at, haystack.len).starts_with(needle).match({
+                true  => {
+                    n  = n + 1;
+                    at = at + needle.len;
+                },
+                false => { at = at + 1; },
+            });
+        });
+    });
+    n
+}
+
+replace_once = (a: Alloc, haystack: str, needle: str, replacement: str)
+               Res<String, AllocError> {
+    out   ::= a.String().try();
+    at    ::= 0;
+    found ::= false;
+    loop(at < haystack.len, (h) {
+        (!found && haystack.slice(at, haystack.len).starts_with(needle)).match({
+            true  => {
+                out.add_bytes(replacement).try();
+                at    = at + needle.len;
+                found = true;
+            },
+            false => {
+                out.add_byte(haystack.index(at)).try();
+                at = at + 1;
+            },
+        });
+    });
+    Ok(out)
+}
+
+// Human-readable name for an FsError, matching the model-facing strings.
+fs_message = (e: FsError) str {
+    e.match({
+        NotFound    => "file not found",
+        Denied      => "permission denied",
+        IsDir       => "is a directory",
+        Exists      => "already locked",
+        Failed      => "read/write failed",
+        OutOfMemory => "out of memory",
+    })
+}
+
+// Execute one tool call and return the string the model sees.  Malformed
+// argument JSON is an in-band error, not a crash: the model can retry with
+// corrected arguments.
+dispatch* = (ag :: Agent, name: str, args_json: str) Res<String, Fault> {
+    parse_tool_args(ag.alloc, args_json).match({
+        Ok(a)  => dispatch_tool(ag, name, a),
+        Err(_) => {
+            msg ::= ag.alloc.String(
+                "error: malformed arguments for {}",
+                name
+            ).try();
+            Ok(msg)
+        },
+    })
+}
+
+dispatch_tool = (ag :: Agent, name: str, a: ToolArgs) Res<String, Fault> {
+    raw: Res<String, Fault> = Ok(
+        ag.alloc.String("unknown tool {}", name).try()
+    );
+    name.eq("bash").then(() { raw = run_bash_tool(ag, a); });
+    name.eq("read").then(() { raw = read_tool(ag, a); });
+    name.eq("write").then(() { raw = write_tool(ag, a); });
+    name.eq("edit").then(() { raw = edit_tool(ag, a); });
+
+    raw.match({
+        Ok(s)          => Ok(s),
+        Err(ArgBad(b)) => {
+            msg ::= ag.alloc.String(
+                "error: invalid argument for {} ({})",
+                name,
+                b.field
+            ).try();
+            Ok(msg)
+        },
+        Err(_)         => {
+            msg ::= ag.alloc.String("error: {} failed", name).try();
+            Ok(msg)
+        },
+    })
+}
+
+// ------------------------------------------------------------------
+// Agent loop
+// ------------------------------------------------------------------
+
+parse_kb = (text: str, prefix: str) f64 {
+    text.find(prefix).match({
+        Ok(i) => {
+            at ::= i + prefix.len;
+            n  ::= 0.0;
+            loop(
+                at < text.len && text.index(at).is_space(),
+                (h) { at = at + 1; }
+            );
+            loop(at < text.len && text.index(at).is_digit(), (h) {
+                n  = n * 10.0 + (text.index(at) - '0').to_i32().to_f64();
+                at = at + 1;
+            });
+            n
+        },
+        None  => 0.0,
+    })
+}
+
+report_mem = (env: Env, log :: String) Res<(), Fault> {
+    env.fs.read(env.mem.alloc(), "/proc/self/smaps_rollup").match({
+        Ok(t)  => {
+            rss = parse_kb(t.view(), "Rss:");
+            pss = parse_kb(t.view(), "Pss:");
+            log.fmt(
+                "[mem] RSS={}M PSS={}M\n",
+                rss / 1024.0,
+                pss / 1024.0
+            ).try();
+            Ok(())
+        },
+        Err(_) => Ok(()),
+    })
+}
+
+run_agent* = (ag :: Agent, prompt: str, out :: String, log :: String)
+             Res<i32, Fault> {
+    msgs ::= ag.alloc.Vec<Msg>();
+    msgs.add(Msg(
+        role: "system",
+        content: SYSTEM_PROMPT,
+        tool_calls: ag.alloc.Vec<ToolCall>(),
+        tool_call_id: ""
+    )).try();
+    msgs.add(Msg(
+        role: "user",
+        content: prompt,
+        tool_calls: ag.alloc.Vec<ToolCall>(),
+        tool_call_id: ""
+    )).try();
+
+    // HTTP/2 for https URLs: one connection, reused across turns and
+    // passed into every call_model.  A failed negotiation leaves it
+    // absent, so those calls use HTTP/1.1.
+    h2 ::= no_h2();
+    (ag.use_h2 && ag.url.starts_with("https://")).then(() {
+        H2Client.connect(ag.alloc, ag.url).match({
+            Ok(c)  => { h2 = Ok(c); },
+            Err(_) => {},
+        });
+    });
+
+    code ::= 1;
+    loop((h, turn) {
+        (turn >= MAX_TURNS).then(() { h.break(); });
+
+        // Per-turn scratch arena: the request body, HTTP buffers, JSON
+        // tree and raw tool output all die here at scope exit (RAII
+        // drop), instead of accumulating in the conversation arena.
+        // Only the deep-copied reply and capped tool results cross into
+        // `ag.alloc`.
+        scratch ::= ag.env.mem.alloc();
+        sag = Agent(
+            alloc: scratch,
+            env:   ag.env,
+            cwd:   ag.cwd,
+            url:   ag.url,
+            key:   ag.key,
+            model: ag.model,
+            reasoning_effort: ag.reasoning_effort,
+            use_h2: ag.use_h2
+        );
+
+        msgs          = compact(ag.alloc, msgs).try();
+        model_started = sag.env.clock.since_start().ns;
+        model_reply   = call_model(sag, h2, msgs).try();
+        model_ms      = (
+            sag.env.clock.since_start().ns - model_started
+        ) / 1000000;
+        log.fmt("[model] turn={} wall={}ms\n", turn + 1, model_ms).try();
+        reply = dup_msg(ag.alloc, model_reply).try();
+        msgs.add(reply).try();
+
+        (reply.tool_calls.len == 0).then(() {
+            out.add_bytes(reply.content).try();
+            out.add_byte('\n').try();
+            code = 0;
+            h.break();
+        });
+
+        reply.tool_calls.loop((h2, tc) {
+            result  = dispatch(sag, tc.name, tc.args).try();
+            display = cap(scratch, tc.args, LOG_ARG_CAP, TRUNC_SUFFIX).try();
+            log.fmt(
+                "· {}({}) -> {} bytes\n",
+                tc.name,
+                display,
+                result.len()
+            ).try();
+            capped = cap(scratch, result.view(), TOOL_CAP, TRUNC_SUFFIX).try();
+            msgs.add(Msg(
+                role: "tool",
+                content: dup_str(ag.alloc, capped).try(),
+                tool_calls: ag.alloc.Vec<ToolCall>(),
+                tool_call_id: dup_str(ag.alloc, tc.id).try()
+            )).try();
+
+        });
+    });
+
+    (code == 1).then(() { log.add_bytes("turn limit\n").try(); });
+    h2.match({
+        Ok(c) => { c.close(ag.alloc); },
+        None  => {},
+    });
+    report_mem(ag.env, log).try();
+    Ok(code)
+}

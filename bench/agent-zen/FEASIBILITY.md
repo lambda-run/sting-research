@@ -1,4 +1,10 @@
-# agent-zen — Feasibility Report
+# agent-zen — Historical Feasibility Report (Superseded)
+
+> This report records the original Stage 4 blocker analysis. It is no longer
+> the current status: Zen now has native process, TCP/TLS, HTTP/1.1, HTTP/2,
+> and thread floors, and `src/agent.zen` is a working implementation. The
+> current gates are `./build.sh`, `./test_offline.sh`, and the repository's
+> conformance validator.
 
 **Verdict: NOT FEASIBLE at the current language maturity. Two independent hard walls, no escape hatch.**
 
