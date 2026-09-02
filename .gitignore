@@ -1,68 +1,67 @@
-# build artifacts / dep caches
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and language caches
+*.log
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+
+# Build artifacts and dependency caches
 bench/agent-rs/target/
 bench/agent-ml/_build/
 bench/agent-ex/_build/
 bench/agent-ex/deps/
+bench/agent-pony/bin/
 bench/agent-pony/_corral/
 bench/agent-pony/_repos/
-bench/agent-pony/bin/
-# built binaries (rebuildable from source)
+bench/agent-nim/nimcache/
+bench/agent-zig/.zig-cache/
+bench/agent-zig/zig-out/
+bench/agent-zen/build/
+
+# Rebuildable binaries and generated sources
 bench/fleet
 bench/fleet.c
-bench/agent-go/minagent
-bench/agent-go/minagent2
-bench/agent-c/minagent-c
-bench/agent-c/test-c
-bench/agent-ml/minagent-ml
-bench/agent-ex/minagent-ex
-# run scratch: fleets, workdirs, captures, logs
-bench/runs/
-bench/conformance/work-*
-bench/conformance/cap-*
-bench/conformance/vcap-*
-bench/conformance/vwork-*
-bench/conformance/vw
-bench/conformance/vc
-bench/conformance/out-*
-bench/conformance/.lock
-*.log
-__pycache__/
-.claude/worktrees/
-
-# --- built agent binaries (rebuildable from source) ---
 bench/agent-go/agent-go
 bench/agent-go/minimal
 bench/agent-go/minagent
 bench/agent-go/minagent2
-bench/agent-rs/target/
 bench/agent-c/minagent-c
 bench/agent-c/test-c
 bench/agent-ml/minagent-ml
-bench/agent-ml/_build/
 bench/agent-ex/minagent-ex
-bench/agent-ex/_build/
-bench/agent-ex/deps/
-bench/agent-pony/bin/
-bench/agent-pony/_corral/
-bench/agent-pony/_repos/
 bench/agent-nim/minagent-nim
+bench/agent-nim/tests
 bench/agent-nim/*.c
-bench/agent-nim/nimcache/
-# --- conformance/validation scratch (harness .py stays tracked) ---
+
+# Benchmark and conformance scratch
+bench/runs/
+bench/live/
+bench/conformance/.lock
 bench/conformance/cf-*/
 bench/conformance/pe-fleet/
+bench/conformance/cs-*/
 bench/conformance/cw-*/
 bench/conformance/vwork-*/
 bench/conformance/vcap-*/
 bench/conformance/work-*/
 bench/conformance/cap-*/
+bench/conformance/vw
+bench/conformance/vc
 bench/conformance/out-*
 bench/conformance/vout.txt
-# --- agent-zen build output (emitted C, binaries, offline test captures) ---
-bench/agent-zen/build/
-# --- run scratch: live runs, memory-compare captures/workdirs ---
-bench/live/
-bench/memory-compare/cap/
-bench/memory-compare/work/
-bench/memory-compare/__pycache__/
-.vscode/
+
+# Tool-created worktrees
+.claude/worktrees/

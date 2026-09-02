@@ -5,14 +5,15 @@ import os, sys, json, time, random, shutil, subprocess, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 B = os.path.dirname(os.path.abspath(__file__))
+BENCH = os.path.dirname(B)
 AGENTS = {
- "rs":  ["./agent-rs/target/release/minagent-rs"],
- "go":  ["./agent-go/minagent2"],
- "c":   ["./agent-c/minagent-c"],
- "ml":  ["./agent-ml/minagent-ml"],
- "ex":  ["./agent-ex/minagent-ex"],
- "pony":["./agent-pony/bin/minagent-pony"],
- "erl": ["./agent-erl/minagent-erl"],
+ "rs":  [os.path.join(BENCH, "agent-rs/target/release/minagent-rs")],
+ "go":  [os.path.join(BENCH, "agent-go/minagent2")],
+ "c":   [os.path.join(BENCH, "agent-c/minagent-c")],
+ "ml":  [os.path.join(BENCH, "agent-ml/minagent-ml")],
+ "ex":  [os.path.join(BENCH, "agent-ex/minagent-ex")],
+ "pony":[os.path.join(BENCH, "agent-pony/bin/minagent-pony")],
+ "erl": [os.path.join(BENCH, "agent-erl/minagent-erl")],
 }
 def tc(i,n,a): return {"id":f"c{i}","type":"function","function":{"name":n,"arguments":json.dumps(a)}}
 
@@ -24,8 +25,18 @@ def serve(script, port, capbox, want_stream_flag=None):
             ac=sum(1 for m in body["messages"] if m["role"]=="assistant")
             step=script[min(ac,len(script)-1)]
             msg={"role":"assistant","content":None,"tool_calls":step} if step else {"role":"assistant","content":"done"}
-            out=json.dumps({"choices":[{"message":msg,"finish_reason":"tool_calls" if step else "stop"}]}).encode()
-            self.send_response(200); self.send_header("Content-Type","application/json")
+            finish="tool_calls" if step else "stop"
+            if body.get("stream") is True:
+                delta={"role":"assistant"}
+                if step: delta["tool_calls"]=[dict(call,index=i) for i,call in enumerate(step)]
+                else: delta["content"]="done"
+                event={"choices":[{"delta":delta,"finish_reason":finish}]}
+                out=(f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n").encode()
+                content_type="text/event-stream"
+            else:
+                out=json.dumps({"choices":[{"message":msg,"finish_reason":finish}]}).encode()
+                content_type="application/json"
+            self.send_response(200); self.send_header("Content-Type",content_type)
             self.send_header("Content-Length",str(len(out))); self.end_headers(); self.wfile.write(out)
         def log_message(self,*a): pass
     srv=ThreadingHTTPServer(("127.0.0.1",port),H)

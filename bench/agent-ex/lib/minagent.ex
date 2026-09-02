@@ -15,7 +15,6 @@ defmodule Minagent do
   `--stream` (either mode, default off) receives responses as SSE (§12).
 
   Exit status is 0 when every agent finished with a plain reply, 1 otherwise.
-  A `[mem] RSS=..M PSS=..M ...` line is printed to stderr before exit.
   """
 
   alias Minagent.Session
@@ -91,30 +90,5 @@ defmodule Minagent do
     {i, status}
   end
 
-  # Print the [mem] line (RSS/PSS from the kernel, plus BEAM totals) and halt.
-  defp finish(status) do
-    smaps =
-      case File.read("/proc/self/smaps_rollup") do
-        {:ok, contents} -> contents
-        {:error, _} -> ""
-      end
-
-    mb = fn kb -> :erlang.float_to_binary(kb / 1024, decimals: 1) end
-    erl = :erlang.float_to_binary(:erlang.memory(:total) / 1_048_576, decimals: 1)
-
-    IO.puts(
-      :stderr,
-      "[mem] RSS=#{mb.(smaps_kb(smaps, "Rss"))}M PSS=#{mb.(smaps_kb(smaps, "Pss"))}M " <>
-        "erl_total=#{erl}M procs=#{length(:erlang.processes())}"
-    )
-
-    System.halt(status)
-  end
-
-  defp smaps_kb(smaps, field) do
-    case Regex.run(~r/^#{field}:\s+(\d+) kB/m, smaps) do
-      [_, kb] -> String.to_integer(kb)
-      nil -> 0
-    end
-  end
+  defp finish(status), do: System.halt(status)
 end

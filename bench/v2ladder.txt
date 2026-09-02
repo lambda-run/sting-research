@@ -1,6 +1,0 @@
-go RESULT pass=12/12 wall=68s peak: 1787737566 n=12 rss=150.3M pss=80.9M
-rs RESULT pass=12/12 wall=90s peak: 1787737633 n=12 rss=46.1M pss=5.9M
-c RESULT pass=12/12 wall=71s peak: 1787737751 n=12 rss=98.9M pss=25.0M
-ml RESULT pass=12/12 wall=74s peak: 1787737806 n=12 rss=183.5M pss=51.2M
-ex RESULT pass=12/12 wall=57s peak: 1787737858 n=12 rss=858.4M pss=632.1M
-pony RESULT pass=12/12 wall=84s peak: 1787737974 n=12 rss=190.3M pss=108.3M

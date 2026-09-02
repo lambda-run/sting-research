@@ -52,8 +52,6 @@
 %% Two modes (R9.FLEET):
 %%   minagent-erl [-C DIR] [--stream] PROMPT...            one agent
 %%   minagent-erl --fleet N [--stream] FLEETDIR PROMPT...  N agents in one VM
-%% A single [mem] line is printed at exit; in fleet mode it covers the whole VM,
-%% so --fleet N over a mock measures the per-agent marginal footprint.
 %% ========================================================================
 main(["--selftest"]) ->
     selftest();
@@ -775,45 +773,7 @@ sse_done({Content, Calls, Finish}) ->
           end,
     {ok, #{<<"choices">> => [#{<<"finish_reason">> => Finish, <<"message">> => Msg}]}}.
 
-%% ========================================================================
-%% memory report (harness scrapes the [mem] line)
-%% ========================================================================
-report() ->
-    {Rss, Pss} = smaps_rollup(),
-    Apps = length(application:which_applications()),
-    eprint("[mem] RSS=~.1fM PSS=~.1fM apps=~b procs=~b~n",
-           [Rss / 1024, Pss / 1024, Apps, erlang:system_info(process_count)]).
-
-smaps_rollup() ->
-    case file:read_file("/proc/self/smaps_rollup") of
-        {ok, B} ->
-            Lines = binary:split(B, <<"\n">>, [global]),
-            {kv_kb(Lines, <<"Rss:">>), kv_kb(Lines, <<"Pss:">>)};
-        _ -> {0, 0}
-    end.
-
-kv_kb(Lines, Prefix) ->
-    case [L || L <- Lines, binary_start(L, Prefix)] of
-        [L | _] ->
-            case [T || T <- binary:split(L, <<" ">>, [global, trim_all]),
-                       is_digits(T)] of
-                [N | _] -> binary_to_integer(N);
-                []      -> 0
-            end;
-        [] -> 0
-    end.
-
-binary_start(B, P) ->
-    byte_size(B) >= byte_size(P) andalso binary:part(B, 0, byte_size(P)) =:= P.
-
-is_digits(<<>>) -> false;
-is_digits(B)    -> lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(B)).
-
-%% Print the [mem] line once for the whole VM (single agent, or the entire
-%% fleet — how the per-agent marginal is measured), then halt with Code.
-finish(Code) ->
-    report(),
-    halt(Code).
+finish(Code) -> halt(Code).
 
 eprint(Fmt, Args) -> io:format(standard_error, Fmt, Args).
 

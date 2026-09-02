@@ -7,7 +7,7 @@ actor Fleet
   wire behavior as single mode. Pony's unit of concurrency is the
   actor, so the fleet is simply N more `Agent` actors on the same
   scheduler; this actor only counts completions. Process exit is 1 iff
-  any agent failed, and one final [mem] line goes to the real stderr.
+  any agent failed.
   """
 
   let _env: Env
@@ -55,9 +55,6 @@ actor Fleet
     if code != 0 then _failed = true end
     _remaining = _remaining - 1
     if _remaining == 0 then
-      match MemLine(_env.root)
-      | let line: String => _env.err.print(line)
-      end
       _env.exitcode(if _failed then 1 else 0 end)
     end
 

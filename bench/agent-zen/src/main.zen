@@ -1,60 +1,85 @@
 // main.zen — single-agent entry point for agent-zen.
 //
 // Usage: agent-zen <workdir> <prompt>
-//        agent-zen -C <workdir> <prompt>     (harness shape, same as check.sh)
-// Env:   OPENROUTER_URL (default https://openrouter.ai/api/v1/chat/completions)
-//        OPENROUTER_API_KEY
-//        MODEL (default stealth/ox-alpha)
+//        agent-zen -C <workdir> <prompt>
+//        agent-zen [-C] <workdir>
+// Env:   OPENAI_API_KEY (OPENROUTER_API_KEY and BAI_API_KEY aliases)
+//        OPENAI_URL (OPENROUTER_URL and BAI_URL aliases)
+//        Default URL: https://api.b.ai/v1/chat/completions
+//        MODEL (default glm-5.3-flash)
 //        REASONING_EFFORT (optional provider-specific value)
-//        ZEN_HTTP2 (set to 0 to use a fresh HTTP/1.1 connection per request)
+//        ZEN_HTTP2 (set to 0 to force HTTP/1.1)
 
 str, String = std.text
 Vec = std.collections
 Alloc, AllocError = std.mem
 FsError = std.env
-Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, ArgMissing = agent
+Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, ArgMissing, ArgBad = agent
+
+fault_text = (a: Alloc, fault: Fault) Res<String, AllocError> {
+    fault.match({
+        HttpFault(hf) => hf.match({
+            Status(code)      => a.String("http status {}", code),
+            Transport(reason) => a.String("transport: {}", reason),
+            Api(info)         => a.String("api {}: {}", info.code, info.msg),
+        }),
+        _             => a.String("agent error"),
+    })
+}
 
 join_args = (a: Alloc, argv: Vec<str>, start: usize) Res<str, AllocError> {
     out ::= a.String().try();
     Range(start, argv.len).loop((h, i) {
-        (i > start).then(() { out.add_byte(' ').try(); });
+        (i > start).then(() { out.add(' ').try(); });
         arg = ok_or(argv.get(i), AllocError.OutOfMemory).try();
-        out.add_bytes(arg).try();
+        out.add(arg).try();
     });
     Ok(out.view())
 }
 
 main = (env: Env) Res<i32, Fault> {
-    (env.argv.len < 3).then(() {
-        env.out.errorln("usage: agent-zen <workdir> <prompt>").try();
+    (env.argv.len < 2).then(() {
+        env.out.errorln("usage: agent-zen [-C] <workdir> [prompt]").try();
         Err(ArgMissing(field: "arguments")).try();
     });
 
-    // "-C DIR" is the shape conformance/check.sh and validate.py invoke with;
-    // the bare positional form is kept for the offline runner and mem_probe.
     first = ok_or(env.argv.get(1), AllocError.OutOfMemory).try();
     dir_at ::= 1;
     first.eq("-C").then(() { dir_at = 2; });
-    (env.argv.len < dir_at + 2).then(() {
-        env.out.errorln("usage: agent-zen [-C] <workdir> <prompt>").try();
+    (env.argv.len < dir_at + 1).then(() {
+        env.out.errorln("usage: agent-zen [-C] <workdir> [prompt]").try();
         Err(ArgMissing(field: "arguments")).try();
     });
-    cwd    = ok_or(env.argv.get(dir_at), AllocError.OutOfMemory).try();
-    prompt = join_args(env.mem.alloc(), env.argv, dir_at + 1).try();
+    cwd = ok_or(env.argv.get(dir_at), AllocError.OutOfMemory).try();
 
-    key_opt = env.var("OPENROUTER_API_KEY");
+    key_opt = env.var("OPENAI_API_KEY").match({
+        Ok(value) => Ok(value),
+        None      => env.var("OPENROUTER_API_KEY").match({
+            Ok(value) => Ok(value),
+            None      => env.var("BAI_API_KEY"),
+        }),
+    });
     key_opt.match({
-        Ok(_) => {},
-        None  => {
-            env.out.errorln("no OPENROUTER_API_KEY").try();
-            Err(ArgMissing(field: "OPENROUTER_API_KEY")).try();
+        Ok(key) => key.is_empty().then(() {
+            env.out.errorln("no API key").try();
+            Err(ArgMissing(field: "API key")).try();
+        }),
+        None    => {
+            env.out.errorln("no API key").try();
+            Err(ArgMissing(field: "API key")).try();
         },
     });
-    key = ok_or(key_opt, ArgMissing(field: "OPENROUTER_API_KEY")).try();
+    key = ok_or(key_opt, ArgMissing(field: "API key")).try();
 
-    url = env.var("OPENROUTER_URL").match({
-        None  => DEFAULT_URL,
-        Ok(u) => u,
+    url = env.var("OPENAI_URL").match({
+        Ok(value) => value,
+        None      => env.var("OPENROUTER_URL").match({
+            Ok(value) => value,
+            None      => env.var("BAI_URL").match({
+                Ok(value) => value,
+                None      => DEFAULT_URL,
+            }),
+        }),
     });
 
     model = env.var("MODEL").match({
@@ -68,7 +93,7 @@ main = (env: Env) Res<i32, Fault> {
         Ok(e) => e,
         None  => "",
     });
-    use_h2           = env.var("ZEN_HTTP2").match({
+    prefer_h2        = env.var("ZEN_HTTP2").match({
         Ok(v) => !v.eq("0"),
         None  => true,
     });
@@ -82,31 +107,39 @@ main = (env: Env) Res<i32, Fault> {
         key: key,
         model: model,
         reasoning_effort: reasoning_effort,
-        use_h2: use_h2
+        prefer_h2: prefer_h2
     );
 
-    out ::= alloc.String().try();
-    log ::= alloc.String().try();
-
-    // The log and exit-status file are written on the failure path too,
-    // exactly as on success; the fault itself is re-raised afterwards.
-    failed: Res<(), Fault> = Ok(());
-    code ::= 1;
-    ag.run_agent(prompt, out, log).match({
-        Ok(c)  => { code = c; },
-        Err(e) => {
-            failed = Err(e);
-            log.add_bytes("agent error\n").try();
+    (env.argv.len == dir_at + 1).match({
+        true  => {
+            prefer_h2.ensure(ArgBad(field: "ZEN_HTTP2")).try();
+            ag.run_interactive()
         },
-    });
+        false => {
+            prompt = join_args(env.mem.alloc(), env.argv, dir_at + 1).try();
+            out ::= alloc.String().try();
+            log ::= alloc.String().try();
+            failed: Res<(), Fault> = Ok(());
+            code ::= 1;
+            ag.run_agent(prompt, out, log).match({
+                Ok(c)  => { code = c; },
+                Err(e) => {
+                    failed = Err(e);
+                    detail = alloc.fault_text(e).try();
+                    log.fmt("{}\n", detail.view()).try();
+                    env.out.errorln("{}", detail.view()).try();
+                },
+            });
 
-    log_path  = join_path(alloc, cwd, "agent.log").try();
-    exit_path = join_path(alloc, cwd, "exit").try();
-    env.fs.write(log_path.view(), log.view()).try();
-    exit_str = alloc.String("{}\n", code).try();
-    env.fs.write(exit_path.view(), exit_str.view()).try();
+            log_path  = join_path(alloc, cwd, "agent.log").try();
+            exit_path = join_path(alloc, cwd, "exit").try();
+            env.fs.write(log_path.view(), log.view()).try();
+            exit_str = alloc.String("{}\n", code).try();
+            env.fs.write(exit_path.view(), exit_str.view()).try();
 
-    env.out.println("{}", out.view()).try();
-    failed.try();
-    Ok(code)
+            env.out.println("{}", out.view()).try();
+            failed.try();
+            Ok(code)
+        },
+    })
 }

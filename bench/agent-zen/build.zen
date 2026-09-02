@@ -1,41 +1,13 @@
-// agent-zen/build.zen
-// Project build graph. When Zen's stage-5 build runner is live, this
-// file will drive compilation. Until then the working path is build.sh,
-// which inlines the same extern graph (entry src/main.zen, out
-// build/agent-zen) using the current CLI; keep the two in sync. The
-// executable's source directory is its module root, so the LSP and CLI
-// resolve `agent` the same way.
-//
-// The stdlib is taken from the real Zen checkout at ~/zenc/src via the
-// --std flag (or the ZEN_STD environment variable), so agent-zen needs
-// no vendored or symlinked std/ tree. HTTPS and subprocess support come
-// from std.net and std.proc in that tree.
-
-Builder, BuildError = std.build
+Builder, BuildError, Dep = std.build
 
 build = (b :: Builder) Res<(), BuildError> {
-    proc = b.extern("proc", {
-        src: Path("$ZEN_STD/std/proc/proc.c"),
-        libs: [],
-        paths: [],
-    }).try();
-
-    socket = b.lib("socket", {
-        src: Path("$ZEN_STD/std/net/socket/socket.zen"),
-        libs: [],
-        paths: [],
-    }).try();
-
-    tls = b.lib("tls", {
-        src: Path("$ZEN_STD/std/net/tls/tls.zen"),
-        libs: ["ssl", "crypto"],
-        paths: [],
-    }).try();
-
+    deps ::= b.alloc.Vec<Dep>();
     b.exe("agent-zen", {
         src: Path("src/main.zen"),
         out: Ok(Path(b.alloc, "build/agent-zen").try()),
-        deps: [proc, socket, tls],
+        deps: deps,
+        optimize: "size",
+        strip: true,
     }).try();
 
     Ok(());

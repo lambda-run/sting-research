@@ -66,8 +66,13 @@ Start with `docs/plan.md`. Item 1 is a one-line change and is still the highest
                          = 9.0 MB/agent vs 12 VMs = 61.2 MB/agent (6.8x)    [M10]
       agent-pony/      450-line Pony agent   — 12/12 live, 7.81 MB/agent;
                          feasibility prediction falsified                    [M10]
-      seed.sh / run.sh   task seeder + generic scored fleet runner
-                         (run.sh is a thin wrapper over fleet.zen, a Zen program)
+      agent-zen/       Zen implementation
+      agent-zig/       Zig implementation
+      footprint.py     external peak-RSS/PSS and runtime-closure profiler
+
+Run `python3 bench/footprint.py --agent <name>` after building an agent. The
+profiler supplies a local SSE workload and measures the process externally;
+agent binaries contain no benchmark-only `/proc` probing.
 
 ## House rules
 

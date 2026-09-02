@@ -113,31 +113,6 @@ let request_with_retries cfg http ~body =
   in
   go 0 None
 
-let report_memory log =
-  let rss = ref 0 and pss = ref 0 in
-  (try
-     Util.read_file "/proc/self/smaps_rollup"
-     |> String.split_on_char '\n'
-     |> List.iter (fun line ->
-         let grab prefix dst =
-           let n = String.length prefix in
-           if String.length line > n && String.sub line 0 n = prefix then
-             Scanf.sscanf
-               (String.sub line n (String.length line - n))
-               " %d"
-               (fun v -> dst := v)
-         in
-         grab "Rss:" rss;
-         grab "Pss:" pss)
-   with _ -> ());
-  let heap_mb =
-    float_of_int (Gc.quick_stat ()).Gc.heap_words *. 8. /. 1048576.
-  in
-  Printf.fprintf log "[mem] RSS=%.1fM PSS=%.1fM heap=%.1fM\n%!"
-    (float_of_int !rss /. 1024.)
-    (float_of_int !pss /. 1024.)
-    heap_mb
-
 (* ---- one agent ---- *)
 
 (* the reply message of the first choice, as a typed record — deserialized
@@ -208,7 +183,6 @@ let run_agent cfg ~cwd ~prompt ~out ~log =
             match Message.tool_calls reply with
             | [] ->
                 Printf.fprintf out "%s\n%!" (Message.content reply);
-                report_memory log;
                 code := Some 0
             | tcs -> msgs := !msgs @ List.map (run_tool_call ~cwd ~log) tcs))
   done;
@@ -216,7 +190,6 @@ let run_agent cfg ~cwd ~prompt ~out ~log =
   | Some c -> c
   | None ->
       Printf.fprintf log "turn limit\n%!";
-      report_memory log;
       1
 
 (* ---- fleet mode (§12): N agents, one thread each, in this process ---- *)
@@ -261,7 +234,6 @@ let run_fleet cfg n dir prompt =
           (k + 1))
   in
   List.iter Thread.join threads;
-  report_memory stderr;
   if Array.for_all (( = ) 0) codes then 0 else 1
 
 (* ---- cli ---- *)

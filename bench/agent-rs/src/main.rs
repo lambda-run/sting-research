@@ -610,27 +610,6 @@ fn jittered(base_secs: u64) -> Duration {
     Duration::from_millis(half + r % (half + 1))
 }
 
-/// Write the `[mem]` report line the benchmark harness scrapes. Process-wide
-/// numbers; in fleet mode each agent's log gets the line for its finish time.
-fn mem(log: &mut dyn Write, tag: &str) {
-    if let Ok(s) = fs::read_to_string("/proc/self/smaps_rollup") {
-        let get = |k: &str| -> f64 {
-            s.lines()
-                .find(|l| l.starts_with(k))
-                .and_then(|l| l.split_whitespace().nth(1))
-                .and_then(|v| v.parse::<f64>().ok())
-                .unwrap_or(0.0)
-                / 1024.0
-        };
-        let _ = writeln!(
-            log,
-            "[mem {tag}] RSS={:.1}M PSS={:.1}M",
-            get("Rss:"),
-            get("Pss:")
-        );
-    }
-}
-
 /// One agent's whole conversation. Final answer goes to `out`, everything
 /// diagnostic to `log` (stdout/stderr in single mode, `agent.log` in fleet
 /// mode). Returns the process-exit-style code for this agent.
@@ -687,7 +666,6 @@ fn run_agent(
         let Some(calls) = message.tool_calls.clone() else {
             let _ = writeln!(out, "{}", message.content.as_deref().unwrap_or(""));
             msgs.push(message);
-            mem(log, "final");
             return 0;
         };
         msgs.push(message);
@@ -708,7 +686,6 @@ fn run_agent(
         }
     }
     let _ = writeln!(log, "turn limit");
-    mem(log, "final");
     1
 }
 
@@ -752,7 +729,6 @@ fn run_fleet(shared: &Shared, n: usize, dir: &Path, prompt: &str) -> i32 {
             .map(|h| h.map_or(1, |h| h.join().unwrap_or(1)))
             .collect()
     });
-    mem(&mut io::stderr(), "final");
     i32::from(codes.iter().any(|&c| c != 0))
 }
 
@@ -939,14 +915,18 @@ mod tests {
         let cut =
             "data: {\"choices\":[{\"delta\":{\"content\":\"par\"},\"finish_reason\":null}]}\n\n\
             data: {\"choices\":[{\"delta\":{\"content\":\"tial\"},\"fini";
-        let err = assemble_sse(cut.as_bytes(), Duration::from_secs(60)).err().unwrap();
+        let err = assemble_sse(cut.as_bytes(), Duration::from_secs(60))
+            .err()
+            .unwrap();
         assert!(
             err.starts_with("decode: "),
             "classified like a decode failure: {err}"
         );
         // [DONE] without a finish_reason is the same failure class
         let done_only = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n";
-        let err = assemble_sse(done_only.as_bytes(), Duration::from_secs(60)).err().unwrap();
+        let err = assemble_sse(done_only.as_bytes(), Duration::from_secs(60))
+            .err()
+            .unwrap();
         assert_eq!(err, "decode: stream ended without finish_reason");
     }
 
@@ -1238,7 +1218,9 @@ mod tests {
             ],
             i: 0,
         };
-        let err = assemble_sse(BufReader::new(stalled), Duration::from_millis(200)).err().unwrap();
+        let err = assemble_sse(BufReader::new(stalled), Duration::from_millis(200))
+            .err()
+            .unwrap();
         assert_eq!(err, "decode: stream stalled");
         // real progress resets the clock: same timings, but the middle chunk
         // carries content, so the stream survives to a clean finish

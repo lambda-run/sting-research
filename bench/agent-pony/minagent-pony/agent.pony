@@ -98,7 +98,6 @@ actor Agent
     """
     if _turn >= _max_turns then
       _err.print("turn limit")
-      _report_mem()
       _notify.complete(1)
       _shutdown()
       return
@@ -210,7 +209,6 @@ actor Agent
       let calls = try mnav("tool_calls").as_array()? else JSONArray end
       if calls.size() == 0 then
         _out.print(try mnav("content").as_string()? else "" end)
-        _report_mem()
         _notify.complete(0)
         _shutdown()
         return
@@ -467,11 +465,3 @@ actor Agent
     Truncate to n bytes with the canonical "...[truncated]" suffix.
     """
     if s.size() > n then s.trim(0, n) + "...[truncated]" else s end
-
-  fun _report_mem() =>
-    """
-    Print the [mem] RSS/PSS diagnostic line.
-    """
-    match MemLine(_env.root)
-    | let line: String => _err.print(line)
-    end

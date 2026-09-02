@@ -13,14 +13,12 @@
 import std/[json, os, strutils, posix]
 import std/httpclient
 
-# glibc allocator tuning (see tuneAllocator / report). M_ARENA_MAX caps the
+# glibc allocator tuning (see tuneAllocator). M_ARENA_MAX caps the
 # number of per-thread arenas — glibc otherwise spins up as many as 8×ncores,
 # and a fleet with one thread per agent pays a fresh arena's reserved pages for
-# each. malloc_trim returns free-list pages to the OS so the reported residency
-# reflects live data, not chunks a burst (a 200KB tool result) left behind.
-const M_ARENA_MAX = 0xFFFFFFF8'i32  # glibc mallopt param -8
+# each.
+const M_ARENA_MAX = 0xFFFFFFF8'i32 # glibc mallopt param -8
 proc mallopt(param, value: cint): cint {.importc, header: "<malloc.h>".}
-proc malloc_trim(pad: csize_t): cint {.importc, header: "<malloc.h>", discardable.}
 
 const
   defaultEndpoint = "https://openrouter.ai/api/v1/chat/completions"
@@ -30,19 +28,19 @@ const
   defaultModel = "stealth/ox-alpha"
 
   maxTurns = 20
-  maxRetries = 8            # retries AFTER the first attempt: 9 attempts total
-  maxBackoff = 30           # seconds; backoff is min(2^attempt, 30)
+  maxRetries = 8           # retries AFTER the first attempt: 9 attempts total
+  maxBackoff = 30          # seconds; backoff is min(2^attempt, 30)
   ioTimeoutMs = 180_000
 
-  toolOutputLimit = 30_000  # bytes of tool output relayed to the model
-  logArgLimit = 120         # bytes of tool arguments echoed to the diagnostics log
+  toolOutputLimit = 30_000 # bytes of tool output relayed to the model
+  logArgLimit = 120        # bytes of tool arguments echoed to the diagnostics log
   truncSuffix = "...[truncated]"
 
   # Compaction contract (UPGRADE.md §3, §7, R7.2). Every value here is
   # load-bearing for byte-identical cross-language requests.
-  budget = 120_000          # max total budget-metric bytes per request
-  keepTail = 6              # trailing messages compaction never touches
-  toolKeep = 500            # bytes kept from a compacted result or argument string
+  budget = 120_000 # max total budget-metric bytes per request
+  keepTail = 6 # trailing messages compaction never touches
+  toolKeep = 500 # bytes kept from a compacted result or argument string
   marker = "[compacted: earlier turns removed]"
   compactMark = "...[compacted]"
 
@@ -55,9 +53,9 @@ const
 type
   ToolCall* = object
     id*: string
-    kind*: string          # serialized as "type"; always "function"
-    name*: string          # function.name
-    arguments*: string     # function.arguments (raw JSON string)
+    kind*: string      # serialized as "type"; always "function"
+    name*: string      # function.name
+    arguments*: string # function.arguments (raw JSON string)
 
   Message* = object
     role*: string
@@ -147,7 +145,7 @@ proc requestBody(model: string, msgs: seq[Message], tools: JsonNode,
   var req = %*{"model": model, "messages": arr, "tools": tools}
   if stream:
     req["stream"] = %true
-  $req  # compact JSON
+  $req # compact JSON
 
 # ---- small helpers ----
 
@@ -204,7 +202,7 @@ proc runBash(cwd, cmd: string): string =
   discard posix_spawn_file_actions_destroy(actions)
   discard posix_spawnattr_destroy(attr)
   deallocCStringArray(argv)
-  discard close(fds[1])            # parent keeps only the read end
+  discard close(fds[1]) # parent keeps only the read end
   if rc != 0:
     deallocCStringArray(env)
     discard close(fds[0])
@@ -305,7 +303,7 @@ proc compact*(msgs: seq[Message]): seq[Message] =
   ## turn groups after the first user message, leaving a single marker message
   ## in their place. Never removed: the system message, the first user message,
   ## the last keepTail messages.
-  result = msgs  # seq assignment copies; the input is never mutated
+  result = msgs # seq assignment copies; the input is never mutated
   for i in 0 ..< max(0, result.len - keepTail):
     if result[i].role == "tool" and result[i].content.len > toolKeep:
       result[i].content = result[i].content[0 ..< toolKeep] & compactMark
@@ -316,7 +314,7 @@ proc compact*(msgs: seq[Message]): seq[Message] =
   if totalSize(result) <= budget:
     return
 
-  var i = 2  # past the system message and the first user message
+  var i = 2 # past the system message and the first user message
   let hasMarker = i < result.len and result[i].content == marker
   if hasMarker:
     inc i
@@ -326,7 +324,7 @@ proc compact*(msgs: seq[Message]): seq[Message] =
     var j = i + 1
     while j < result.len and result[j].role == "tool":
       inc j
-    if j > result.len - keepTail:  # group reaches into the protected tail
+    if j > result.len - keepTail: # group reaches into the protected tail
       break
     for k in countdown(j - 1, i):
       result.delete(k)
@@ -447,21 +445,6 @@ type Config = object
   endpoint, key, model: string
   stream: bool
 
-proc report(f: File) =
-  ## Prints the [mem] line the benchmark harness scrapes. Trims free-list pages
-  ## first so the numbers are live residency, not allocator slack.
-  malloc_trim(0)
-  var rss, pss = 0
-  try:
-    for line in lines("/proc/self/smaps_rollup"):
-      if line.startsWith("Rss:"): rss = parseInt(line[4 .. ^1].strip.split()[0])
-      elif line.startsWith("Pss:"): pss = parseInt(line[4 .. ^1].strip.split()[0])
-  except CatchableError:
-    discard
-  f.writeLine("[mem] RSS=" & formatFloat(rss / 1024, ffDecimal, 1) &
-              "M PSS=" & formatFloat(pss / 1024, ffDecimal, 1) & "M")
-  f.flushFile()
-
 proc runAgent(cfg: Config, cwd, prompt: string, outF, logF: File): int =
   ## Runs one conversation in cwd. The final answer goes to outF, diagnostics
   ## to logF. Returns 0 when the model finishes, 1 on API failure or turn cap.
@@ -479,9 +462,8 @@ proc runAgent(cfg: Config, cwd, prompt: string, outF, logF: File): int =
       return 1
     msgs.add reply
 
-    if reply.toolCalls.len == 0:  # no tool call means the model is done
+    if reply.toolCalls.len == 0: # no tool call means the model is done
       outF.writeLine(reply.content)
-      report(logF)
       return 0
     for tc in reply.toolCalls:
       let output = dispatch(cwd, tc.name, tc.arguments)
@@ -491,14 +473,13 @@ proc runAgent(cfg: Config, cwd, prompt: string, outF, logF: File): int =
       msgs.add Message(role: "tool", toolCallId: tc.id,
                        content: truncTo(output, toolOutputLimit, truncSuffix))
   logF.writeLine("turn limit")
-  report(logF)
   1
 
 # ---- fleet mode (R9): N agents, one process, one thread each ----
 
 type FleetSlot = object
-  cfg: Config           # each slot carries its own inputs, so the thread body
-  prompt: string        # reads only its argument — never a GC'd global
+  cfg: Config    # each slot carries its own inputs, so the thread body
+  prompt: string # reads only its argument — never a GC'd global
   dir: string
   code: int
 
@@ -528,7 +509,6 @@ proc runFleet(cfg: Config, prompt: string, n: int, dir: string): int =
   for i in 0 ..< n:
     createThread(threads[i], fleetThread, addr slots[i])
   joinThreads(threads)
-  report(stderr)
   result = 0
   for s in slots:
     if s.code != 0:
@@ -571,7 +551,7 @@ proc main() =
   if key.len == 0:
     stderr.writeLine("no OPENROUTER_API_KEY")
     quit(1)
-  var endpoint = getEnv("OPENROUTER_URL")  # §6 conformance hook
+  var endpoint = getEnv("OPENROUTER_URL") # §6 conformance hook
   if endpoint.len == 0:
     endpoint = defaultEndpoint
 

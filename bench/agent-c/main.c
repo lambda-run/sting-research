@@ -1,11 +1,8 @@
-/* minagent-c: an agent is HTTP + tool calling + JSON. This is that claim, in C.
+/* minagent-c: a compact OpenAI-compatible coding agent.
  *
- * Contract: bench/spec/ (tools.json, system-prompt.txt, GOAL.md) with the
- * loop, retry, and wire semantics of bench/UPGRADE.md — the edit tool (F6),
- * deterministic history compaction (F5, §7 ruling), the OPENROUTER_URL
- * conformance hook (§6), and SSE streaming + fleet mode (§12). Every
- * user-visible string, limit, and request byte below is part of that
- * contract; conformance is checked mechanically against captured requests.
+ * Responses stream through SSE over one reusable HTTP/2 connection. Servers
+ * without HTTP/2 fall back to HTTP/1.1, and a broken H2 stream is retried on
+ * a fresh HTTP/1.1 connection. Each fleet worker owns its connection.
  *
  * Ownership convention: a function documented as returning an OWNED value
  * transfers ownership to the caller (release with free() or json_decref());
@@ -18,8 +15,8 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <jansson.h>
-#include <malloc.h>
 #include <netdb.h>
+#include <nghttp2/nghttp2.h>
 #include <openssl/ssl.h>
 #include <pthread.h>
 #include <signal.h>
@@ -35,30 +32,32 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define DEFAULT_HOST "openrouter.ai"
-#define DEFAULT_PATH "/api/v1/chat/completions"
+#define DEFAULT_HOST "api.b.ai"
+#define DEFAULT_PATH "/v1/chat/completions"
 #define SYSTEM_PROMPT                                                                              \
 	"You are a coding agent. Use the tools to inspect and edit files in the working "          \
 	"directory. When the task is done, reply with a short summary and no tool call."
-#define DEFAULT_MODEL      "stealth/ox-alpha"
+#define DEFAULT_MODEL      "glm-5.3-flash"
 #define MAX_TURNS          20
 #define MAX_RETRIES        8
 #define TOOL_RESULT_CAP    30000  /* bytes of tool output sent back to the model */
 #define ARGS_TRACE_CAP     120    /* bytes of tool arguments echoed to stderr */
-#define COMPACT_BUDGET     120000 /* F5: budget-metric bytes that trigger step 2 */
-#define COMPACT_TOOL_CAP   500    /* F5 step 1: old tool results shrink to this */
-#define COMPACT_KEEP_LAST  6      /* F5: messages at the tail that are never touched */
+#define COMPACT_BUDGET     120000 /* compact history above this approximate byte count */
+#define COMPACT_TOOL_CAP   500    /* retained bytes from old tool results */
+#define COMPACT_KEEP_LAST  6      /* recent messages that compaction never touches */
 #define COMPACT_MARK       "[compacted: earlier turns removed]"
 #define IO_TIMEOUT_SECONDS 180
 
-/* Endpoint, overridable via OPENROUTER_URL (conformance hook, UPGRADE.md §6). */
+/* Parsed endpoint. The path points into the process environment and therefore
+ * remains valid for the lifetime of the agent. */
 static char g_host[256] = DEFAULT_HOST; /* name for DNS and SNI */
 static char g_port[16] = "443";
 static char g_hosthdr[280] = DEFAULT_HOST; /* authority as given, for the Host header */
 static const char *g_path = DEFAULT_PATH;
 static bool g_tls = true;
+static bool g_http_trace;
 
-static SSL_CTX *g_ssl_ctx; /* owned; shared read-only by fleet threads, released in mem_report() */
+static SSL_CTX *g_ssl_ctx; /* owned by main; shared read-only by fleet threads */
 
 /* Parses scheme://host[:port][/path] into the g_* endpoint fields.
  * `url` must outlive the process (it is the environment string). */
@@ -86,8 +85,7 @@ static void endpoint_parse(const char *url) {
  * alloc = bump a cursor; there is no per-object free. arena_reset drops
  * everything at once (a whole turn's scratch, or a whole agent's history).
  * Blocks are anonymous mmaps, so only touched pages become resident, the
- * glibc malloc arenas see none of this churn, and a future checkpoint
- * (FL13) could switch the mapping to a file with no layout change. */
+ * glibc malloc arenas see none of this churn. */
 
 typedef struct ArenaBlock {
 	struct ArenaBlock *prev;
@@ -213,7 +211,7 @@ static const char *json_get_str(const json_t *obj, const char *key) {
 	return json_string_value(json_object_get(obj, key));
 }
 
-/* ---- HTTP/1.1 over TLS, by hand ---- */
+/* ---- HTTP transports ---- */
 
 /* Decodes a Transfer-Encoding: chunked body from [p, p+len) into `out`.
  * The source buffer is NUL-terminated overall, so strtoul cannot run away;
@@ -292,10 +290,203 @@ static int tls_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, voi
 			got += (size_t)n;
 		}
 		int err = SSL_get_error(ssl, n);
-		if (err == SSL_ERROR_ZERO_RETURN || (err == SSL_ERROR_SYSCALL && got > 0)) rc = 0;
+		if (err == SSL_ERROR_ZERO_RETURN || got > 0) rc = 0;
 	}
 	SSL_free(ssl);
 	return rc;
+}
+
+/* nghttp2 owns framing and HPACK; OpenSSL owns the reusable TLS connection.
+ * The response is exposed to the existing parser as a tiny synthetic header
+ * followed by body bytes, keeping HTTP/1.1 and HTTP/2 on the same SinkFn API. */
+typedef struct {
+	const uint8_t *body;
+	size_t body_len, body_off;
+	SinkFn sink;
+	void *sink_ctx;
+	int status;
+	bool emitted, done;
+	uint32_t error_code;
+} H2Request;
+
+typedef struct {
+	int fd;
+	SSL *ssl;
+	nghttp2_session *session;
+	bool disabled;
+} H2Conn;
+
+static _Thread_local H2Conn g_h2 = {.fd = -1};
+
+static void h2_close(void) {
+	if (g_h2.session) nghttp2_session_del(g_h2.session);
+	if (g_h2.ssl) SSL_free(g_h2.ssl);
+	if (g_h2.fd >= 0) close(g_h2.fd);
+	g_h2.session = NULL;
+	g_h2.ssl = NULL;
+	g_h2.fd = -1;
+}
+
+static ssize_t h2_send(nghttp2_session *session, const uint8_t *data, size_t length, int flags,
+		       void *user_data) {
+	(void)session;
+	(void)flags;
+	H2Conn *conn = user_data;
+	int n = SSL_write(conn->ssl, data, (int)length);
+	if (n > 0) return n;
+	int err = SSL_get_error(conn->ssl, n);
+	return err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE
+		   ? NGHTTP2_ERR_WOULDBLOCK
+		   : NGHTTP2_ERR_CALLBACK_FAILURE;
+}
+
+static void h2_emit_status(H2Request *req) {
+	if (req->emitted || !req->status) return;
+	char header[48];
+	int n = snprintf(header, sizeof header, "HTTP/2 %d\r\n\r\n", req->status);
+	req->sink(req->sink_ctx, header, (size_t)n);
+	req->emitted = true;
+}
+
+static int h2_header(nghttp2_session *session, const nghttp2_frame *frame, const uint8_t *name,
+		     size_t namelen, const uint8_t *value, size_t valuelen, uint8_t flags,
+		     void *user_data) {
+	(void)flags;
+	(void)user_data;
+	if (frame->hd.type != NGHTTP2_HEADERS || namelen != 7 || memcmp(name, ":status", 7))
+		return 0;
+	H2Request *req = nghttp2_session_get_stream_user_data(session, frame->hd.stream_id);
+	if (!req) return 0;
+	char status[4] = {0};
+	if (valuelen == 3) memcpy(status, value, 3);
+	req->status = atoi(status);
+	return 0;
+}
+
+static int h2_data(nghttp2_session *session, uint8_t flags, int32_t stream_id, const uint8_t *data,
+		   size_t len, void *user_data) {
+	(void)flags;
+	(void)user_data;
+	H2Request *req = nghttp2_session_get_stream_user_data(session, stream_id);
+	if (!req) return 0;
+	h2_emit_status(req);
+	req->sink(req->sink_ctx, (const char *)data, len);
+	return 0;
+}
+
+static int h2_stream_close(nghttp2_session *session, int32_t stream_id, uint32_t error_code,
+			   void *user_data) {
+	(void)user_data;
+	H2Request *req = nghttp2_session_get_stream_user_data(session, stream_id);
+	if (!req) return 0;
+	h2_emit_status(req);
+	req->error_code = error_code;
+	req->done = true;
+	return 0;
+}
+
+static ssize_t h2_body_read(nghttp2_session *session, int32_t stream_id, uint8_t *buf,
+			    size_t length, uint32_t *flags, nghttp2_data_source *source,
+			    void *user_data) {
+	(void)session;
+	(void)stream_id;
+	(void)user_data;
+	H2Request *req = source->ptr;
+	size_t remaining = req->body_len - req->body_off;
+	size_t take = remaining < length ? remaining : length;
+	if (take) memcpy(buf, req->body + req->body_off, take);
+	req->body_off += take;
+	if (req->body_off == req->body_len) *flags |= NGHTTP2_DATA_FLAG_EOF;
+	return (ssize_t)take;
+}
+
+static int h2_connect(void) {
+	if (g_h2.session) return 0;
+	g_h2.fd = tcp_connect();
+	if (g_h2.fd < 0) return -1;
+	g_h2.ssl = SSL_new(g_ssl_ctx);
+	SSL_set_tlsext_host_name(g_h2.ssl, g_host);
+	SSL_set1_host(g_h2.ssl, g_host);
+	SSL_set_fd(g_h2.ssl, g_h2.fd);
+	static const unsigned char alpn[] = {2, 'h', '2'};
+	SSL_set_alpn_protos(g_h2.ssl, alpn, sizeof alpn);
+	if (SSL_connect(g_h2.ssl) != 1) goto fail;
+	const unsigned char *selected = NULL;
+	unsigned selected_len = 0;
+	SSL_get0_alpn_selected(g_h2.ssl, &selected, &selected_len);
+	if (selected_len != 2 || memcmp(selected, "h2", 2)) goto fail;
+
+	nghttp2_session_callbacks *callbacks = NULL;
+	if (nghttp2_session_callbacks_new(&callbacks)) goto fail;
+	nghttp2_session_callbacks_set_send_callback(callbacks, h2_send);
+	nghttp2_session_callbacks_set_on_header_callback(callbacks, h2_header);
+	nghttp2_session_callbacks_set_on_data_chunk_recv_callback(callbacks, h2_data);
+	nghttp2_session_callbacks_set_on_stream_close_callback(callbacks, h2_stream_close);
+	int rc = nghttp2_session_client_new(&g_h2.session, callbacks, &g_h2);
+	nghttp2_session_callbacks_del(callbacks);
+	if (rc || nghttp2_submit_settings(g_h2.session, NGHTTP2_FLAG_NONE, NULL, 0) ||
+	    nghttp2_session_send(g_h2.session))
+		goto fail;
+	if (g_http_trace) fprintf(stderr, "http: h2\n");
+	return 0;
+fail:
+	h2_close();
+	return -1;
+}
+
+static nghttp2_nv h2_nv(const char *name, const char *value) {
+	nghttp2_nv nv = {(uint8_t *)name, (uint8_t *)value, strlen(name), strlen(value),
+			 NGHTTP2_NV_FLAG_NONE};
+	return nv;
+}
+
+/* Returns -2 when response bytes were already emitted; the caller must retry
+ * with a fresh parser. A failure before any bytes can fall back immediately. */
+static int h2_roundtrip(const char *key, const char *body, SinkFn sink, void *ctx) {
+	if (g_h2.disabled || h2_connect()) return -1;
+	char *auth = str_fmt("Bearer %s", key);
+	char content_length[32];
+	snprintf(content_length, sizeof content_length, "%zu", strlen(body));
+	nghttp2_nv headers[] = {
+	    h2_nv(":method", "POST"),
+	    h2_nv(":scheme", "https"),
+	    h2_nv(":authority", g_hosthdr),
+	    h2_nv(":path", g_path),
+	    h2_nv("authorization", auth),
+	    h2_nv("content-type", "application/json"),
+	    h2_nv("accept", "text/event-stream"),
+	    h2_nv("content-length", content_length),
+	};
+	H2Request req = {
+	    .body = (const uint8_t *)body,
+	    .body_len = strlen(body),
+	    .sink = sink,
+	    .sink_ctx = ctx,
+	};
+	nghttp2_data_provider provider = {
+	    .source.ptr = &req,
+	    .read_callback = h2_body_read,
+	};
+	int32_t stream_id = nghttp2_submit_request(
+	    g_h2.session, NULL, headers, sizeof headers / sizeof headers[0], &provider, &req);
+	free(auth);
+	int rc = stream_id < 0 ? -1 : nghttp2_session_send(g_h2.session);
+	char wire[16384];
+	while (!rc && !req.done) {
+		int n = SSL_read(g_h2.ssl, wire, sizeof wire);
+		if (n <= 0) {
+			rc = -1;
+			break;
+		}
+		ssize_t used = nghttp2_session_mem_recv(g_h2.session, (uint8_t *)wire, (size_t)n);
+		if (used < 0 || nghttp2_session_send(g_h2.session)) rc = -1;
+	}
+	if (req.error_code != NGHTTP2_NO_ERROR || !req.status) rc = -1;
+	if (!rc) return 0;
+	bool emitted = req.emitted;
+	h2_close();
+	g_h2.disabled = true;
+	return emitted ? -2 : -1;
 }
 
 /* Connects and runs one request/response, streaming the response into `sink`.
@@ -303,10 +494,17 @@ static int tls_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, voi
  * NULL falls back to malloc). 0 on success, -1 on transport failure. */
 static int http_roundtrip(const char *key, const char *body, SinkFn sink, void *ctx,
 			  Arena *scratch) {
+	if (g_tls && !g_h2.disabled) {
+		int h2rc = h2_roundtrip(key, body, sink, ctx);
+		if (h2rc == 0 || h2rc == -2) return h2rc == 0 ? 0 : -1;
+		g_h2.disabled = true;
+		if (g_http_trace) fprintf(stderr, "http: http/1.1 fallback\n");
+	}
 	Buf req = {.arena = scratch};
 	char *hdr = str_fmt("POST %s HTTP/1.1\r\nHost: %s\r\n"
 			    "Authorization: Bearer %s\r\nContent-Type: application/json\r\n"
-			    "Content-Length: %zu\r\nConnection: close\r\n\r\n",
+			    "Accept: text/event-stream\r\nContent-Length: %zu\r\n"
+			    "Connection: close\r\n\r\n",
 			    g_path, g_hosthdr, key, strlen(body));
 	buf_append(&req, hdr, strlen(hdr));
 	buf_append(&req, body, strlen(body));
@@ -325,7 +523,7 @@ static int http_roundtrip(const char *key, const char *body, SinkFn sink, void *
  * `scratch`. Returns the response body (chunked transfer decoded) and sets
  * *status, or NULL on any transport error. The returned body lives in
  * `scratch` too when one is given (valid until the next arena_reset), and is
- * malloc-OWNED otherwise. Connection: close keeps the framing trivial. */
+ * malloc-OWNED otherwise. */
 static char *api_post(const char *key, const char *body, int *status, Arena *scratch) {
 	Buf raw = {.arena = scratch};
 	int rc = http_roundtrip(key, body, sink_to_buf, &raw, scratch);
@@ -350,7 +548,7 @@ static char *api_post(const char *key, const char *body, int *status, Arena *scr
 	return out.p;
 }
 
-/* ---- R9: SSE streaming ----
+/* ---- SSE streaming ----
  *
  * --stream sends "stream": true and reads the response incrementally:
  * transport bytes -> HTTP header split -> chunked-transfer decode -> SSE line
@@ -361,8 +559,26 @@ static char *api_post(const char *key, const char *body, int *status, Arena *scr
 /* How one request attempt ended. */
 enum { REQ_OK, REQ_RETRY, REQ_FAIL };
 
-/* One tool call accumulated across deltas. Per §12, id and type take the
- * latest value seen while name and arguments concatenate across events. */
+/* OpenAI-compatible providers use both numeric and textual error codes. */
+static int api_error_result(const json_t *error, char *errbuf, size_t errcap) {
+	json_t *code = json_object_get(error, "code");
+	const char *message = json_get_str(error, "message");
+	if (json_is_integer(code)) {
+		long long n = (long long)json_integer_value(code);
+		snprintf(errbuf, errcap, "api %lld: %s", n, message ? message : "");
+		return n == 429 ? REQ_RETRY : REQ_FAIL;
+	}
+	const char *text = json_string_value(code);
+	if (text && *text) {
+		snprintf(errbuf, errcap, "api %s: %s", text, message ? message : "");
+		return !strcmp(text, "429") ? REQ_RETRY : REQ_FAIL;
+	}
+	snprintf(errbuf, errcap, "api: %s", message ? message : "unknown error");
+	return REQ_FAIL;
+}
+
+/* One tool call accumulated across deltas. Id and type take the latest value
+ * seen while name and arguments concatenate across events. */
 typedef struct {
 	char id[128], type[32];
 	Buf name, args;
@@ -599,21 +815,14 @@ static int sse_result(HttpSse *h, json_t **resp_out, char *errbuf, size_t errcap
 		}
 		json_t *err = json_object_get(r, "error");
 		if (json_is_object(err)) {
-			int code = (int)json_integer_value(json_object_get(err, "code"));
-			const char *msg = json_get_str(err, "message");
-			snprintf(errbuf, errcap, "api %d: %s", code, msg ? msg : "");
+			int result = api_error_result(err, errbuf, errcap);
 			json_decref(r);
-			return code == 429 ? REQ_RETRY : REQ_FAIL;
+			return result;
 		}
 		*resp_out = r; /* parseable non-error body: let the choices check judge */
 		return REQ_OK;
 	}
-	if (acc->api_error) {
-		int code = (int)json_integer_value(json_object_get(acc->api_error, "code"));
-		const char *msg = json_get_str(acc->api_error, "message");
-		snprintf(errbuf, errcap, "api %d: %s", code, msg ? msg : "");
-		return code == 429 ? REQ_RETRY : REQ_FAIL;
-	}
+	if (acc->api_error) { return api_error_result(acc->api_error, errbuf, errcap); }
 	if (acc->decode_err) {
 		snprintf(errbuf, errcap, "%s", acc->errmsg);
 		return REQ_RETRY;
@@ -665,11 +874,9 @@ static int request_json(const char *key, const char *body, json_t **resp_out, ch
 	}
 	json_t *api_err = json_object_get(resp, "error");
 	if (json_is_object(api_err)) {
-		int code = (int)json_integer_value(json_object_get(api_err, "code"));
-		const char *msg = json_get_str(api_err, "message");
-		snprintf(errbuf, errcap, "api %d: %s", code, msg ? msg : "");
+		int result = api_error_result(api_err, errbuf, errcap);
 		json_decref(resp);
-		return code == 429 ? REQ_RETRY : REQ_FAIL;
+		return result;
 	}
 	*resp_out = resp;
 	return REQ_OK;
@@ -735,7 +942,7 @@ static int file_write(const char *cwd, const char *rel, const char *data, size_t
 	return (fclose(f) || written != n) ? -1 : 0;
 }
 
-/* F6: replaces the single exact occurrence of `old` in cwd/rel with `new_`.
+/* Replaces the single exact occurrence of `old` in cwd/rel with `new_`.
  * Owned result string; 0 or >1 occurrences are reported as errors in-band. */
 static char *tool_edit(const char *cwd, const char *rel, const char *old, const char *new_) {
 	size_t flen, oldlen = strlen(old);
@@ -761,9 +968,8 @@ static char *tool_edit(const char *cwd, const char *rel, const char *old, const 
 	return rc ? str_fmt("error: write %s failed", rel) : str_fmt("edited %s", rel);
 }
 
-/* R7.1: the file tools are confined to the working directory. A path escapes
- * when it is absolute or any component is ".."; anything else joins under
- * cwd. (bash is deliberately unconfined, as in every other agent.) */
+/* Rejects explicit traversal in file-tool paths. Symlinks and bash remain OS
+ * paths; this is an input check, not a filesystem sandbox. */
 static bool path_escapes(const char *rel) {
 	if (rel[0] == '/') return true;
 	for (const char *p = rel; *p;) {
@@ -785,25 +991,32 @@ static char *tool_dispatch(const char *cwd, const char *name, const char *args_j
 		return str_fmt("bad arguments: %s", jerr.text);
 	}
 	const char *cmd = json_get_str(args, "cmd"), *content = json_get_str(args, "content");
-	const char *path = json_get_str(args, "path") ?: "";
+	const char *path = json_get_str(args, "path");
 	const char *old = json_get_str(args, "old_string"),
 		   *new_ = json_get_str(args, "new_string");
 	bool file_tool = !strcmp(name, "read") || !strcmp(name, "write") || !strcmp(name, "edit");
 	char *out;
-	if (!strcmp(name, "bash")) {
-		out = tool_bash(cwd, cmd ? cmd : "");
+	const char *missing = NULL;
+	if (!strcmp(name, "bash") && !cmd) missing = "cmd";
+	if (file_tool && (!path || !*path)) missing = "path";
+	if (!strcmp(name, "write") && !content) missing = "content";
+	if (!strcmp(name, "edit") && !old) missing = "old_string";
+	if (!strcmp(name, "edit") && !new_) missing = "new_string";
+	if (missing) {
+		out = str_fmt("error: missing argument for %s (%s)", name, missing);
+	} else if (!strcmp(name, "bash")) {
+		out = tool_bash(cwd, cmd);
 	} else if (file_tool && path_escapes(path)) {
 		out = strdup("error: path escapes working directory");
 	} else if (!strcmp(name, "read")) {
 		out = file_read(cwd, path, NULL);
 		if (!out) out = str_fmt("error: %s: %s", path, strerror(errno));
 	} else if (!strcmp(name, "write")) {
-		int rc =
-		    file_write(cwd, path, content ? content : "", content ? strlen(content) : 0);
+		int rc = file_write(cwd, path, content, strlen(content));
 		out = rc ? str_fmt("error: %s: %s", path, strerror(errno))
 			 : str_fmt("wrote %s", path);
 	} else if (!strcmp(name, "edit")) {
-		out = tool_edit(cwd, path, old ? old : "", new_ ? new_ : "");
+		out = tool_edit(cwd, path, old, new_);
 	} else {
 		out = str_fmt("unknown tool %s", name);
 	}
@@ -812,7 +1025,7 @@ static char *tool_dispatch(const char *cwd, const char *name, const char *args_j
 }
 
 /* Tool table: name, description, then property-name/description pairs.
- * Every property is a required string — exactly bench/spec/tools.json. */
+ * Every declared property is a required string. */
 static const char *const TOOL_DEFS[][10] = {
     {"bash", "Run a shell command in the working directory.", "cmd", "the command", NULL},
     {"read", "Read a file.", "path", "relative path", NULL},
@@ -933,9 +1146,9 @@ static CallRec *msg_calls(const MsgRec *m, size_t *n) {
 	return m->calls;
 }
 
-/* ---- F5: deterministic compaction (a pure function of the history) ---- */
+/* ---- deterministic history compaction ---- */
 
-/* F5 budget contribution of one message (R7.2): its content plus every tool
+/* Budget contribution of one message: its content plus every tool
  * call's function name and arguments — a fat write/edit payload lives in the
  * arguments, not the content. */
 static size_t msg_budget_bytes(const MsgRec *m) {
@@ -960,8 +1173,7 @@ static void compact_str(Arena *a, const char **field) {
 	free(cut);
 }
 
-/* F5 step 1 for one aged-out message: shrink a tool result's content and
- * every tool-call argument (R7.2). */
+/* First compact old tool results and tool-call arguments. */
 static void compact_message(Arena *a, MsgRec *m) {
 	if (m->role == ROLE_TOOL) compact_str(a, &m->content);
 	size_t ncalls;
@@ -973,11 +1185,10 @@ static bool msg_is_marker(const MsgRec *m) {
 	return m->role == ROLE_USER && m->content && !strcmp(m->content, COMPACT_MARK);
 }
 
-/* F5 step 2: removes the oldest (assistant, tool*) group and maintains the
- * single marker message at index 2 (a structural edit: bumps the
- * generation). False when nothing more can go — the layout is unexpected,
- * or only protected messages remain. Never removes the system message, the
- * first user message, or the protected tail, and never splits a group. */
+/* If truncation is insufficient, remove the oldest (assistant, tool*) group
+ * and maintain the single marker message at index 2. False means the layout
+ * is unexpected or only protected messages remain. Never removes the system
+ * message, first user message, or protected tail, and never splits a group. */
 static bool drop_oldest_group(History *h, bool *marked) {
 	size_t n = h->len;
 	if (n <= COMPACT_KEEP_LAST) return false;
@@ -1000,8 +1211,7 @@ static bool drop_oldest_group(History *h, bool *marked) {
 }
 
 static void history_compact(History *h) {
-	/* Step 1 (§7 ruling, extended by §10 R7.2): ALWAYS shrink every tool
-	 * result — and every assistant tool-call argument — older than the last
+	/* Always shrink every tool result and assistant tool-call argument older than the last
 	 * COMPACT_KEEP_LAST messages, unconditionally, even when the history is
 	 * under budget. Determinism requires it. */
 	for (size_t i = 0; i + COMPACT_KEEP_LAST < h->len; i++)
@@ -1051,43 +1261,26 @@ static void retry_backoff(int attempt) {
 	sleep(attempt >= 5 ? 30 : (1u << (unsigned)attempt)); /* min(2^attempt, 30) */
 }
 
-/* Prints the [mem] line to stderr. Releases everything still held first so
- * the numbers reflect real residency, not never-freed caches. */
-/* Prints the [mem] line to stderr; the caller has already released its own
- * history/tools so the numbers reflect real residency. Called exactly once
- * per process — after the run in single mode, after all joins in fleet. */
-static void mem_report(void) {
+static void tls_cleanup(void) {
 	SSL_CTX_free(g_ssl_ctx);
-	OPENSSL_cleanup(); /* we exit right after; drop the library's tables too */
-	malloc_trim(0);
-	FILE *f = fopen("/proc/self/smaps_rollup", "r");
-	long rss = 0, pss = 0;
-	char line[256];
-	if (f) {
-		while (fgets(line, sizeof line, f)) {
-			if (!strncmp(line, "Rss:", 4)) sscanf(line + 4, "%ld", &rss);
-			if (!strncmp(line, "Pss:", 4)) sscanf(line + 4, "%ld", &pss);
-		}
-		fclose(f);
-	}
-	fprintf(stderr, "[mem] RSS=%.1fM PSS=%.1fM\n", (double)rss / 1024.0, (double)pss / 1024.0);
+	g_ssl_ctx = NULL;
+	OPENSSL_cleanup();
 }
 
 #ifndef TEST
 
-/* ---- the agent loop, runnable N times per process (R9 fleet) ---- */
+/* ---- agent loop, runnable N times per process ---- */
 
 typedef struct {
 	const char *cwd;
 	FILE *out, *err; /* stdout/stderr in single mode, agent.log in fleet */
-	bool solo;       /* single mode prints the [mem] line as it always has */
 } Agent;
 
 /* Process-wide, read-only after CLI/env parsing (fleet threads share them;
  * everything mutable — history, tools, buffers, connections — is per agent,
  * since jansson refcounts are not atomic). */
 static const char *g_key, *g_model = DEFAULT_MODEL, *g_prompt = "";
-static bool g_stream;
+static bool g_stream = true;
 /* The tools array never changes: dumped by jansson once at startup, its bytes
  * are spliced into every request body — one copy per process, not one tree
  * per agent. */
@@ -1125,7 +1318,6 @@ static int agent_run(const Agent *a) {
 	history_push(&hist, ROLE_SYSTEM)->content = SYSTEM_PROMPT;
 	history_push(&hist, ROLE_USER)->content = g_prompt;
 	int code = 1;
-	bool report = false; /* the success and turn-limit exits print [mem] */
 
 	for (int turn = 0; turn < MAX_TURNS; turn++) {
 		history_compact(&hist);
@@ -1179,7 +1371,6 @@ static int agent_run(const Agent *a) {
 			fprintf(a->out, "%s\n", content ? content : "");
 			json_decref(resp);
 			code = 0;
-			report = true;
 			goto done;
 		}
 		/* Address the assistant by handle from here on: each push below
@@ -1203,15 +1394,14 @@ static int agent_run(const Agent *a) {
 		json_decref(resp);
 	}
 	fprintf(a->err, "turn limit\n");
-	report = true;
 done:
+	h2_close();
 	arena_free(&arena);
 	arena_free(&scratch);
-	if (a->solo && report) mem_report();
 	return code;
 }
 
-/* ---- R9: fleet mode — N agents, one process, one thread each ---- */
+/* ---- fleet mode: N agents, one process, one thread each ---- */
 
 typedef struct {
 	int idx, code;
@@ -1228,7 +1418,7 @@ static void *fleet_thread(void *arg) {
 	FILE *log = fopen(path, "w");
 	if (log) {
 		setvbuf(log, NULL, _IOLBF, 0);
-		Agent a = {.cwd = slot->wd, .out = log, .err = log, .solo = false};
+		Agent a = {.cwd = slot->wd, .out = log, .err = log};
 		slot->code = agent_run(&a);
 		fclose(log);
 	}
@@ -1271,12 +1461,13 @@ static int run_fleet(int n, const char *dir) {
 		if (slots[i].code) worst = 1;
 	}
 	free(slots);
-	mem_report();
 	return worst;
 }
 
 int main(int argc, char **argv) {
 	const char *cwd = ".", *fleet_dir = NULL;
+	const char *model = getenv("MODEL");
+	if (model && *model) g_model = model;
 	int argi = 1, fleet_n = 0;
 	for (; argi < argc; argi++) {
 		if (!strcmp(argv[argi], "-C") && argi + 1 < argc) cwd = argv[++argi];
@@ -1293,9 +1484,11 @@ int main(int argc, char **argv) {
 		}
 		fleet_dir = argv[argi++];
 	}
-	g_key = getenv("OPENROUTER_API_KEY");
+	g_key = getenv("OPENAI_API_KEY");
+	if (!g_key || !*g_key) g_key = getenv("OPENROUTER_API_KEY");
+	if (!g_key || !*g_key) g_key = getenv("BAI_API_KEY");
 	if (!g_key || !*g_key) {
-		fprintf(stderr, "no OPENROUTER_API_KEY\n");
+		fprintf(stderr, "no API key (set OPENAI_API_KEY)\n");
 		return 1;
 	}
 	Buf prompt = {0};
@@ -1306,8 +1499,11 @@ int main(int argc, char **argv) {
 	}
 	g_prompt = prompt.p;
 	signal(SIGPIPE, SIG_IGN);
-	const char *url = getenv("OPENROUTER_URL");
+	const char *url = getenv("OPENAI_URL");
+	if (!url || !*url) url = getenv("OPENROUTER_URL");
+	if (!url || !*url) url = getenv("BAI_URL");
 	if (url && *url) endpoint_parse(url);
+	g_http_trace = getenv("AGENT_HTTP_TRACE") != NULL;
 	if (g_tls) {
 		g_ssl_ctx = SSL_CTX_new(TLS_client_method());
 		SSL_CTX_set_default_verify_paths(g_ssl_ctx);
@@ -1316,9 +1512,15 @@ int main(int argc, char **argv) {
 	json_t *tools = tools_build();
 	g_tools_json = json_dumps(tools, JSON_COMPACT);
 	json_decref(tools);
-	if (fleet_n > 0) return run_fleet(fleet_n, fleet_dir);
-	Agent a = {.cwd = cwd, .out = stdout, .err = stderr, .solo = true};
-	return agent_run(&a);
+	int code;
+	if (fleet_n > 0) {
+		code = run_fleet(fleet_n, fleet_dir);
+	} else {
+		Agent a = {.cwd = cwd, .out = stdout, .err = stderr};
+		code = agent_run(&a);
+	}
+	tls_cleanup();
+	return code;
 }
 
 #else /* ---- offline tests: gcc -DTEST; no network ---- */
@@ -1361,11 +1563,11 @@ int main(void) {
 	(void)request_json;
 	(void)tools_build;
 	(void)retry_backoff;
-	(void)mem_report;
+	(void)tls_cleanup;
 	(void)endpoint_parse;
 	const char *d = "/tmp/minagent-c-test";
 
-	/* F6: edit tool */
+	/* Exact edit succeeds once and rejects ambiguous replacements. */
 	CHECK(!system("mkdir -p /tmp/minagent-c-test && printf 'aaa bbb ccc bbb\\n' > "
 		      "/tmp/minagent-c-test/f.txt"),
 	      "setup");
@@ -1389,7 +1591,7 @@ int main(void) {
 	CHECK(!strncmp(r, "error: ", 7), "edit: missing file");
 	free(r);
 
-	/* R7.1: file tools stay confined to the -C directory */
+	/* File tools reject absolute paths and explicit parent traversal. */
 	unlink("/tmp/escape.txt");
 	r = tool_dispatch(d, "write", "{\"path\":\"../escape.txt\",\"content\":\"x\"}");
 	CHECK(!strcmp(r, "error: path escapes working directory"), "confine: ../ write rejected");
@@ -1407,7 +1609,7 @@ int main(void) {
 	CHECK(r && !strncmp(r, "aaa", 3), "confine: legit relative path still works");
 	free(r);
 
-	/* F5 case 0 (§7): step 1 is unconditional — old tool results shrink
+	/* Old tool results shrink even while the total history is under budget;
 	 * even when the whole history is far under budget */
 	char kb[1001];
 	memset(kb, 'y', 1000);
@@ -1431,7 +1633,7 @@ int main(void) {
 	CHECK(h0.len == 12 && !msg_is_marker(&h0.msgs[2]), "0: nothing removed, no marker");
 	arena_free(&ar0);
 
-	/* F5 case A: step 1 alone suffices (20 groups x 10KB -> old tools shrink) */
+	/* Truncating old tool results can bring the history under budget. */
 	char *big = malloc(10001);
 	memset(big, 'x', 10000);
 	big[10000] = 0;
@@ -1453,7 +1655,7 @@ int main(void) {
 	CHECK(c && strlen(c) == 10000, "A: recent tool untouched");
 	arena_free(&arA);
 
-	/* F5 case B: step 2 needed (300 groups x 5KB -> still over after step 1) */
+	/* Very large histories also drop complete old assistant/tool groups. */
 	big[5000] = 0;
 	Arena arB = {0};
 	History hB = {.arena = &arB};
@@ -1491,7 +1693,7 @@ int main(void) {
 		if (msg_is_marker(&hB.msgs[i])) markers++;
 	CHECK(markers == 1, "B: exactly one marker");
 
-	/* F5 case C: recompaction reuses the marker instead of adding another */
+	/* Recompaction reuses the existing marker. */
 	for (int i = 0; i < 300; i++) {
 		t_push(&hB, ROLE_ASSISTANT, "calling tool");
 		t_push(&hB, ROLE_TOOL, big);
@@ -1505,7 +1707,7 @@ int main(void) {
 	arena_free(&arB);
 	for (int i = 0; i < 6; i++) free(last6[i]);
 
-	/* F5 case D (§10 R7.2): tool-call arguments count toward the budget and
+	/* Tool-call arguments count toward the budget and
 	 * age-truncate like tool results once older than the last 6 */
 	char *fat = malloc(40001);
 	memset(fat, 'z', 40000);
@@ -1591,7 +1793,7 @@ int main(void) {
 	free(dump);
 	arena_free(&arS);
 
-	/* R9: SSE assembly — chunked transfer, CRLF and LF lines, a comment
+	/* SSE assembly handles chunked transfer, CRLF and LF lines, a comment
 	 * keepalive, content and tool-call arguments split across events */
 	const char *sse_hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
 			      "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
@@ -1644,7 +1846,7 @@ int main(void) {
 	}
 	free(wire.p);
 
-	/* R9: truncated stream — cut before any finish_reason => retryable */
+	/* A stream cut before finish_reason is retryable. */
 	{
 		SseAccum acc = {0};
 		HttpSse h = {0};
@@ -1660,7 +1862,7 @@ int main(void) {
 		      "sse: truncated stream is retryable");
 		http_sse_free(&h);
 	}
-	/* R9: [DONE] with no finish_reason => same decode class */
+	/* [DONE] without finish_reason is incomplete and retryable. */
 	{
 		SseAccum acc = {0};
 		HttpSse h = {0};
@@ -1676,7 +1878,7 @@ int main(void) {
 		      "sse: [DONE] without finish is retryable");
 		http_sse_free(&h);
 	}
-	/* R9: malformed event payload => decode class, retryable */
+	/* Malformed event JSON is retryable. */
 	{
 		SseAccum acc = {0};
 		HttpSse h = {0};
@@ -1690,7 +1892,7 @@ int main(void) {
 		      "sse: malformed payload is retryable");
 		http_sse_free(&h);
 	}
-	/* R9: HTTP 500 around a stream attempt => http retry class */
+	/* HTTP 500 around a stream attempt is retryable. */
 	{
 		SseAccum acc = {0};
 		HttpSse h = {0};

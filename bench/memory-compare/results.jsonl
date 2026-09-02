@@ -1,9 +1,0 @@
-{"name": "c", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 4.38, "peak_pss_mb": 1.52, "wall_s": 1.06}
-{"name": "rs", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 3.49, "peak_pss_mb": 1.71, "wall_s": 0.71}
-{"name": "go", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 10.5, "peak_pss_mb": 8.82, "wall_s": 1.12}
-{"name": "nim", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 7.84, "peak_pss_mb": 3.16, "wall_s": 1.1}
-{"name": "ml", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 14.75, "peak_pss_mb": 9.15, "wall_s": 1.07}
-{"name": "ex", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 48.58, "peak_pss_mb": 38.02, "wall_s": 0.68}
-{"name": "erl", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 275.04, "peak_pss_mb": 260.83, "wall_s": 13.34}
-{"name": "pony", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 20.29, "peak_pss_mb": 15.15, "wall_s": 1.71}
-{"name": "zen", "rc": 0, "ok": true, "requests": 15, "peak_rss_mb": 10.14, "peak_pss_mb": 7.4, "wall_s": 1.06}

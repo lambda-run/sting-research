@@ -5,8 +5,8 @@ Goal: every agent implements the same v2 contract so the ladder stays comparable
 ## 1. GOLF (do second, after features work)
 - Reduce LOC where it does not hurt clarity: merge helpers, drop dead branches,
   tighten JSON building. Report before/after `wc -l`.
-- Reduce memory: reuse buffers, cap allocations, free/close eagerly. Report
-  before/after solo [mem] RSS/PSS on one live run.
+- Reduce memory: reuse buffers, cap allocations, free/close eagerly. Measure
+  before/after peak RSS/PSS externally with `bench/footprint.py`.
 - Contract behavior MUST NOT change. If golfing conflicts with readability,
   prefer readability — this is minimal, not obfuscated.
 
@@ -73,7 +73,7 @@ Hard freeze (verified mechanically by the team lead after your pass):
 - request bytes: tools array, system prompt, message shapes, compaction
   profile must stay byte-identical (six-way conformance diff)
 - behavior: all 22 validation checks must still pass
-- CLI, env vars, exit codes, [mem] line: unchanged
+- CLI, env vars, and exit codes unchanged
 
 In scope: naming, module/file organization, error-handling style, standard
 idioms (Result/Option combinators, OCaml modules/interfaces, OTP conventions,
@@ -159,7 +159,8 @@ Hard freeze (I verify mechanically): the conformance byte-length profile
 (six-way diff PASS vs cap-go) and all 22 validation checks UNCHANGED; CLI, env,
 exit codes unchanged. Keep offline unit tests passing (you may tighten them but
 not delete coverage). No new deps, no live runs. Report before/after LOC
-(source only, excl. tests) and before/after solo [mem] PSS from a mock run.
+(source only, excl. tests) and before/after solo PSS from a mock run, measured
+externally with `bench/footprint.py`.
 Don't sacrifice correctness or the freeze for a smaller number — a golf that
 breaks conformance is a fail, not a submission.
 

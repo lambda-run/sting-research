@@ -567,7 +567,7 @@ func tuneRuntime(fleetN int) {
 }
 
 // runAgent runs one conversation in cwd: the final answer goes to out,
-// diagnostics (tool trace, [mem], errors) to log. Returns the exit code:
+// diagnostics (tool trace and errors) to log. Returns the exit code:
 // 0 done, 1 for API failure or the turn limit.
 func runAgent(cfg config, cwd, prompt string, out, log io.Writer) int {
 	msgs := []Message{
@@ -592,7 +592,6 @@ func runAgent(cfg config, cwd, prompt string, out, log io.Writer) int {
 
 		if len(m.ToolCalls) == 0 { // no tool call means the model is done
 			fmt.Fprintln(out, m.Content)
-			report(log)
 			return 0
 		}
 		for _, tc := range m.ToolCalls {
@@ -603,7 +602,6 @@ func runAgent(cfg config, cwd, prompt string, out, log io.Writer) int {
 		}
 	}
 	fmt.Fprintln(log, "turn limit")
-	report(log)
 	return 1
 }
 
@@ -622,7 +620,6 @@ func runFleet(cfg config, n int, dir, prompt string) int {
 		}(i)
 	}
 	wg.Wait()
-	report(os.Stderr)
 	for _, c := range codes {
 		if c != 0 {
 			return 1
@@ -701,21 +698,4 @@ func main() {
 		os.Exit(runFleet(cfg, *fleet, args[0], strings.Join(args[1:], " ")))
 	}
 	os.Exit(runAgent(cfg, *cwd, strings.Join(args, " "), os.Stdout, os.Stderr))
-}
-
-// report prints the [mem] line the benchmark harness scrapes.
-func report(w io.Writer) {
-	b, _ := os.ReadFile("/proc/self/smaps_rollup")
-	var rss, pss int
-	for _, ln := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(ln, "Rss:") {
-			fmt.Sscanf(ln[4:], "%d", &rss)
-		} else if strings.HasPrefix(ln, "Pss:") {
-			fmt.Sscanf(ln[4:], "%d", &pss)
-		}
-	}
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	fmt.Fprintf(w, "[mem] RSS=%.1fM PSS=%.1fM heap=%.1fM goroutines=%d\n",
-		float64(rss)/1024, float64(pss)/1024, float64(ms.HeapAlloc)/1048576, runtime.NumGoroutine())
 }

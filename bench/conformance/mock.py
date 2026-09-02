@@ -58,6 +58,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         global n
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        request = json.loads(body)
         open(f"{cap}/req-{n:02d}.json", "wb").write(body)
         # inject one fault on the SECOND request, then behave normally
         if FAULT and n == 1 and not faulted[0]:
@@ -81,10 +82,22 @@ class H(BaseHTTPRequestHandler):
         step = script[min(n - (1 if faulted[0] else 0), len(script) - 1)]
         msg = {"role": "assistant", "content": None, "tool_calls": step} if step \
               else {"role": "assistant", "content": "conformance done"}
-        out = json.dumps({"choices": [{"message": msg, "finish_reason": "tool_calls" if step else "stop"}]}).encode()
+        finish = "tool_calls" if step else "stop"
+        if request.get("stream") is True:
+            delta = {"role": "assistant"}
+            if step:
+                delta["tool_calls"] = [dict(call, index=i) for i, call in enumerate(step)]
+            else:
+                delta["content"] = "conformance done"
+            event = {"choices": [{"delta": delta, "finish_reason": finish}]}
+            out = (f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n").encode()
+            content_type = "text/event-stream"
+        else:
+            out = json.dumps({"choices": [{"message": msg, "finish_reason": finish}]}).encode()
+            content_type = "application/json"
         n += 1
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)

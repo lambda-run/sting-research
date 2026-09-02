@@ -46,7 +46,8 @@ class H(BaseHTTPRequestHandler):
             open(f"{cap}/conns.log", "w").write(f"{conns[0]}\n")
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        turn = sum(1 for m in json.loads(body)["messages"] if m.get("role") == "assistant")
+        request = json.loads(body)
+        turn = sum(1 for m in request["messages"] if m.get("role") == "assistant")
         if capture:
             with lock:
                 k = seen.get(turn, 0); seen[turn] = k + 1
@@ -54,10 +55,22 @@ class H(BaseHTTPRequestHandler):
         step = TOOLS[min(turn, len(TOOLS) - 1)]
         msg = {"role": "assistant", "content": None, "tool_calls": step} if step \
               else {"role": "assistant", "content": "conformance done"}
-        out = json.dumps({"choices": [{"message": msg,
-              "finish_reason": "tool_calls" if step else "stop"}]}).encode()
+        finish = "tool_calls" if step else "stop"
+        if request.get("stream") is True:
+            delta = {"role": "assistant"}
+            if step:
+                delta["tool_calls"] = [dict(call, index=i) for i, call in enumerate(step)]
+            else:
+                delta["content"] = "conformance done"
+            event = {"choices": [{"delta": delta, "finish_reason": finish}]}
+            out = (f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n").encode()
+            content_type = "text/event-stream"
+        else:
+            out = json.dumps({"choices": [{"message": msg,
+                  "finish_reason": finish}]}).encode()
+            content_type = "application/json"
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
