@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -29,8 +31,11 @@ const (
 	defaultEndpoint = "https://openrouter.ai/api/v1/chat/completions"
 
 	toolOutputLimit = 30000 // bytes of tool output relayed to the model
-	logArgLimit     = 120   // bytes of tool arguments echoed to stderr
+	logArgLimit     = 120   // bytes of tool arguments (or an error body) echoed to stderr
 	maxBackoff      = 30 * time.Second
+	// sseIdle bounds how long a streaming reply may stall between bytes
+	// (R7.5); the client's 180s wall clock still bounds the whole exchange.
+	sseIdle = 30 * time.Second
 )
 
 // Compaction contract (UPGRADE.md §3, §7). All values are load-bearing for
@@ -293,18 +298,17 @@ func totalSize(ms []Message) int {
 // toolKeep bytes plus the marker; it clones before modifying so the caller's
 // input is never mutated, and returns tcs unchanged when nothing is oversized.
 func truncateArgs(tcs []ToolCall) []ToolCall {
-	for i := range tcs {
-		if len(tcs[i].Function.Args) > toolKeep {
-			out := slices.Clone(tcs)
-			for j := range out {
-				if len(out[j].Function.Args) > toolKeep {
-					out[j].Function.Args = out[j].Function.Args[:toolKeep] + truncMark
-				}
-			}
-			return out
+	oversized := func(tc ToolCall) bool { return len(tc.Function.Args) > toolKeep }
+	if !slices.ContainsFunc(tcs, oversized) {
+		return tcs
+	}
+	out := slices.Clone(tcs)
+	for i := range out {
+		if oversized(out[i]) {
+			out[i].Function.Args = out[i].Function.Args[:toolKeep] + truncMark
 		}
 	}
-	return tcs
+	return out
 }
 
 // groupEnd returns the index just past the (assistant, tool*) turn group
@@ -358,64 +362,127 @@ func compact(ms []Message) []Message {
 
 // ---- API client ----
 
-// call POSTs body to the endpoint, retrying with exponential backoff on
-// transport errors, HTTP 429/5xx, undecodable bodies, and body-level 429s.
-// Any other body-level API error is permanent and fails immediately.
+// config is everything shared by all agents in the process: endpoint,
+// credentials, model, the pooled HTTP client, and the loop limits.
+type config struct {
+	client   *http.Client
+	endpoint string
+	key      string
+	model    string
+	stream   bool
+	maxTurns int
+	retries  int
+	sseIdle  time.Duration // R7.5 stall bound for streaming replies
+}
+
+// call POSTs body to the endpoint, retrying with jittered exponential backoff
+// on transport errors, HTTP 429/5xx, undecodable bodies, and body-level 429s.
+// Any other body-level API error is permanent and fails immediately. The
+// retry budget is cfg.retries extra attempts; the last failure is returned
+// without sleeping after it (R7.4).
+func (cfg config) call(body []byte) (Response, error) {
+	for attempt := 0; ; attempt++ {
+		r, err := cfg.attempt(body)
+		var perm *permanentError
+		switch {
+		case err == nil:
+			return r, nil
+		case errors.As(err, &perm):
+			return Response{}, perm.err
+		case attempt >= cfg.retries:
+			return Response{}, err
+		}
+		time.Sleep(backoff(attempt))
+	}
+}
+
+// permanentError marks a failure that no retry can fix (a body-level API
+// error other than 429): call returns the wrapped err immediately.
+type permanentError struct{ err error }
+
+func (e *permanentError) Error() string { return e.err.Error() }
+
+// attempt performs one request/response exchange. Every error it returns is
+// retryable unless wrapped in permanentError.
 //
 // The Response is declared per attempt on purpose: Unmarshal leaves fields
 // absent from the incoming JSON untouched, so reusing one value across
 // attempts once kept a stale Error alive forever (validator scenario V5).
-func call(c *http.Client, endpoint, key string, body []byte, retries int, stream bool) (Response, error) {
-	var lastErr error
-	for attempt := 0; attempt <= retries; attempt++ {
-		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
-		if err != nil {
-			return Response{}, fmt.Errorf("build request: %w", err)
-		}
-		req.Header.Set("Authorization", "Bearer "+key)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := c.Do(req)
-		if err != nil {
-			lastErr = err
-			backoff(attempt)
-			continue
-		}
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			raw, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			lastErr = fmt.Errorf("http %d: %s", resp.StatusCode, truncate(string(raw), logArgLimit))
-			backoff(attempt)
-			continue
-		}
-		var r Response
-		if stream {
-			r, err = assembleSSE(resp.Body)
-			resp.Body.Close()
-			if err != nil { // truncated/stalled streams are decode-class: retry
-				lastErr = err
-				backoff(attempt)
-				continue
-			}
-		} else {
-			raw, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if err := json.Unmarshal(raw, &r); err != nil {
-				lastErr = fmt.Errorf("decode: %w", err)
-				backoff(attempt)
-				continue
-			}
-		}
-		if r.Error != nil {
-			lastErr = fmt.Errorf("api %s: %s", string(r.Error.Code), r.Error.Message)
-			if r.Error.is429() {
-				backoff(attempt)
-				continue
-			}
-			return Response{}, lastErr
-		}
-		return r, nil
+func (cfg config) attempt(body []byte) (Response, error) {
+	req, err := http.NewRequest(http.MethodPost, cfg.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return Response{}, &permanentError{fmt.Errorf("build request: %w", err)}
 	}
-	return Response{}, lastErr
+	req.Header.Set("Authorization", "Bearer "+cfg.key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := cfg.client.Do(req)
+	if err != nil {
+		return Response{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		raw, _ := io.ReadAll(resp.Body)
+		return Response{}, fmt.Errorf("http %d: %s", resp.StatusCode, truncate(string(raw), logArgLimit))
+	}
+	var r Response
+	if cfg.stream {
+		// truncated/stalled streams are decode-class failures: retryable
+		if r, err = assembleSSE(newIdleReader(resp.Body, cfg.sseIdle)); err != nil {
+			return Response{}, err
+		}
+	} else {
+		raw, _ := io.ReadAll(resp.Body)
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return Response{}, fmt.Errorf("decode: %w", err)
+		}
+	}
+	if r.Error != nil {
+		err := fmt.Errorf("api %s: %s", string(r.Error.Code), r.Error.Message)
+		if r.Error.is429() {
+			return Response{}, err
+		}
+		return Response{}, &permanentError{err}
+	}
+	return r, nil
+}
+
+// backoff is the delay before retry number attempt+1: full-jitter
+// exponential backoff (R7.3), base/2 + rand(0..=base/2) with base = 2^attempt
+// seconds capped at maxBackoff, so fleet agents that hit a 429 together do
+// not retry in lockstep. attempt is clamped so the shift cannot overflow.
+func backoff(attempt int) time.Duration {
+	base := min((time.Duration(1)<<min(attempt, 30))*time.Second, maxBackoff)
+	half := base / 2
+	return half + time.Duration(rand.Int63n(int64(half)+1))
+}
+
+// idleReader closes the wrapped body when a single Read makes no progress
+// for idle (R7.5): the blocked Read then fails, the stream assembles as a
+// decode-class error, and the caller retries instead of holding the agent
+// for the full wall clock. idle <= 0 disables the guard.
+type idleReader struct {
+	rc      io.ReadCloser
+	idle    time.Duration
+	stalled atomic.Bool
+}
+
+func newIdleReader(rc io.ReadCloser, idle time.Duration) *idleReader {
+	return &idleReader{rc: rc, idle: idle}
+}
+
+func (r *idleReader) Read(p []byte) (int, error) {
+	if r.idle > 0 {
+		t := time.AfterFunc(r.idle, func() {
+			r.stalled.Store(true)
+			r.rc.Close()
+		})
+		defer t.Stop()
+	}
+	n, err := r.rc.Read(p)
+	if err != nil && r.stalled.Load() {
+		return n, fmt.Errorf("stream stalled: no data for %v", r.idle)
+	}
+	return n, err
 }
 
 // ---- SSE streaming (R9.STREAM) ----
@@ -518,11 +585,6 @@ func assembleSSE(stream io.Reader) (Response, error) {
 	return Response{Choices: []Choice{{Message: msg, FinishReason: finish}}}, nil
 }
 
-// backoff sleeps 2^attempt seconds, capped at maxBackoff.
-func backoff(attempt int) {
-	time.Sleep(min(time.Duration(1<<uint(attempt))*time.Second, maxBackoff))
-}
-
 // truncate caps s at limit bytes, appending a marker when it had to cut.
 func truncate(s string, limit int) string {
 	if len(s) > limit {
@@ -535,18 +597,6 @@ func truncate(s string, limit int) string {
 
 // systemPrompt's bytes are frozen by the cross-language conformance diff.
 const systemPrompt = "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
-
-// config is everything shared by all agents in the process: endpoint,
-// credentials, model, the pooled HTTP client, and the loop limits.
-type config struct {
-	client   *http.Client
-	endpoint string
-	key      string
-	model    string
-	stream   bool
-	maxTurns int
-	retries  int
-}
 
 // tuneRuntime applies the §11 footprint defaults: one P, and GC driven purely
 // by a small soft memory limit instead of the proportional GOGC target
@@ -577,7 +627,7 @@ func runAgent(cfg config, cwd, prompt string, out, log io.Writer) int {
 	for turn := 0; turn < cfg.maxTurns; turn++ {
 		msgs = compact(msgs)
 		body, _ := json.Marshal(Request{Model: cfg.model, Messages: msgs, Stream: cfg.stream, Tools: tools})
-		r, err := call(cfg.client, cfg.endpoint, cfg.key, body, cfg.retries, cfg.stream)
+		r, err := cfg.call(body)
 		if err != nil {
 			fmt.Fprintln(log, "failed:", err)
 			return 1
@@ -687,6 +737,7 @@ func main() {
 		stream:   *stream,
 		maxTurns: *maxTurns,
 		retries:  *retries,
+		sseIdle:  sseIdle,
 	}
 
 	args := flag.Args()

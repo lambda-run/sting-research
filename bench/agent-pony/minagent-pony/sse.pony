@@ -72,6 +72,36 @@ primitive Sse
     | let f: String => _response(f, content, saw_content, calls)
     end
 
+  fun advances(line: String): Bool =>
+    """
+    R7.5: whether one raw SSE line carries progress — a `data:` payload
+    with a finish_reason, content, a tool-call delta, or an error
+    object. Comments, keepalives, blank lines, `[DONE]`, empty deltas,
+    and unparsable payloads do not count, so a stalled stream that only
+    emits keepalives still trips the agent's no-progress guard.
+    """
+    let text = _chomp_cr(line)
+    if not text.at("data:", 0) then return false end
+    let payload: String = recover val text.substring(5) .> strip() end
+    if payload == "[DONE]" then return false end
+    match \exhaustive\ JSONParser.parse(payload)
+    | let _: JSONParseError => false
+    | let chunk: JSONValue =>
+      let cnav = JSONNav(chunk)
+      let choice = cnav("choices")(USize(0))
+      cnav("error").found() or
+        _is_string(choice("finish_reason")) or
+        _is_string(choice("delta")("content")) or
+        (try choice("delta")("tool_calls").size()? > 0 else false end)
+    end
+
+  fun _is_string(nav: JSONNav): Bool =>
+    """
+    Whether the navigated value is a string — `null` finish_reason and
+    content placeholders carry no progress.
+    """
+    try nav.as_string()?; true else false end
+
   fun _chomp_cr(line: String): String =>
     """
     Drop one trailing carriage return, for CRLF event streams.

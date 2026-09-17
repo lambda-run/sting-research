@@ -1,1 +1,21 @@
 (lang dune 3.0)
+
+(name minagent-ml)
+
+(generate_opam_files true)
+
+(package
+ (name minagent-ml)
+ (allow_empty)
+ (synopsis "Minimal coding agent: HTTP + tool calling + JSON")
+ (depends
+  (ocaml
+   (>= 4.14))
+  (dune
+   (>= 3.0))
+  (yojson
+   (>= 2.0))
+  (ppx_yojson_conv
+   (>= v0.16))
+  (curl
+   (>= 0.9))))

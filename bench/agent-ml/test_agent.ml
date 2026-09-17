@@ -309,8 +309,108 @@ let () =
    in
    check "f6 missing file"
      (String.length missing > 6 && String.sub missing 0 6 = "error:"));
+  (* the model's arguments are untrusted: every shape yields a result string *)
+  check "tools non-object arguments reported"
+    (dispatch "read" "[]" = "bad arguments: not a JSON object");
+  check "tools unparsable arguments reported"
+    (String.starts_with ~prefix:"bad arguments: " (dispatch "read" "{"));
+  check "tools unknown tool reported"
+    (dispatch "nope" "{}" = "unknown tool nope");
+  check "tools read of a directory is an error string"
+    (String.starts_with ~prefix:"error: " (dispatch "read" {|{"path":""}|}));
+  check "tools write into a missing directory is an error string"
+    (String.starts_with ~prefix:"error: "
+       (dispatch "write" {|{"path":"no/such/dir/f","content":"x"}|}));
+  check "tools write then read round-trips"
+    (dispatch "write" {|{"path":"rt.txt","content":"round\ntrip"}|}
+     = "wrote rt.txt"
+    && dispatch "read" {|{"path":"rt.txt"}|} = "round\ntrip");
+  check "tools bash reports a nonzero exit"
+    (String.starts_with ~prefix:"exit error: exit status 7\n"
+       (dispatch "bash" {|{"cmd":"echo out; exit 7"}|}));
+  check "tools bash runs in the workdir"
+    (dispatch "bash" {|{"cmd":"cat rt.txt"}|} = "round\ntrip");
+  if Unix.getuid () <> 0 then (
+    Unix.chmod file 0o444;
+    check "f6 unwritable file is an error string"
+      (String.starts_with ~prefix:"error: "
+         (dispatch_edit dir
+            {|{"path":"f.txt","old_string":"there","new_string":"x"}|}));
+    Unix.chmod file 0o644);
+  Sys.remove (Filename.concat dir "rt.txt");
   Sys.remove file;
   Unix.rmdir dir
+
+(* ---- util: total JSON access, substring search, backoff policy ---- *)
+
+let () =
+  check "util member of a non-object is null"
+    (Util.member "k" `Null = `Null
+    && Util.member "k" (`List [ `Int 1 ]) = `Null
+    && Util.member "k" (`Assoc [ ("k", `Int 1) ]) = `Int 1);
+  check "util string_member of a non-string is empty"
+    (Util.string_member "k" (`String "x") = ""
+    && Util.string_member "k" (`Assoc [ ("k", `Int 1) ]) = ""
+    && Util.string_member "k" (`Assoc [ ("k", `String "v") ]) = "v");
+  check "util occurrences are non-overlapping, leftmost first"
+    (Util.occurrences ~sub:"aa" "aaaa" = [ 0; 2 ]
+    && Util.occurrences ~sub:"ab" "xabyab" = [ 1; 4 ]
+    && Util.occurrences ~sub:"zz" "abc" = []
+    && Util.occurrences ~sub:"" "abc" = []
+    && Util.occurrences ~sub:"abcd" "abc" = []);
+  (* R7.3/R7.4 policy: full jitter over min(2^attempt, 30), attempt-capped so
+     a huge retry budget cannot overflow the shift *)
+  let rng = Random.State.make [| 42 |] in
+  let within attempt lo hi =
+    List.for_all
+      (fun _ ->
+        let d = Util.backoff_delay rng ~attempt in
+        d >= lo && d <= hi)
+      (List.init 200 Fun.id)
+  in
+  check "util backoff attempt 0 in [0.5, 1]" (within 0 0.5 1.0);
+  check "util backoff attempt 3 in [4, 8]" (within 3 4.0 8.0);
+  check "util backoff attempt 5 capped at 30" (within 5 15.0 30.0);
+  check "util backoff attempt 100 capped at 30" (within 100 15.0 30.0);
+  check "util backoff varies"
+    (let a = Util.backoff_delay rng ~attempt:4 in
+     List.exists
+       (fun _ -> Util.backoff_delay rng ~attempt:4 <> a)
+       (List.init 20 Fun.id))
+
+(* ---- R9: SSE chunks of unexpected shape must not crash the assembler ---- *)
+
+let () =
+  let odd =
+    "data: {\"choices\":[{\"finish_reason\":null}]}\n\n\
+     data: \
+     {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_9\"}]},\"finish_reason\":null}]}\n\n\
+     data: \
+     {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"read\",\"arguments\":\"{}\"}}]},\"finish_reason\":null}]}\n\n\
+     data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
+     data: {\"choices\":[],\"usage\":{\"total_tokens\":1}}\n\n\
+     data: [DONE]\n\n"
+  in
+  check "sse odd-shaped chunks tolerated"
+    (match Sse.assemble odd with
+    | Ok v -> (
+        let c =
+          match Yojson.Safe.Util.member "choices" v with
+          | `List (c :: _) -> c
+          | _ -> `Null
+        in
+        Util.member "finish_reason" c = `String "tool_calls"
+        &&
+        match Util.member "tool_calls" (Util.member "message" c) with
+        | `List [ tc ] ->
+            Util.member "id" tc = `String "call_9"
+            && Util.string_member "name" (Util.member "function" tc) = "read"
+        | _ -> false)
+    | Error _ -> false);
+  check "sse non-object payload is a decode error, not a crash"
+    (match Sse.assemble "data: [1,2]\n\ndata: [DONE]\n\n" with
+    | Error e -> String.starts_with ~prefix:"decode: " e
+    | Ok _ -> false)
 
 let () =
   if !fails > 0 then (

@@ -1,31 +1,19 @@
 // Chat-completions protocol, tool execution, context compaction, and turns.
 
-Vec = std.collections
-str, String = std.text
+Vec, OutOfBounds = std.collections
+str, String, codepoint_at = std.text
 Alloc, AllocError = std.mem
-FsError, fs_message = std.env
-Range, loop, Sink, WriteError = std.core
-HttpResponse, HttpError = std.net.http
-H2Client, H2Error, H2StreamError, H2Chunk = std.net.http2
+FsError, fs_message, Thread, ThreadError, ArgError = std.env
+Range, loop, Sink, WriteError, join_path, Rng = std.core
+HttpError = std.net.http
+H2Client = std.net.http2
 SseDecoder, SseEvent = std.net.sse
-Actor, ActorError, ActorStartError, Context, Ref = std.actor
-Jsons, JsonId, Json, write_text, obj, arr = std.json.json_write
+Jsons, JsonId, Json, Nest, write_text, obj, arr = std.json.json_write
 read, JsonFault = std.json.json_read
 ProcError = std.proc
 
-Agent* = {
-    alloc*: Alloc,
-    env*:   Env,
-    cwd*:   str,
-    url*:   str,
-    key*:   str,
-    model*: str,
-    reasoning_effort*: str,
-    prefer_h2*: bool,
-}
-
 // ------------------------------------------------------------------
-// OpenAI request and response JSON
+// Wire messages and tool schemas
 // ------------------------------------------------------------------
 
 ToolCall* = {
@@ -44,20 +32,39 @@ ToolCall* = {
     }
 }
 
-Msg* = {
-    role*:         str,
-    content*:      str,
-    tool_calls*:   Vec<ToolCall>,
-    tool_call_id*: str,
+Role* = system | user | assistant | tool
 
-    write = (self: @Self, out :: String) Res<(), AllocError> {
+is_tool = (role: Role) bool {
+    role.match({ Role.tool => true, _ => false })
+}
+
+is_assistant = (role: Role) bool {
+    role.match({ Role.assistant => true, _ => false })
+}
+
+Msg* = {
+    role*:         Role,
+    content* ::    str = "",
+    tool_calls*:   Vec<ToolCall>,
+    tool_call_id* :: str = "",
+
+    // A message that is only text: the system prompt, a user turn, the
+    // compaction marker. `a` owns the (empty) call list.
+    plain* = (a: Alloc, role: Role, content: str) Msg {
+        Msg(role: role, content: content, tool_calls: a.Vec<ToolCall>())
+    }
+
+    // `a` holds the sanitized copy of any text that is not valid UTF-8; see
+    // write_utf8_text.
+    write = (self: @Self, a: Alloc, out :: String) Res<(), AllocError> {
         msg ::= out.obj().try();
-        msg.text("role", self.role, out).try();
+        msg.text("role", self.role.variant_name(), out).try();
         // Tool replies require a content field even when the command produced
         // no output. Assistant tool-call messages keep omitting empty content
         // to preserve the provider's canonical message shape.
-        (!self.content.is_empty() || self.role.eq("tool")).then(() {
-            msg.text("content", self.content, out).try();
+        (!self.content.is_empty() || self.role.is_tool()).then(() {
+            msg.key("content", out).try();
+            self.content.write_utf8_text(a, out).try();
         });
         (self.tool_calls.len > 0).then(() {
             msg.key("tool_calls", out).try();
@@ -70,20 +77,20 @@ Msg* = {
                 call.key("function", out).try();
                 fun ::= out.obj().try();
                 fun.text("name", tc.name, out).try();
-                fun.text("arguments", tc.args, out).try();
+                fun.key("arguments", out).try();
+                tc.args.write_utf8_text(a, out).try();
                 fun.close(out).try();
                 call.close(out).try();
             });
             tcs.close(out).try();
         });
-        self.tool_call_id.is_empty().match({
-            true  => {},
-            false => msg.text("tool_call_id", self.tool_call_id, out).try(),
+        (!self.tool_call_id.is_empty()).then(() {
+            msg.text("tool_call_id", self.tool_call_id, out).try();
         });
         msg.close(out)
     }
 
-    byte_size = (self: @Self) usize {
+    byte_size* = (self: @Self) usize {
         n ::= self.content.len;
         self.tool_calls.loop((h, tc) {
             n = n + tc.name.len + tc.args.len;
@@ -95,7 +102,7 @@ Msg* = {
         tcs ::= a.Vec<ToolCall>();
         self.tool_calls.loop((h, tc) { tcs.add(tc.dup(a).try()).try(); });
         Ok(Msg(
-            role: self.role.dup(a).try(),
+            role: self.role,
             content: self.content.dup(a).try(),
             tool_calls: tcs,
             tool_call_id: self.tool_call_id.dup(a).try()
@@ -103,190 +110,166 @@ Msg* = {
     }
 }
 
-ToolParam* = {
-    name*:        str,
-    description*: str,
-    ptype*:       str,
-}
+// U+FFFD, the replacement character, spelled as its UTF-8 bytes.
+REPLACEMENT*: str = "�"
 
-ToolSchema* = {
-    kind*:        str,
-    name*:        str,
-    description*: str,
-    params*:      Vec<ToolParam>,
-    required*:    Vec<str>,
-
-    // ToolSchema is not field-for-field JSON: `params` becomes a name-keyed
-    // map and `ptype` travels under `type`.
-    write = (self: @Self, out :: String) Res<(), AllocError> {
-        tool ::= out.obj().try();
-        tool.text("type", self.kind, out).try();
-        tool.key("function", out).try();
-        fun ::= out.obj().try();
-        fun.text("name", self.name, out).try();
-        fun.text("description", self.description, out).try();
-        fun.key("parameters", out).try();
-        parameters ::= out.obj().try();
-        parameters.key("properties", out).try();
-        properties ::= out.obj().try();
-        Range(0, self.params.len).loop((h, i) {
-            p = ok_or(self.params.get(i), AllocError.OutOfMemory).try();
-            properties.key(p.name, out).try();
-            property ::= out.obj().try();
-            property.text("description", p.description, out).try();
-            property.text("type", p.ptype, out).try();
-            property.close(out).try();
+// Tool output is arbitrary bytes (a binary file, a multibyte character split
+// by the 30000-byte cap). A request carrying them is not valid JSON and the
+// provider rejects the whole turn, so every invalid byte becomes U+FFFD on
+// the wire. History keeps the raw bytes: the compaction budget counts them
+// unchanged.
+replace_invalid_utf8* = (s: str, a: Alloc) Res<String, AllocError> {
+    out ::= a.String().try();
+    at  ::= 0;
+    loop(at < s.len, (h) {
+        s.codepoint_at(at).match({
+            Ok(c)  => {
+                out.add(s.slice(at, at + c.len)).try();
+                at = at + c.len;
+            },
+            Err(_) => {
+                out.add(REPLACEMENT).try();
+                at = at + 1;
+            },
         });
-        properties.close(out).try();
-        parameters.key("required", out).try();
-        required ::= out.arr().try();
-        Range(0, self.required.len).loop((h, i) {
-            r = ok_or(self.required.get(i), AllocError.OutOfMemory).try();
-            required.next(out).try();
-            r.write_text(out).try();
-        });
-        required.close(out).try();
-        parameters.text("type", "object", out).try();
-        parameters.close(out).try();
-        fun.close(out).try();
-        tool.close(out)
-    }
-}
-
-ToolArgs* = {
-    cmd*: str,
-    path*: str,
-    content*: str,
-    old_string*: str,
-    new_string*: str,
-}
-
-build_request* = (
-    ag   : Agent,
-    msgs : Vec<Msg>
-)
-                 Res<String, AllocError> {
-    out  ::= ag.alloc.String().try();
-    root ::= out.obj().try();
-    root.text("model", ag.model, out).try();
-    root.key("messages", out).try();
-    ms ::= out.arr().try();
-    msgs.loop((h, m) {
-        ms.next(out).try();
-        m.write(out).try();
     });
-    ms.close(out).try();
-    root.key("tools", out).try();
-    ag.alloc.write_tools(out).try();
-    ag.reasoning_effort.is_empty().match({
-        true  => {},
-        false => root.text("reasoning_effort", ag.reasoning_effort, out).try(),
-    });
-    root.key("stream", out).try();
-    out.add("true").try();
-    root.close(out).try();
     Ok(out)
 }
 
-// Tool schemas are records because their JSON shape differs from Zen's field
-// layout: parameters become a name-keyed property map.
-write_tools = (a: Alloc, out :: String) Res<(), AllocError> {
-    tools ::= a.Vec<ToolSchema>();
-
-    bash_params ::= a.Vec<ToolParam>();
-    bash_params.add(ToolParam(
-        name:        "cmd",
-        description: "the command",
-        ptype:       "string"
-    )).try();
-    bash_req ::= a.Vec<str>();
-    bash_req.add("cmd").try();
-    tools.add(ToolSchema(
-        kind:        "function",
-        name:        "bash",
-        description: "Run a shell command in the working directory.",
-        params:      bash_params,
-        required:    bash_req
-    )).try();
-
-    read_params ::= a.Vec<ToolParam>();
-    read_params.add(ToolParam(
-        name:        "path",
-        description: "relative path",
-        ptype:       "string"
-    )).try();
-    read_req ::= a.Vec<str>();
-    read_req.add("path").try();
-    tools.add(ToolSchema(
-        kind:        "function",
-        name:        "read",
-        description: "Read a file.",
-        params:      read_params,
-        required:    read_req
-    )).try();
-
-    write_params ::= a.Vec<ToolParam>();
-    write_params.add(ToolParam(
-        name:        "content",
-        description: "full contents",
-        ptype:       "string"
-    )).try();
-    write_params.add(ToolParam(
-        name:        "path",
-        description: "relative path",
-        ptype:       "string"
-    )).try();
-    write_req ::= a.Vec<str>();
-    write_req.add("path").try();
-    write_req.add("content").try();
-    tools.add(ToolSchema(
-        kind:        "function",
-        name:        "write",
-        description: "Write a file, replacing it entirely.",
-        params:      write_params,
-        required:    write_req
-    )).try();
-
-    edit_params ::= a.Vec<ToolParam>();
-    edit_params.add(ToolParam(
-        name:        "new_string",
-        description: "replacement text",
-        ptype:       "string"
-    )).try();
-    edit_params.add(ToolParam(
-        name:        "old_string",
-        description: "exact text to replace",
-        ptype:       "string"
-    )).try();
-    edit_params.add(ToolParam(
-        name:        "path",
-        description: "relative path",
-        ptype:       "string"
-    )).try();
-    edit_req ::= a.Vec<str>();
-    edit_req.add("path").try();
-    edit_req.add("old_string").try();
-    edit_req.add("new_string").try();
-    tools.add(ToolSchema(
-        kind:        "function",
-        name:        "edit",
-        description: "Replace an exact string in a file. The old string must appear exactly once.",
-        params:      edit_params,
-        required:    edit_req
-    )).try();
-
-    ts ::= out.arr().try();
-    tools.loop((h, t) {
-        ts.next(out).try();
-        t.write(out).try();
+is_valid_utf8 = (s: str) bool {
+    at    ::= 0;
+    valid ::= true;
+    loop(at < s.len, (h) {
+        s.codepoint_at(at).match({
+            Ok(c)  => { at = at + c.len; },
+            Err(_) => { valid = false; h.break(); },
+        });
     });
-    ts.close(out)
+    valid
 }
+
+// Write a quoted JSON string; the common valid case copies nothing.
+write_utf8_text = (s: str, a: Alloc, out :: String) Res<(), AllocError> {
+    s.is_valid_utf8().match({
+        true  => s.write_text(out),
+        false => s.replace_invalid_utf8(a).try().view().write_text(out),
+    })
+}
+
+// One argument of a tool. Every tool's arguments are required strings, so
+// a name and a description are the whole schema.
+Param = {
+    name:        str,
+    description: str,
+}
+
+param = (name: str, description: str) Param {
+    Param(name: name, description: description)
+}
+
+// One entry of the request's `tools` array, in the shape the provider
+// documents: {"type":"function","function":{name, description,
+// parameters: {properties: {..}, required: [..], type: "object"}}}.
+// Properties are written in the order given; `required` is the names in an
+// order of its own, space-separated, because the wire is frozen to it.
+tool = <P: Range<Param>>(
+    list     :: Nest,
+    out      :: String,
+    name     : str,
+    about    : str,
+    params   : P,
+    required : str
+) Res<(), AllocError> {
+    list.next(out).try();
+    envelope ::= out.obj().try();
+    envelope.text("type", "function", out).try();
+    envelope.key("function", out).try();
+    fun ::= out.obj().try();
+    fun.text("name", name, out).try();
+    fun.text("description", about, out).try();
+    fun.key("parameters", out).try();
+    schema ::= out.obj().try();
+    schema.key("properties", out).try();
+    properties ::= out.obj().try();
+    params.loop((h, p) {
+        properties.key(p.name, out).try();
+        property ::= out.obj().try();
+        property.text("description", p.description, out).try();
+        property.text("type", "string", out).try();
+        property.close(out).try();
+    });
+    properties.close(out).try();
+    schema.key("required", out).try();
+    names ::= out.arr().try();
+    required.split(' ').loop((h, r) {
+        names.next(out).try();
+        r.write_text(out).try();
+    });
+    names.close(out).try();
+    schema.text("type", "object", out).try();
+    schema.close(out).try();
+    fun.close(out).try();
+    envelope.close(out)
+}
+
+// The four tools, as the model sees them.
+write_tools = (out :: String) Res<(), AllocError> {
+    list ::= out.arr().try();
+    tool(
+        list,
+        out,
+        "bash",
+        "Run a shell command in the working directory.",
+        [param("cmd", "the command")],
+        "cmd"
+    ).try();
+    tool(
+        list,
+        out,
+        "read",
+        "Read a file.",
+        [param("path", "relative path")],
+        "path"
+    ).try();
+    tool(
+        list,
+        out,
+        "write",
+        "Write a file, replacing it entirely.",
+        [param("content", "full contents"), param("path", "relative path")],
+        "path content"
+    ).try();
+    tool(
+        list,
+        out,
+        "edit",
+        "Replace an exact string in a file. The old string must appear exactly once.",
+        [
+            param("new_string", "replacement text"),
+            param("old_string", "exact text to replace"),
+            param("path", "relative path")
+        ],
+        "path old_string new_string"
+    ).try();
+    list.close(out)
+}
+
+// ------------------------------------------------------------------
+// Faults
+// ------------------------------------------------------------------
 
 ApiError* = {
     code*: i64,
     msg*:  str,
+
+    keep = (self: @Self, a: Alloc) Res<ApiError, AllocError> {
+        Ok(ApiError(code: self.code, msg: self.msg.dup(a).try()))
+    }
 }
+
+// What one exchange with the model came to. Retry carries the fault the
+// caller reports if the budget runs out; Fail ends the turn on the spot.
+Outcome = Reply(Msg) | Retry(Fault) | Fail(Fault)
 HttpFault* = Status(i32) | Transport(str) | Api(ApiError)
 ArgMissing* = { field*: str }
 ArgBad*     = { field*: str }
@@ -299,20 +282,42 @@ Fault* = AllocError
     | IoError
     | ProcError
     | HttpError
-    | ActorStartError
-    | ActorError
+    | ThreadError
+    | OutOfBounds
+    | ArgError
 
-// Extract a required string field. An empty string is a valid value; absence
-// and the wrong JSON type are distinct malformed-call errors.
-required_text = (tree :: Jsons, node: JsonId, name: str) Res<str, Fault> {
-    tree.field(node, name).match({
-        Ok(v) => tree.text(v).match({
-            Ok(s) => Ok(s),
-            None  => Err(ArgBad(field: name)),
+// One line for agent.log and stderr.
+describe_fault* = (fault: Fault, a: Alloc) Res<String, AllocError> {
+    fault.match({
+        HttpFault(hf)  => hf.match({
+            Status(code)      => a.String("http status {}", code),
+            Transport(reason) => a.String("transport: {}", reason),
+            Api(info)         => a.String("api {}: {}", info.code, info.msg),
         }),
-        None  => Err(ArgMissing(field: name)),
+        FsError(e)     => a.String("filesystem: {}", e.fs_message()),
+        JsonFault(_)   => a.String("response is not valid JSON"),
+        ArgMissing(m)  => a.String("missing {}", m.field),
+        ArgBad(b)      => a.String("invalid {}", b.field),
+        ProcError(_)   => a.String("subprocess failed"),
+        HttpError(_)   => a.String("http/1.1 transport failed"),
+        AllocError(_)  => a.String("out of memory"),
+        IoError(_)     => a.String("console write failed"),
+        ThreadError(_) => a.String("fleet thread failed"),
+        OutOfBounds(b) => a.String("index {} of {}", b.index, b.len),
+        ArgError(e)    => e.match({
+            Missing(field) => a.String("missing {}", field),
+            Parse(field)   => a.String("invalid {}", field),
+        }),
     })
 }
+
+// ------------------------------------------------------------------
+// Streaming response decoder
+// ------------------------------------------------------------------
+
+// A provider controls streamed tool-call indices. Keep a malformed index from
+// turning one tiny delta into an enormous sparse allocation.
+MAX_SSE_CALLS*: usize = 4096
 
 SseCall = {
     id ::   String,
@@ -322,7 +327,7 @@ SseCall = {
 }
 
 // OpenAI chat deltas assembled over the transport-neutral std SSE framer.
-OpenAiDecoder = {
+OpenAiDecoder* = {
     env:       Env,
     alloc:     Alloc,
     sse ::     SseDecoder,
@@ -337,6 +342,7 @@ OpenAiDecoder = {
     malformed :: bool,
     done :: bool,
     live :: bool,
+    plain :: bool,
 
     remember_raw = <B: Range<u8>>(self :: @Self, bytes: B)
                    Res<(), AllocError> {
@@ -349,7 +355,7 @@ OpenAiDecoder = {
         Ok(())
     }
 
-    feed = <B: Range<u8>>(self :: @Self, bytes: B) Res<(), AllocError> {
+    feed* = <B: Range<u8>>(self :: @Self, bytes: B) Res<(), AllocError> {
         self.remember_raw(bytes).try();
         event_a ::= self.env.mem.alloc();
         events  ::= event_a.Vec<SseEvent>();
@@ -357,13 +363,15 @@ OpenAiDecoder = {
         self.consume_events(events)
     }
 
+    // The byte door is the buffered HTTP/2 path, which delivers one byte at a
+    // time; the events land in the decoder's own arena rather than in a
+    // fresh one per byte.
     feed_byte = (self :: @Self, byte: u8) Res<(), AllocError> {
         (!self.saw_data && self.raw.len() < 4096).then(() {
             self.raw.add(byte).try();
         });
-        event_a ::= self.env.mem.alloc();
-        events  ::= event_a.Vec<SseEvent>();
-        self.sse.feed_byte(byte, event_a, events).try();
+        events ::= self.alloc.Vec<SseEvent>();
+        self.sse.feed_byte(byte, self.alloc, events).try();
         self.consume_events(events)
     }
 
@@ -386,6 +394,43 @@ OpenAiDecoder = {
             });
         });
         Ok(())
+    }
+
+    // A non-streaming reply (R9: --stream OFF is the default) is one JSON
+    // document: {"error":..} or {"choices":[{"message":{..},"finish_reason":..}]}.
+    // It lands in the same accumulator the SSE path fills, so `result` and
+    // everything after it cannot tell the two transports apart.
+    consume_plain* = (self :: @Self, body: str) Res<(), AllocError> {
+        self.plain    = true;
+        self.saw_data = true;
+        event ::= self.env.mem.alloc();
+        tree  ::= event.Jsons();
+        read(event, tree, body).match({
+            Err(_)   => { self.malformed = true; Ok(()) },
+            Ok(root) => tree.field(root, "error").match({
+                Ok(error) => self.capture_api(tree, error),
+                None      => self.capture_message(tree, root),
+            }),
+        })
+    }
+
+    // choices[0].message of a plain reply; any other shape is malformed.
+    capture_message = (self :: @Self, tree :: Jsons, root: JsonId)
+                      Res<(), AllocError> {
+        choice = tree.field(root, "choices").match({
+            Ok(choices) => tree.item(choices, 0),
+            None        => None,
+        });
+        choice.match({
+            None    => { self.malformed = true; Ok(()) },
+            Ok(one) => {
+                self.capture_finish(tree, one).try();
+                tree.field(one, "message").match({
+                    Ok(message) => self.capture_delta(tree, message),
+                    None        => { self.malformed = true; Ok(()) },
+                })
+            },
+        })
     }
 
     consume_payload = (self :: @Self, payload: str) Res<(), AllocError> {
@@ -414,13 +459,7 @@ OpenAiDecoder = {
         });
         self.api_code = code_text.parse_i64().value_or(0);
         self.api_msg.clear();
-        tree.field(error, "message").match({
-            Ok(node) => tree.text(node).match({
-                Ok(message) => self.api_msg.add(message).try(),
-                None        => {},
-            }),
-            None     => {},
-        });
+        self.api_msg.add(tree.text_or(error, "message", "")).try();
         self.has_api = true;
         Ok(())
     }
@@ -432,16 +471,7 @@ OpenAiDecoder = {
             Ok(choices) => tree.item(choices, 0).match({
                 None       => Ok(()),
                 Ok(choice) => {
-                    tree.field(choice, "finish_reason").match({
-                        Ok(node) => tree.text(node).match({
-                            Ok(value) => {
-                                self.finish.clear();
-                                self.finish.add(value).try();
-                            },
-                            None      => {},
-                        }),
-                        None     => {},
-                    });
+                    self.capture_finish(tree, choice).try();
                     tree.field(choice, "delta").match({
                         Ok(delta) => self.capture_delta(tree, delta),
                         None      => Ok(()),
@@ -451,44 +481,68 @@ OpenAiDecoder = {
         })
     }
 
+    capture_finish = (self :: @Self, tree :: Jsons, choice: JsonId)
+                     Res<(), AllocError> {
+        tree.text_at(choice, "finish_reason").match({
+            Ok(value) => {
+                self.finish.clear();
+                self.finish.add(value)
+            },
+            None      => Ok(()),
+        })
+    }
+
+    // `delta` is a streaming delta or, on the plain path, the whole message:
+    // both carry `content` and `tool_calls` with the same field names.
     capture_delta = (self :: @Self, tree :: Jsons, delta: JsonId)
                     Res<(), AllocError> {
-        tree.field(delta, "content").match({
-            Ok(node) => tree.text(node).match({
-                Ok(value) => {
-                    self.content.add(value).try();
-                    self.live.then(() {
-                        print(value);
-                        self.env.out.flush().match({ Ok(_) => (), Err(_) => () });
-                    });
-                },
-                None      => {},
-            }),
-            None     => {},
+        tree.text_at(delta, "content").when_ok((value) {
+            self.content.add(value).try();
+            self.live.then(() {
+                print(value);
+                self.env.out.flush().ignore();
+            });
         });
         tree.field(delta, "tool_calls").match({
             None      => Ok(()),
-            Ok(array) => tree.at(array).match({
-                Json.Arr(run) => {
-                    Range(0, run.len).loop((h, i) {
-                        tree.item(array, i).match({
-                            Ok(node) => self.capture_call(tree, node).try(),
-                            None     => {},
-                        });
+            Ok(array) => {
+                Range(0, tree.count(array)).loop((h, i) {
+                    tree.item(array, i).when_ok((node) {
+                        self.capture_call(tree, node, i).try();
                     });
-                    Ok(())
-                },
-                _             => Ok(()),
+                });
+                Ok(())
+            },
+        })
+    }
+
+    // Streaming chunks key calls by `index`; a plain reply lists them whole,
+    // so its array position is the index.
+    capture_call = (self :: @Self, tree :: Jsons, node: JsonId, at: usize)
+                   Res<(), AllocError> {
+        tree.field(node, "index").match({
+            None         => self.capture_call_at(tree, node, at),
+            Ok(index_id) => tree.whole(index_id).match({
+                None      => self.reject_call_index(),
+                Ok(index) => (index < MAX_SSE_CALLS).match({
+                    true  => self.capture_call_at(tree, node, index),
+                    false => self.reject_call_index(),
+                }),
             }),
         })
     }
 
-    capture_call = (self :: @Self, tree :: Jsons, node: JsonId)
-                   Res<(), AllocError> {
-        index = tree.field(node, "index").match({
-            Ok(value) => tree.whole(value).value_or(0),
-            None      => 0,
-        });
+    reject_call_index = (self :: @Self) Res<(), AllocError> {
+        self.malformed = true;
+        Ok(())
+    }
+
+    capture_call_at = (
+        self  :: @Self,
+        tree  :: Jsons,
+        node  : JsonId,
+        index : usize
+    ) Res<(), AllocError> {
         loop(self.calls.len <= index, (h) {
             self.calls.add(SseCall(
                 id: self.alloc.String().try(),
@@ -497,39 +551,20 @@ OpenAiDecoder = {
                 args: self.alloc.String().try()
             )).try();
         });
-        call ::= self.calls.get(index).value_or(SseCall(id: self.alloc.String().try(), kind: self.alloc.String("function").try(), name: self.alloc.String().try(), args: self.alloc.String().try()));
-        tree.field(node, "id").match({
-            Ok(value) => tree.text(value).match({
-                Ok(id) => { call.id.clear(); call.id.add(id).try(); },
-                None   => {},
-            }),
-            None      => {},
+        // Grown to reach `index` just above, so the slot is there; the
+        // decoder's error set is AllocError because it is a Sink.
+        call ::= ok_or(self.calls.get(index), AllocError.OutOfMemory).try();
+        tree.text_at(node, "id").when_ok((id) {
+            call.id.clear();
+            call.id.add(id).try();
         });
-        tree.field(node, "type").match({
-            Ok(value) => tree.text(value).match({
-                Ok(kind) => { call.kind.clear(); call.kind.add(kind).try(); },
-                None     => {},
-            }),
-            None      => {},
+        tree.text_at(node, "type").when_ok((kind) {
+            call.kind.clear();
+            call.kind.add(kind).try();
         });
-        tree.field(node, "function").match({
-            Ok(function) => {
-                tree.field(function, "name").match({
-                    Ok(value) => tree.text(value).match({
-                        Ok(name) => call.name.add(name).try(),
-                        None     => {},
-                    }),
-                    None      => {},
-                });
-                tree.field(function, "arguments").match({
-                    Ok(value) => tree.text(value).match({
-                        Ok(args) => call.args.add(args).try(),
-                        None     => {},
-                    }),
-                    None      => {},
-                });
-            },
-            None         => {},
+        tree.field(node, "function").when_ok((function) {
+            call.name.add(tree.text_or(function, "name", "")).try();
+            call.args.add(tree.text_or(function, "arguments", "")).try();
         });
         self.calls.set(index, call).match({ Ok(_) => Ok(()), None => Ok(()) })
     }
@@ -538,18 +573,16 @@ OpenAiDecoder = {
         (!self.saw_data && !self.raw.is_empty()).then(() {
             event ::= self.env.mem.alloc();
             tree  ::= event.Jsons();
-            read(event, tree, self.raw.view()).match({
-                Ok(root) => tree.field(root, "error").match({
-                    Ok(error) => self.capture_api(tree, error).try(),
-                    None      => {},
-                }),
-                Err(_)   => {},
+            read(event, tree, self.raw.view()).without_err().when_ok((root) {
+                tree.field(root, "error").when_ok((error) {
+                    self.capture_api(tree, error).try();
+                });
             });
         });
         Ok(())
     }
 
-    result = (self :: @Self, status: i32) Res<Msg, Fault> {
+    result* = (self :: @Self, status: i32) Res<Msg, Fault> {
         self.absorb_plain_error().try();
         self.has_api.then(() {
             Err(HttpFault.Api(ApiError(
@@ -560,7 +593,9 @@ OpenAiDecoder = {
         (status < 200 || status >= 300).then(() {
             Err(HttpFault.Status(status)).try();
         });
-        (self.malformed || self.finish.is_empty()).then(() {
+        // A stream that ends without finish_reason was cut; a plain reply
+        // may omit it (the reference decoder does not require it).
+        (self.malformed || (!self.plain && self.finish.is_empty())).then(() {
             Err(JsonFault.Unexpected(0)).try();
         });
 
@@ -574,7 +609,7 @@ OpenAiDecoder = {
             )).try();
         });
         Ok(Msg(
-            role: "assistant",
+            role: Role.assistant,
             content: self.content.view(),
             tool_calls: calls,
             tool_call_id: ""
@@ -594,7 +629,7 @@ OpenAiDecoder.impl(Sink, {
     }
 })
 
-openai_decoder = (env: Env, a: Alloc, live: bool)
+openai_decoder* = (env: Env, a: Alloc, live: bool)
                  Res<OpenAiDecoder, AllocError> {
     Ok(OpenAiDecoder(
         env: env,
@@ -610,244 +645,23 @@ openai_decoder = (env: Env, a: Alloc, live: bool)
         saw_data: false,
         malformed: false,
         done: false,
-        live: live
+        live: live,
+        plain: false
     ))
-}
-
-// Decode the fields required by one known tool. This deliberately validates
-// field presence and JSON types instead of turning malformed values into "".
-parse_tool_args = (ag: Agent, name: str, json: str) Res<ToolArgs, Fault> {
-    tree ::= ag.alloc.Jsons();
-    root = read(ag.alloc, tree, json).try();
-    name.match({
-        "bash"  => Ok(ToolArgs(
-            cmd: tree.required_text(root, "cmd").try(),
-            path: "",
-            content: "",
-            old_string: "",
-            new_string: ""
-        )),
-        "read"  => Ok(ToolArgs(
-            cmd: "",
-            path: tree.required_text(root, "path").try(),
-            content: "",
-            old_string: "",
-            new_string: ""
-        )),
-        "write" => Ok(ToolArgs(
-            cmd: "",
-            path: tree.required_text(root, "path").try(),
-            content: tree.required_text(root, "content").try(),
-            old_string: "",
-            new_string: ""
-        )),
-        "edit"  => Ok(ToolArgs(
-            cmd: "",
-            path: tree.required_text(root, "path").try(),
-            content: "",
-            old_string: tree.required_text(root, "old_string").try(),
-            new_string: tree.required_text(root, "new_string").try()
-        )),
-        _       => Ok(ToolArgs(
-            cmd: "",
-            path: "",
-            content: "",
-            old_string: "",
-            new_string: ""
-        )),
-    })
-}
-
-// Agent limits and protocol defaults.
-BUDGET*:       usize = 120000
-KEEP_TAIL*:    usize = 6
-TOOL_KEEP*:    usize = 500
-MAX_TURNS*:    usize = 20
-MAX_ATTEMPTS*: usize = 9
-TOOL_CAP*:     usize = 30000
-LOG_ARG_CAP*:  usize = 120
-MAX_BACKOFF*:  u64   = 30
-
-COMPACT_MARK*:   str = "[compacted: earlier turns removed]"
-COMPACT_SUFFIX*: str = "...[compacted]"
-TRUNC_SUFFIX*:   str = "...[truncated]"
-
-DEFAULT_URL*:   str = "https://api.b.ai/v1/chat/completions"
-DEFAULT_MODEL*: str = "glm-5.3-flash"
-SYSTEM_PROMPT*: str = "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
-
-// ------------------------------------------------------------------
-// Request / model call
-// ------------------------------------------------------------------
-
-auth_header = (ag: Agent) Res<String, AllocError> {
-    ag.alloc.String("Authorization: Bearer {}", ag.key).try()
-}
-
-backoff_ms = (attempt: usize) u64 {
-    cap     = MAX_BACKOFF * 1000;
-    ms: u64 = 1000;
-    Range(0, attempt).loop((h, i) {
-        ms = (ms * 2 > cap).match({ true => cap, false => ms * 2 });
-    });
-    ms
-}
-
-http1_post_into = (
-    ag      :: Agent,
-    a       : Alloc,
-    headers : Vec<str>,
-    body    : str,
-    out     :: Sink
-) Res<i32, HttpFault> {
-    client = ag.env.net.http(a);
-    client.post_into(a, ag.url, headers, body, out).match({
-        Ok(meta)                    => Ok(meta.status),
-        Err(HttpError.Status(code)) => Err(HttpFault.Status(code)),
-        Err(_)                      => Err(HttpFault.Transport(
-            "transport failure"
-        )),
-    })
-}
-
-// A failed H2 stream closes the connection. The next retry receives a fresh
-// decoder and uses HTTP/1.1, so partial bytes can never contaminate it.
-attempt_post_into = (
-    ag      :: Agent,
-    a       : Alloc,
-    h2_conn :: Res<H2Client>,
-    headers : Vec<str>,
-    body    : str,
-    out     :: Sink
-)
-                  Res<i32, HttpFault> {
-    h2_conn.match({
-        Ok(c0) => {
-            c ::= c0;
-            c.post_into(a, headers, body, out).match({
-                Ok(r)  => {
-                    h2_conn = Ok(c);
-                    Ok(r)
-                },
-                Err(_) => {
-                    c.close(a);
-                    h2_conn = None;
-                    Err(HttpFault.Transport("h2 stream failure"))
-                },
-            })
-        },
-        None   => ag.http1_post_into(a, headers, body, out),
-    })
-}
-
-// POST the current history, retrying transient failures without rebuilding
-// the body so every retry sends identical conversation state.
-call_model* = (
-    ag      :: Agent,
-    h2_conn :: Res<H2Client>,
-    msgs    : Vec<Msg>
-) Res<Msg, Fault> {
-    body = ag.build_request(msgs).try();
-    auth = ag.auth_header().try();
-    headers ::= ag.alloc.Vec<str>();
-    headers.add(auth.view()).try();
-    headers.add("Content-Type: application/json").try();
-    headers.add("Accept: text/event-stream").try();
-
-    reply: Res<Msg> = None;
-    last_status   ::= 0;
-    last_api_code ::= 0;
-    last_api_msg  ::= ag.alloc.String().try();
-    has_last_api  ::= false;
-    last_reason   ::= "stream retries exhausted";
-    Range(0, MAX_ATTEMPTS).loop((h, attempt) {
-        attempt_mem ::= ag.env.mem.alloc();
-        stream      ::= openai_decoder(ag.env, attempt_mem, false).try();
-        ag.attempt_post_into(
-            attempt_mem,
-            h2_conn,
-            headers,
-            body.view(),
-            stream
-        ).match({
-            Err(fault) => fault.match({
-                Status(code)      => {
-                    last_status  = code;
-                    has_last_api = false;
-                },
-                Transport(reason) => {
-                    last_status  = 0;
-                    has_last_api = false;
-                    last_reason  = reason;
-                },
-                Api(info)         => {
-                    last_status   = 0;
-                    last_api_code = info.code;
-                    last_api_msg.clear();
-                    last_api_msg.add(info.msg).try();
-                    has_last_api = true;
-                },
-            }),
-            Ok(status) => (status == 429 || status >= 500).match({
-                true  => {
-                    last_status  = status;
-                    has_last_api = false;
-                },
-                false => stream.result(status).match({
-                    Ok(message)        => {
-                        reply = Ok(message.dup(ag.alloc).try());
-                        h.break();
-                    },
-                    Err(HttpFault(hf)) => hf.match({
-                        Api(info)         => (info.code == 429).match({
-                            false => Err(HttpFault.Api(info)).try(),
-                            true  => {
-                                last_status   = 0;
-                                last_api_code = info.code;
-                                last_api_msg.clear();
-                                last_api_msg.add(info.msg).try();
-                                has_last_api = true;
-                            },
-                        }),
-                        Status(code)      => Err(HttpFault.Status(code)).try(),
-                        Transport(reason) => Err(HttpFault.Transport(
-                            reason
-                        )).try(),
-                    }),
-                    Err(JsonFault(_))  => {
-                        last_status  = 0;
-                        has_last_api = false;
-                        last_reason  = "stream decode failed";
-                    },
-                    Err(error)         => Err(error).try(),
-                }),
-            }),
-        });
-
-        (attempt + 1 < MAX_ATTEMPTS).then(() {
-            ag.env.threads.sleep(backoff_ms(attempt));
-        });
-    });
-    reply.match({
-        None  => has_last_api.match({
-            true  => Err(HttpFault.Api(ApiError(
-                code: last_api_code,
-                msg: last_api_msg.view()
-            ))),
-            false => (last_status != 0).match({
-                true  => Err(HttpFault.Status(last_status)),
-                false => Err(HttpFault.Transport(last_reason)),
-            }),
-        }),
-        Ok(m) => Ok(m),
-    })
 }
 
 // ------------------------------------------------------------------
 // Conversation compaction
 // ------------------------------------------------------------------
 
-total_size = (msgs: Vec<Msg>) usize {
+BUDGET*:    usize = 120000
+KEEP_TAIL*: usize = 6
+TOOL_KEEP*: usize = 500
+
+COMPACT_MARK*:   str = "[compacted: earlier turns removed]"
+COMPACT_SUFFIX*: str = "...[compacted]"
+
+total_size* = (msgs: Vec<Msg>) usize {
     n ::= 0;
     msgs.loop((h, m) { n = n + m.byte_size(); });
     n
@@ -856,7 +670,7 @@ total_size = (msgs: Vec<Msg>) usize {
 // Cap old tool payloads first. If history still exceeds BUDGET, remove complete
 // assistant/tool turn groups while preserving the system prompt, first user
 // prompt, and recent tail.
-compact* = (a: Alloc, msgs: Vec<Msg>) Res<Vec<Msg>, AllocError> {
+compact* = (a: Alloc, msgs: Vec<Msg>) Res<Vec<Msg>, Fault> {
     out ::= a.Vec<Msg>();
     msgs.loop((h, m) { out.add(m).try(); });
 
@@ -879,9 +693,9 @@ already_capped = (s: str, limit: usize, suffix: str) bool {
     s.len <= limit + suffix.len && s.ends_with(suffix)
 }
 
-truncate_tool = (a: Alloc, msgs :: Vec<Msg>, i: usize) Res<(), AllocError> {
-    m = ok_or(msgs.get(i), AllocError.OutOfMemory).try();
-    m.role.eq("tool").match({
+truncate_tool = (a: Alloc, msgs :: Vec<Msg>, i: usize) Res<(), Fault> {
+    m = msgs.require(i).try();
+    m.role.is_tool().match({
         false => Ok(()),
         true  => {
             m.content.already_capped(TOOL_KEEP, COMPACT_SUFFIX).match({
@@ -892,18 +706,7 @@ truncate_tool = (a: Alloc, msgs :: Vec<Msg>, i: usize) Res<(), AllocError> {
                         TOOL_KEEP,
                         COMPACT_SUFFIX
                     ).try();
-                    msgs.set(
-                        i,
-                        Msg(
-                            role: m.role,
-                            content: capped,
-                            tool_calls: m.tool_calls,
-                            tool_call_id: m.tool_call_id
-                        )
-                    ).match({
-                        Ok(_) => {},
-                        None  => Err(AllocError.OutOfMemory).try(),
-                    });
+                    msgs.set(i, Msg(role: m.role, content: capped, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id)).ok_or(OutOfBounds(index: i, len: msgs.len)).try();
                     Ok(())
                 },
             })
@@ -916,9 +719,9 @@ truncate_assistant_args = (
     msgs :: Vec<Msg>,
     i    : usize
     )
-    Res<(), AllocError> {
-    m = ok_or(msgs.get(i), AllocError.OutOfMemory).try();
-    m.role.eq("assistant").match({
+    Res<(), Fault> {
+    m = msgs.require(i).try();
+    m.role.is_assistant().match({
         false => Ok(()),
         true  => {
             any_big ::= false;
@@ -944,18 +747,7 @@ truncate_assistant_args = (
                             args: new_args
                         )).try();
                     });
-                    msgs.set(
-                        i,
-                        Msg(
-                            role: m.role,
-                            content: m.content,
-                            tool_calls: new_tcs,
-                            tool_call_id: m.tool_call_id
-                        )
-                    ).match({
-                        Ok(_) => {},
-                        None  => Err(AllocError.OutOfMemory).try(),
-                    });
+                    msgs.set(i, Msg(role: m.role, content: m.content, tool_calls: new_tcs, tool_call_id: m.tool_call_id)).ok_or(OutOfBounds(index: i, len: msgs.len)).try();
                     Ok(())
                 },
             });
@@ -963,9 +755,9 @@ truncate_assistant_args = (
     })
 }
 
-compact_drop = (a: Alloc, msgs :: Vec<Msg>) Res<Vec<Msg>, AllocError> {
+compact_drop = (a: Alloc, msgs :: Vec<Msg>) Res<Vec<Msg>, Fault> {
     start      ::= 2;
-    has_marker ::= (start < msgs.len) && ok_or(msgs.get(start), AllocError.OutOfMemory).try().content.eq(COMPACT_MARK);
+    has_marker ::= (start < msgs.len) && msgs.require(start).try().content.eq(COMPACT_MARK);
     i          ::= start;
     has_marker.then(() { i = start + 1; });
     removed ::= false;
@@ -975,12 +767,12 @@ compact_drop = (a: Alloc, msgs :: Vec<Msg>) Res<Vec<Msg>, AllocError> {
             && (msgs.len > KEEP_TAIL)
             && (i < msgs.len - KEEP_TAIL)
     }, (h) {
-        m = ok_or(msgs.get(i), AllocError.OutOfMemory).try();
-        m.role.eq("assistant").match({
+        m = msgs.require(i).try();
+        m.role.is_assistant().match({
             true  => {
                 j ::= i + 1;
                 loop(() {
-                    (j < msgs.len) && ok_or(msgs.get(j), AllocError.OutOfMemory).try().role.eq("tool")
+                    (j < msgs.len) && msgs.require(j).try().role.is_tool()
                 }, (scan) {
                     j = j + 1;
                 });
@@ -988,10 +780,9 @@ compact_drop = (a: Alloc, msgs :: Vec<Msg>) Res<Vec<Msg>, AllocError> {
                     true  => h.break(),
                     false => {
                         Range(0, j - i).loop((h3, k) {
-                            msgs.take(i).match({
-                                Ok(_) => {},
-                                None  => Err(AllocError.OutOfMemory).try(),
-                            });
+                            msgs.take(i)
+                                .ok_or(OutOfBounds(index: i, len: msgs.len))
+                                .try();
                         });
                         removed = true;
                     },
@@ -1011,16 +802,11 @@ insert_marker = (
     a    : Alloc,
     msgs : Vec<Msg>,
     at   : usize
-) Res<Vec<Msg>, AllocError> {
+) Res<Vec<Msg>, Fault> {
     out ::= a.Vec<Msg>();
     msgs.loop((h, i, m) {
         (i == at).then(() {
-            out.add(Msg(
-                role: "user",
-                content: COMPACT_MARK,
-                tool_calls: a.Vec<ToolCall>(),
-                tool_call_id: ""
-            )).try();
+            out.add(Msg.plain(a, Role.user, COMPACT_MARK)).try();
         });
         out.add(m).try();
     });
@@ -1028,367 +814,738 @@ insert_marker = (
 }
 
 // ------------------------------------------------------------------
-// Tool dispatch
+// Tool execution
 // ------------------------------------------------------------------
 
-// Reject explicit traversal in file-tool paths. Symlinks and bash remain OS
-// paths; this is an input check, not a filesystem sandbox.
-tool_path = (ag: Agent, path: str) Res<str, Fault> {
-    (!path.is_empty()).ensure(ArgBad(field: "empty path")).try();
-    (path.index(0) != '/').ensure(ArgBad(field: "absolute path")).try();
+TOOL_CAP*:    usize = 30000
+LOG_ARG_CAP*: usize = 120
+TRUNC_SUFFIX*: str = "...[truncated]"
 
-    // Iterate once; indexed split access would rescan for every component.
-    parts ::= path.split('/');
-    bad   ::= false;
-    loop((h) {
-        parts.next().match({
-            Ok(p) => p.eq("..").then(() { bad = true; h.break(); }),
-            None  => h.break(),
-        });
-    });
-    (!bad).ensure(ArgBad(field: "path escapes workdir")).try();
-
-    out = ag.alloc.join_path(ag.cwd, path).try();
-    Ok(out.view())
+ToolArgs* = {
+    cmd* ::        str = "",
+    path* ::       str = "",
+    content* ::    str = "",
+    old_string* :: str = "",
+    new_string* :: str = "",
 }
 
-run_bash_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
-    r = ag.env.proc.run(ag.alloc, ag.cwd, a.cmd).try();
-    out ::= r.out;
-    (r.err.len() > 0).then(() { out.add(r.err.view()).try(); });
-    (r.code != 0).match({
-        true  => {
-            tagged ::= ag.alloc.String("exit {}\n{}", r.code, out.view()).try();
-            Ok(tagged)
-        },
-        false => Ok(out),
+ToolKind = BashTool | ReadTool | WriteTool | EditTool | CustomTool(String)
+
+tool_kind = (a: Alloc, name: str) Res<ToolKind, AllocError> {
+    name.match({
+        "bash"  => Ok(BashTool),
+        "read"  => Ok(ReadTool),
+        "write" => Ok(WriteTool),
+        "edit"  => Ok(EditTool),
+        _       => Ok(ToolKind.CustomTool(a.String(name).try())),
     })
 }
 
-read_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
-    p    = ag.tool_path(a.path).try();
-    text = ag.env.fs.read(ag.alloc, p).match({
-        Ok(s)  => s,
-        Err(e) => {
-            msg = e.fs_message();
-            ag.alloc.String("error: {}", msg).try()
-        },
-    });
-    Ok(text)
+// An empty string is valid; absence and the wrong JSON type remain distinct
+// malformed-call errors so dispatch can give the model a useful correction.
+required_text = (tree :: Jsons, node: JsonId, name: str) Res<str, Fault> {
+    member = tree.field(node, name).ok_or(ArgMissing(field: name)).try();
+    Ok(tree.text(member).ok_or(ArgBad(field: name)).try())
 }
 
-write_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
-    p    = ag.tool_path(a.path).try();
-    text = ag.env.fs.write(p, a.content).match({
-        Ok(_)  => ag.alloc.String("wrote {}", a.path).try(),
-        Err(e) => {
-            msg = e.fs_message();
-            ag.alloc.String("error: {}", msg).try()
-        },
-    });
-    Ok(text)
-}
-
-edit_tool = (ag :: Agent, a: ToolArgs) Res<String, Fault> {
-    p = ag.tool_path(a.path).try();
-    ag.env.fs.read(ag.alloc, p).match({
-        Err(e)   => {
-            msg = e.fs_message();
-            Ok(ag.alloc.String("error: {}", msg).try())
-        },
-        Ok(text) => {
-            count = text.view().count(a.old_string);
-            count.match({
-                0 => {
-                    out ::= ag.alloc.String(
-                        "error: old_string not found"
-                    ).try();
-                    Ok(out)
-                },
-                1 => {
-                    replaced = text.view().replace_once(
-                        ag.alloc,
-                        a.old_string,
-                        a.new_string
-                    ).try();
-                    ag.env.fs.write(p, replaced.view()).match({
-                        Ok(_)  => ag.alloc.String("edited {}", a.path).try(),
-                        Err(e) => {
-                            msg = e.fs_message();
-                            ag.alloc.String("error: {}", msg).try()
-                        },
-                    })
-                },
-                _ => {
-                    out ::= ag.alloc.String(
-                        "error: old_string is not unique ({} matches)",
-                        count
-                    ).try();
-                    Ok(out)
-                },
-            })
-        },
-    })
-}
-
-// Execute one tool call and return the string the model sees.  Malformed
-// argument JSON is an in-band error, not a crash: the model can retry with
-// corrected arguments.
-dispatch* = (ag :: Agent, name: str, args_json: str) Res<String, Fault> {
-    ag.parse_tool_args(name, args_json).match({
-        Ok(a)              => ag.dispatch_tool(name, a),
-        Err(ArgMissing(m)) => {
-            msg ::= ag.alloc.String(
-                "error: missing argument for {} ({})",
-                name,
-                m.field
-            ).try();
-            Ok(msg)
-        },
-        Err(ArgBad(b))     => {
-            msg ::= ag.alloc.String(
-                "error: invalid argument for {} ({})",
-                name,
-                b.field
-            ).try();
-            Ok(msg)
-        },
-        Err(_)             => {
-            msg ::= ag.alloc.String(
-                "error: malformed arguments for {}",
-                name
-            ).try();
-            Ok(msg)
-        },
-    })
-}
-
-dispatch_tool = (ag :: Agent, name: str, a: ToolArgs) Res<String, Fault> {
-    raw = name.match({
-        "bash"  => ag.run_bash_tool(a),
-        "read"  => ag.read_tool(a),
-        "write" => ag.write_tool(a),
-        "edit"  => ag.edit_tool(a),
-        _       => Ok(ag.alloc.String("unknown tool {}", name).try()),
-    });
-
-    raw.match({
-        Ok(s)          => Ok(s),
-        Err(ArgBad(b)) => {
-            msg ::= ag.alloc.String(
-                "error: invalid argument for {} ({})",
-                name,
-                b.field
-            ).try();
-            Ok(msg)
-        },
-        Err(_)         => {
-            msg ::= ag.alloc.String("error: {} failed", name).try();
-            Ok(msg)
-        },
+parse_args = (tool: ToolKind, a: Alloc, json: str) Res<ToolArgs, Fault> {
+    tree ::= a.Jsons();
+    root = read(a, tree, json).try();
+    tool.match({
+        BashTool      => Ok(ToolArgs(
+            cmd: tree.required_text(root, "cmd").try()
+        )),
+        ReadTool      => Ok(ToolArgs(
+            path: tree.required_text(root, "path").try()
+        )),
+        WriteTool     => Ok(ToolArgs(
+            path: tree.required_text(root, "path").try(),
+            content: tree.required_text(root, "content").try()
+        )),
+        EditTool      => Ok(ToolArgs(
+            path: tree.required_text(root, "path").try(),
+            old_string: tree.required_text(root, "old_string").try(),
+            new_string: tree.required_text(root, "new_string").try()
+        )),
+        CustomTool(_) => Ok(ToolArgs()),
     })
 }
 
 // ------------------------------------------------------------------
-// Agent loop
+// Model transport and agent
 // ------------------------------------------------------------------
 
-run_agent* = (ag :: Agent, prompt: str, out :: String, log :: String)
-             Res<i32, Fault> {
-    msgs ::= ag.alloc.Vec<Msg>();
-    msgs.add(Msg(
-        role: "system",
-        content: SYSTEM_PROMPT,
-        tool_calls: ag.alloc.Vec<ToolCall>(),
-        tool_call_id: ""
-    )).try();
-    msgs.add(Msg(
-        role: "user",
-        content: prompt,
-        tool_calls: ag.alloc.Vec<ToolCall>(),
-        tool_call_id: ""
-    )).try();
+MAX_TURNS*:    usize = 20
+MAX_ATTEMPTS*: usize = 9
+MAX_BACKOFF*:  u64   = 30
 
-    h2_conn: Res<H2Client> ::= None;
-    (ag.prefer_h2 && ag.url.starts_with("https://")).match({
-        true  => H2Client.connect(ag.alloc, ag.url).match({
-            Ok(c)  => {
-                h2_conn = Ok(c);
-                log.add("[transport] h2\n").try();
-            },
-            Err(_) => {
-                log.add("[transport] http/1.1 (h2 unavailable)\n").try();
-            },
-        }),
-        false => {
-            log.add("[transport] http/1.1\n").try();
-        },
+// UPGRADE.md §6: OPENROUTER_URL overrides; plain http:// must work.
+DEFAULT_URL*:   str = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_MODEL*: str = "stealth/ox-alpha"
+SYSTEM_PROMPT*: str = "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
+
+// Exponential base for the delay before retry attempt+1: 1s doubling per
+// attempt, capped at MAX_BACKOFF.
+backoff_base_ms* = (attempt: usize) u64 {
+    cap     = MAX_BACKOFF * 1000;
+    ms: u64 = 1000;
+    Range(0, attempt).loop((h, i) {
+        ms = (ms * 2 > cap).match({ true => cap, false => ms * 2 });
     });
-
-    code ::= 1;
-    loop((h, turn) {
-        (turn >= MAX_TURNS).then(() { h.break(); });
-
-        // Request, response, and tool buffers die with scratch. Duplicate only
-        // history retained across turns into ag.alloc.
-        scratch ::= ag.env.mem.alloc();
-        sag = Agent(
-            alloc: scratch,
-            env:   ag.env,
-            cwd:   ag.cwd,
-            url:   ag.url,
-            key:   ag.key,
-            model: ag.model,
-            reasoning_effort: ag.reasoning_effort,
-            prefer_h2: ag.prefer_h2
-        );
-
-        msgs          = ag.alloc.compact(msgs).try();
-        model_started = sag.env.clock.since_start().ns;
-        model_reply   = sag.call_model(h2_conn, msgs).try();
-        model_ms      = (
-            sag.env.clock.since_start().ns - model_started
-        ) / 1000000;
-        log.fmt("[model] turn={} wall={}ms\n", turn + 1, model_ms).try();
-        reply = model_reply.dup(ag.alloc).try();
-        msgs.add(reply).try();
-
-        (reply.tool_calls.len == 0).then(() {
-            out.add(reply.content).try();
-            out.add('\n').try();
-            code = 0;
-            h.break();
-        });
-
-        reply.tool_calls.loop((each, tc) {
-            result  = sag.dispatch(tc.name, tc.args).try();
-            display = tc.args.truncate_with(
-                scratch,
-                LOG_ARG_CAP,
-                TRUNC_SUFFIX
-            ).try();
-            log.fmt(
-                "· {}({}) -> {} bytes\n",
-                tc.name,
-                display,
-                result.len()
-            ).try();
-            capped = result.view().truncate_with(
-                scratch,
-                TOOL_CAP,
-                TRUNC_SUFFIX
-            ).try();
-            msgs.add(Msg(
-                role: "tool",
-                content: capped.dup(ag.alloc).try(),
-                tool_calls: ag.alloc.Vec<ToolCall>(),
-                tool_call_id: tc.id.dup(ag.alloc).try()
-            )).try();
-
-        });
-    });
-
-    (code == 1).then(() { log.add("turn limit\n").try(); });
-    h2_conn.match({
-        Ok(c) => { c.close(ag.alloc); },
-        None  => {},
-    });
-    Ok(code)
+    ms
 }
 
-LiveSse = {
-    owner: Ref<Chat>,
-    decoder :: Res<OpenAiDecoder>,
+// Full-jitter backoff (spec R7.3): base/2 + rand(0..=base/2), so agents that
+// hit a 429 together do not retry in lockstep. Seeded from the clock once
+// per agent.
+Backoff* = {
+    rng :: Rng,
+
+    seeded* = (seed: u64) Backoff { Backoff(rng: Rng.seeded(seed)) }
+
+    delay_ms* = (self :: @Self, attempt: usize) u64 {
+        half = attempt.backoff_base_ms() / 2;
+        half + self.rng.below(half + 1)
+    }
 }
 
-LiveSse.impl(Actor, {
-    started = (self :: @Self, ctx: Context) {
-        openai_decoder(ctx.env, ctx.alloc, true).match({
-            Ok(value) => { self.decoder = Ok(value); },
-            Err(_)    => (),
-        });
-    }
-
-    receive = (self :: @Self, ctx: Context, chunk: H2Chunk) {
-        self.decoder.match({
-            None         => (),
-            Ok(decoder0) => {
-                decoder ::= decoder0;
-                decoder.feed(chunk).match({ Ok(_) => (), Err(_) => () });
-                self.decoder = Ok(decoder);
-            },
-        });
-    }
-
-    completed = (self :: @Self, ctx: Context) {
-        self.decoder.match({
-            None         => {
-                self.owner.failed().match({ Ok(_) => (), Err(_) => () });
-            },
-            Ok(decoder0) => {
-                decoder ::= decoder0;
-                decoder.result(200).match({
-                    Ok(message) => self.owner.response(message).match({
-                        Ok(_)  => (),
-                        Err(_) => (),
-                    }),
-                    Err(_)      => self.owner.failed().match({
-                        Ok(_)  => (),
-                        Err(_) => (),
-                    }),
-                });
-            },
-        });
-        openai_decoder(ctx.env, ctx.alloc, true).match({
-            Ok(value) => { self.decoder = Ok(value); },
-            Err(_)    => { self.decoder = None; },
-        });
-    }
-})
-
-Chat = {
-    cwd: str,
-    url: str,
-    key: str,
-    model: str,
-    reasoning_effort: str,
-    me :: Res<Ref<Chat>>,
-    stream :: Res<Ref<LiveSse>>,
+// One persistent model connection. H2 is opened once and reused across turns;
+// a broken stream retires it and subsequent attempts fall back to HTTP/1.1.
+ModelTransport = {
     h2 :: Res<H2Client>,
-    msgs :: Res<Vec<Msg>>,
-    turn :: usize,
 
-    agent = (self: @Self, a: Alloc, env: Env) Agent {
+    post_into = (
+        self    :: @Self,
+        ag      : Agent,
+        a       : Alloc,
+        headers : Vec<str>,
+        body    : str,
+        out     :: Sink
+    ) Res<i32, HttpFault> {
+        self.h2.match({
+            Ok(c0) => {
+                c ::= c0;
+                c.post_into(a, headers, body, out).match({
+                    Ok(r)  => {
+                        self.h2 = Ok(c);
+                        Ok(r)
+                    },
+                    Err(_) => {
+                        c.close(a);
+                        self.h2 = None;
+                        Err(HttpFault.Transport("h2 stream failure"))
+                    },
+                })
+            },
+            None   => ag.http1_post_into(a, headers, body, out),
+        })
+    }
+
+    close = (self :: @Self, a: Alloc) () {
+        self.h2.match({
+            Ok(c) => {
+                c.close(a);
+                self.h2 = None;
+            },
+            None  => {},
+        });
+    }
+}
+
+Agent* = {
+    alloc*:            Alloc,
+    env*:              Env,
+    cwd*:              str,
+    url*:              str,
+    key*:              str,
+    model*:            str,
+    reasoning_effort*: str,
+    prefer_h2*:        bool,
+    // R9.STREAM: `--stream` asks for text/event-stream; OFF keeps the
+    // frozen non-streaming request bytes.
+    stream*:           bool,
+
+    open_transport = (self: @Self, log :: String)
+                     Res<ModelTransport, Fault> {
+        transport ::= ModelTransport(h2: None);
+        (self.prefer_h2 && self.url.starts_with("https://")).match({
+            true  => H2Client.connect(self.alloc, self.url).match({
+                Ok(c)  => {
+                    transport.h2 = Ok(c);
+                    log.add("[transport] h2\n").try();
+                },
+                Err(_) => {
+                    log.add("[transport] http/1.1 (h2 unavailable)\n").try();
+                },
+            }),
+            false => { log.add("[transport] http/1.1\n").try(); },
+        });
+        Ok(transport)
+    }
+
+    // Keep configuration stable while giving one turn a short-lived arena.
+    with_alloc = (self: @Self, a: Alloc) Agent {
         Agent(
             alloc: a,
-            env: env,
+            env: self.env,
             cwd: self.cwd,
             url: self.url,
             key: self.key,
             model: self.model,
             reasoning_effort: self.reasoning_effort,
-            prefer_h2: true
+            prefer_h2: self.prefer_h2,
+            stream: self.stream
         )
     }
 
-    read_prompt = (self: @Self, ctx: Context) Res<Res<String>, Fault> {
-        text ::= ctx.alloc.String().try();
-        one  ::= ctx.alloc.Vec<u8>();
+    build_request* = (self: @Self, msgs: Vec<Msg>)
+                     Res<String, AllocError> {
+        out  ::= self.alloc.String().try();
+        root ::= out.obj().try();
+        root.text("model", self.model, out).try();
+        root.key("messages", out).try();
+        ms ::= out.arr().try();
+        msgs.loop((h, m) {
+            ms.next(out).try();
+            m.write(self.alloc, out).try();
+        });
+        ms.close(out).try();
+        root.key("tools", out).try();
+        write_tools(out).try();
+        self.reasoning_effort.is_empty().match({
+            true  => {},
+            false => root.text(
+                "reasoning_effort",
+                self.reasoning_effort,
+                out
+            ).try(),
+        });
+        self.stream.then(() {
+            root.key("stream", out).try();
+            out.add("true").try();
+        });
+        root.close(out).try();
+        Ok(out)
+    }
+
+    auth_header = (self: @Self) Res<String, AllocError> {
+        self.alloc.String("Authorization: Bearer {}", self.key).try()
+    }
+
+    http1_post_into = (
+        self    : @Self,
+        a       : Alloc,
+        headers : Vec<str>,
+        body    : str,
+        out     :: Sink
+    ) Res<i32, HttpFault> {
+        client = self.env.net.http();
+        client.post_into(a, self.url, headers, body, out).match({
+            Ok(meta)                    => Ok(meta.status),
+            Err(HttpError.Status(code)) => Err(HttpFault.Status(code)),
+            Err(_)                      => Err(HttpFault.Transport(
+                "transport failure"
+            )),
+        })
+    }
+
+    // One exchange. Streaming feeds the decoder byte by byte; the plain path
+    // buffers the body and hands it over whole. Either way the decoder ends
+    // up holding the same assembled reply.
+    receive = (
+        self      : @Self,
+        transport :: ModelTransport,
+        a         : Alloc,
+        headers   : Vec<str>,
+        body      : str,
+        decoder   :: OpenAiDecoder
+    ) Res<i32, HttpFault> {
+        self.stream.match({
+            true  => transport.post_into(self, a, headers, body, decoder),
+            false => {
+                buf ::= a.String().try(HttpFault.Transport("out of memory"));
+                status = transport.post_into(self, a, headers, body, buf).try();
+                decoder.consume_plain(buf.view())
+                    .try(HttpFault.Transport("out of memory"));
+                Ok(status)
+            },
+        })
+    }
+
+    // One exchange, classified the way the retry loop needs it: transport
+    // failures, HTTP 429/5xx, undecodable bodies, and body-level 429s are
+    // Retry; any other api error or status is Fail; otherwise the reply.
+    attempt = (
+        self      : @Self,
+        transport :: ModelTransport,
+        a         : Alloc,
+        headers   : Vec<str>,
+        body      : str,
+        live      : bool
+    ) Res<Outcome, Fault> {
+        decoder ::= openai_decoder(self.env, a, live).try();
+        self.receive(transport, a, headers, body, decoder).match({
+            Err(fault) => Ok(Outcome.Retry(fault)),
+            Ok(status) => (status == 429 || status >= 500).match({
+                true  => Ok(Outcome.Retry(HttpFault.Status(status))),
+                false => self.classify(decoder.result(status)),
+            }),
+        })
+    }
+
+    // The decoded reply's verdict. An api error's text lives in the
+    // attempt's arena, so a kept one is copied into the agent's.
+    classify = (self: @Self, decoded: Res<Msg, Fault>) Res<Outcome, Fault> {
+        decoded.match({
+            Ok(message) => Ok(Outcome.Reply(message.dup(self.alloc).try())),
+            Err(fault)  => fault.match({
+                HttpFault(Api(info)) => {
+                    kept = HttpFault.Api(info.keep(self.alloc).try());
+                    Ok((info.code == 429).match({
+                        true  => Outcome.Retry(kept),
+                        false => Outcome.Fail(kept),
+                    }))
+                },
+                JsonFault(_)         => Ok(Outcome.Retry(fault)),
+                _                    => Ok(Outcome.Fail(fault)),
+            }),
+        })
+    }
+
+    // Retry transient failures against identical serialized history, with
+    // full-jitter backoff between attempts and none after the last (R7.4).
+    call_model* = (
+        self      : @Self,
+        transport :: ModelTransport,
+        backoff   :: Backoff,
+        msgs      : Vec<Msg>
+    ) Res<Msg, Fault> {
+        self.call_model_with(transport, backoff, msgs, false)
+    }
+
+    call_model_live = (
+        self      : @Self,
+        transport :: ModelTransport,
+        backoff   :: Backoff,
+        msgs      : Vec<Msg>
+    ) Res<Msg, Fault> {
+        self.call_model_with(transport, backoff, msgs, true)
+    }
+
+    call_model_with = (
+        self      : @Self,
+        transport :: ModelTransport,
+        backoff   :: Backoff,
+        msgs      : Vec<Msg>,
+        live      : bool
+    ) Res<Msg, Fault> {
+        body = self.build_request(msgs).try();
+        auth = self.auth_header().try();
+        headers ::= self.alloc.Vec<str>();
+        headers.add(auth.view()).try();
+        headers.add("Content-Type: application/json").try();
+        self.stream.then(() {
+            headers.add("Accept: text/event-stream").try();
+        });
+
+        reply: Res<Msg>   = None;
+        fatal: Res<Fault> = None;
+        last: Fault       = HttpFault.Transport("retries exhausted");
+        Range(0, MAX_ATTEMPTS).loop((h, attempt) {
+            a ::= self.env.mem.alloc();
+            self.attempt(transport, a, headers, body.view(), live).try().match({
+                Reply(message) => { reply = Ok(message); h.break(); },
+                Fail(fault)    => { fatal = Ok(fault); h.break(); },
+                Retry(fault)   => { last = fault; },
+            });
+            (attempt + 1 < MAX_ATTEMPTS).then(() {
+                self.env.threads.sleep(backoff.delay_ms(attempt));
+            });
+        });
+        fatal.match({
+            Ok(fault) => Err(fault),
+            None      => reply.ok_or(last),
+        })
+    }
+
+    // Reject explicit traversal in file-tool paths. Symlinks and bash remain OS
+    // paths; this is an input check, not a filesystem sandbox.
+    tool_path* = (self: @Self, path: str) Res<str, Fault> {
+        (!path.is_empty()).ensure(ArgBad(field: "empty path")).try();
+        (path.index(0) != '/').ensure(ArgBad(field: "absolute path")).try();
+        // The OS path floor stops at the first NUL; the bytes after it would
+        // be checked here and then ignored there.
+        (!path.contains('\0')).ensure(ArgBad(field: "path contains NUL")).try();
+
+        // Iterate once; indexed split access would rescan for every component.
+        parts ::= path.split('/');
+        bad   ::= false;
+        loop((h) {
+            parts.next().match({
+                Ok(p) => p.eq("..").then(() { bad = true; h.break(); }),
+                None  => h.break(),
+            });
+        });
+        (!bad).ensure(ArgBad(field: "path escapes workdir")).try();
+
+        out = self.alloc.join_path(self.cwd, path).try();
+        Ok(out.view())
+    }
+
+    // The child inherits this process's stdin from the proc floor; a command
+    // that reads it (`cat`, an interactive prompt) would block the turn, so
+    // the shell detaches stdin before the model's command runs.
+    run_bash_tool = (self: @Self, a: ToolArgs) Res<String, Fault> {
+        script = self.alloc.String("exec </dev/null; {}", a.cmd).try();
+        r      = self.env.proc.run(self.alloc, self.cwd, script.view()).try();
+        out ::= r.out;
+        (r.err.len() > 0).then(() { out.add(r.err.view()).try(); });
+        (r.code != 0).match({
+            true  => {
+                tagged ::= self.alloc.String(
+                    "exit {}\n{}",
+                    r.code,
+                    out.view()
+                ).try();
+                Ok(tagged)
+            },
+            false => Ok(out),
+        })
+    }
+
+    read_tool = (self: @Self, a: ToolArgs) Res<String, Fault> {
+        p    = self.tool_path(a.path).try();
+        text = self.env.fs.read(self.alloc, p).match({
+            Ok(s)  => s,
+            Err(e) => {
+                msg = e.fs_message();
+                self.alloc.String("error: {}", msg).try()
+            },
+        });
+        Ok(text)
+    }
+
+    write_tool = (self: @Self, a: ToolArgs) Res<String, Fault> {
+        p    = self.tool_path(a.path).try();
+        text = self.env.fs.write(p, a.content).match({
+            Ok(_)  => self.alloc.String("wrote {}", a.path).try(),
+            Err(e) => {
+                msg = e.fs_message();
+                self.alloc.String("error: {}", msg).try()
+            },
+        });
+        Ok(text)
+    }
+
+    edit_tool = (self: @Self, a: ToolArgs) Res<String, Fault> {
+        p = self.tool_path(a.path).try();
+        self.env.fs.read(self.alloc, p).match({
+            Err(e)   => {
+                msg = e.fs_message();
+                Ok(self.alloc.String("error: {}", msg).try())
+            },
+            Ok(text) => {
+                count = text.view().count(a.old_string);
+                count.match({
+                    0 => {
+                        out ::= self.alloc.String(
+                            "error: old_string not found"
+                        ).try();
+                        Ok(out)
+                    },
+                    1 => {
+                        replaced = text.view().replace_once(
+                            self.alloc,
+                            a.old_string,
+                            a.new_string
+                        ).try();
+                        self.env.fs.write(p, replaced.view()).match({
+                            Ok(_)  => self.alloc.String(
+                                "edited {}",
+                                a.path
+                            ).try(),
+                            Err(e) => {
+                                msg = e.fs_message();
+                                self.alloc.String("error: {}", msg).try()
+                            },
+                        })
+                    },
+                    _ => {
+                        out ::= self.alloc.String(
+                            "error: old_string is not unique ({} matches)",
+                            count
+                        ).try();
+                        Ok(out)
+                    },
+                })
+            },
+        })
+    }
+
+    // Execute one tool call and return the string the model sees.  Malformed
+    // argument JSON is an in-band error, not a crash: the model can retry with
+    // corrected arguments.
+    dispatch* = (self: @Self, name: str, args_json: str)
+                Res<String, Fault> {
+        tool = self.alloc.tool_kind(name).try();
+        tool.parse_args(self.alloc, args_json).match({
+            Ok(a)              => self.dispatch_tool(tool, name, a),
+            Err(ArgMissing(m)) => {
+                msg ::= self.alloc.String(
+                    "error: missing argument for {} ({})",
+                    name,
+                    m.field
+                ).try();
+                Ok(msg)
+            },
+            Err(ArgBad(b))     => {
+                msg ::= self.alloc.String(
+                    "error: invalid argument for {} ({})",
+                    name,
+                    b.field
+                ).try();
+                Ok(msg)
+            },
+            Err(_)             => {
+                msg ::= self.alloc.String(
+                    "error: malformed arguments for {}",
+                    name
+                ).try();
+                Ok(msg)
+            },
+        })
+    }
+
+    dispatch_tool = (
+        self : @Self,
+        tool : ToolKind,
+        name : str,
+        a    : ToolArgs
+    ) Res<String, Fault> {
+        raw = tool.match({
+            BashTool           => self.run_bash_tool(a),
+            ReadTool           => self.read_tool(a),
+            WriteTool          => self.write_tool(a),
+            EditTool           => self.edit_tool(a),
+            CustomTool(custom) => Ok(
+                self.alloc.String("unknown tool {}", custom.view()).try()
+            ),
+        });
+
+        raw.match({
+            Ok(s)          => Ok(s),
+            Err(ArgBad(b)) => {
+                msg ::= self.alloc.String(
+                    "error: invalid argument for {} ({})",
+                    name,
+                    b.field
+                ).try();
+                Ok(msg)
+            },
+            Err(_)         => {
+                msg ::= self.alloc.String("error: {} failed", name).try();
+                Ok(msg)
+            },
+        })
+    }
+
+    // Complete one user turn: request, dispatch tools, and repeat until the
+    // model answers without another tool call. Interactive and batch runs
+    // share this exact transport, retry, compaction, and dispatch path.
+    run_turn = (
+        self   :: @Self,
+        transport :: ModelTransport,
+        backoff   :: Backoff,
+        msgs      :: Vec<Msg>,
+        out    :: String,
+        log    :: String,
+        live      : bool
+    ) Res<i32, Fault> {
+        code ::= 1;
+        loop((h, turn) {
+            (turn >= MAX_TURNS).then(() { h.break(); });
+
+            // Request, response, and tool buffers die with scratch. Only
+            // history retained across turns is duplicated into self.alloc.
+            scratch ::= self.env.mem.alloc();
+            sag = self.with_alloc(scratch);
+
+            msgs          = self.alloc.compact(msgs).try();
+            model_started = sag.env.clock.since_start().ns;
+            model_reply   = sag.call_model_with(
+                transport,
+                backoff,
+                msgs,
+                live
+            ).try();
+            model_ms      = (
+                sag.env.clock.since_start().ns - model_started
+            ) / 1000000;
+            log.fmt("[model] turn={} wall={}ms\n", turn + 1, model_ms).try();
+            reply = model_reply.dup(self.alloc).try();
+            msgs.add(reply).try();
+
+            (reply.tool_calls.len == 0).then(() {
+                live.match({
+                    true  => println(""),
+                    false => {
+                        out.add(reply.content).try();
+                        out.add('\n').try();
+                    },
+                });
+                code = 0;
+                h.break();
+            });
+
+            reply.tool_calls.loop((each, tc) {
+                result  = sag.dispatch(tc.name, tc.args).try();
+                display = tc.args.truncate_with(
+                    scratch,
+                    LOG_ARG_CAP,
+                    TRUNC_SUFFIX
+                ).try();
+                log.fmt(
+                    "· {}({}) -> {} bytes\n",
+                    tc.name,
+                    display,
+                    result.len()
+                ).try();
+                capped = result.view().truncate_with(
+                    scratch,
+                    TOOL_CAP,
+                    TRUNC_SUFFIX
+                ).try();
+                msgs.add(Msg(
+                    role: Role.tool,
+                    content: capped.dup(self.alloc).try(),
+                    tool_calls: self.alloc.Vec<ToolCall>(),
+                    tool_call_id: tc.id.dup(self.alloc).try()
+                )).try();
+
+            });
+        });
+
+        (code == 1).then(() { log.add("turn limit\n").try(); });
+        Ok(code)
+    }
+
+    run_agent* = (
+        self   :: @Self,
+        prompt : str,
+        out    :: String,
+        log    :: String
+    ) Res<i32, Fault> {
+        msgs ::= self.alloc.Vec<Msg>();
+        msgs.add(Msg.plain(self.alloc, Role.system, SYSTEM_PROMPT)).try();
+        msgs.add(Msg.plain(self.alloc, Role.user, prompt)).try();
+
+        transport ::= self.open_transport(log).try();
+        backoff   ::= Backoff.seeded(
+            self.env.clock.unix().ns +% self.env.clock.since_start().ns
+        );
+        result = self.run_turn(transport, backoff, msgs, out, log, false);
+        transport.close(self.alloc);
+        result
+    }
+
+    // R9.FLEET: N agents in ONE process, one OS thread each, workdirs
+    // <dir>/a1..aN, per-slot exit + agent.log, identical per-agent wire
+    // behaviour. Each thread owns its arena and transport; the configuration
+    // is copied by value. A slot that faults records exit 1 and the others
+    // keep running (R7.6). Returns 0 iff every slot returned 0.
+    run_fleet* = (self: @Self, n: usize, dir: str, prompt: str)
+                 Res<i32, Fault> {
+        cfg = self.with_alloc(self.alloc);
+        threads ::= self.alloc.Vec<Thread>();
+        Range(0, n).loop((h, i) {
+            slot = i + 1;
+            t    = self.env.threads.spawn(
+                self.alloc,
+                () Res<i32, ThreadError> { Ok(cfg.fleet_slot(
+                    dir,
+                    slot,
+                    prompt
+                )) }
+            ).try();
+            threads.add(t).try();
+        });
+        failed ::= false;
+        threads.loop((h, t) {
+            r: Res<i32, ThreadError> = t.join();
+            r.match({
+                Ok(code) => (code != 0).then(() { failed = true; }),
+                Err(_)   => { failed = true; },
+            });
+        });
+        Ok(failed.match({ true => 1, false => 0 }))
+    }
+
+    // One fleet slot, on its own thread: every fault becomes exit 1 in
+    // <dir>/aN/exit with the reason in aN/agent.log; nothing escapes.
+    fleet_slot = (self: @Self, dir: str, slot: usize, prompt: str) i32 {
+        a ::= self.env.mem.alloc();
+        self.with_alloc(a).slot_run(dir, slot, prompt).match({
+            Ok(code) => code,
+            Err(_)   => 1,
+        })
+    }
+
+    slot_run = (self: @Self, dir: str, slot: usize, prompt: str)
+               Res<i32, Fault> {
+        name = self.alloc.String("a{}", slot).try();
+        wd   = join_path(self.alloc, dir, name.view()).try();
+        self.env.fs.mkdir(wd.view()).try();
+
+        ag  ::= Agent(
+            alloc: self.alloc,
+            env: self.env,
+            cwd: wd.view(),
+            url: self.url,
+            key: self.key,
+            model: self.model,
+            reasoning_effort: self.reasoning_effort,
+            prefer_h2: self.prefer_h2,
+            stream: self.stream
+        );
+        out ::= self.alloc.String().try();
+        log ::= self.alloc.String().try();
+        code = ag.run_agent(prompt, out, log).match({
+            Ok(c)  => c,
+            Err(e) => {
+                detail = e.describe_fault(self.alloc).try();
+                log.fmt("{}\n", detail.view()).try();
+                1
+            },
+        });
+        // Answer and diagnostics share agent.log, diagnostics first.
+        log.add(out.view()).try();
+        log_path  = join_path(self.alloc, wd.view(), "agent.log").try();
+        exit_path = join_path(self.alloc, wd.view(), "exit").try();
+        self.env.fs.write(log_path.view(), log.view()).try();
+        exit_str = self.alloc.String("{}\n", code).try();
+        self.env.fs.write(exit_path.view(), exit_str.view()).try();
+        Ok(code)
+    }
+
+    // Stdin is intentionally a byte stream in the standard library. This is
+    // the interactive client's line discipline over those bytes.
+    read_prompt = (self: @Self) Res<Res<String>, Fault> {
+        text ::= self.alloc.String().try();
+        one  ::= self.alloc.Vec<u8>();
         one.reserve(1).try();
         eof  ::= false;
         done ::= false;
         loop(!done, (h) {
             one.clear();
-            got = ctx.env.in.read(one, 1).try();
+            got = self.env.in.read(one, 1).try();
             (got == 0).match({
                 true  => { eof = true; done = true; },
                 false => {
-                    byte = ok_or(one.get(0), AllocError.OutOfMemory).try();
+                    byte = one.require(0).try();
                     (byte == '\n').match({
                         true  => { done = true; },
-                        false => (byte == '\r').match({
-                            true  => (),
-                            false => text.add(byte).try(),
+                        false => (byte != '\r').then(() {
+                            text.add(byte).try();
                         }),
                     });
                 },
@@ -1400,224 +1557,72 @@ Chat = {
         })
     }
 
-    open = (self :: @Self, ctx: Context) Res<(), Fault> {
-    msgs ::= ctx.alloc.Vec<Msg>();
-    msgs.add(Msg(
-        role: "system",
-        content: SYSTEM_PROMPT,
-        tool_calls: ctx.alloc.Vec<ToolCall>(),
-        tool_call_id: ""
-    )).try();
-    self.msgs   = Ok(msgs);
-    self.h2     = Ok(
-        H2Client.connect(ctx.alloc, self.url).try(HttpFault.Transport("h2 connection failed"))
-    );
-    me          = ok_or(self.me, ActorError.Closed).try();
-    receiver    = ctx.env.spawn(LiveSse(owner: me, decoder: None)).try();
-    self.stream = Ok(receiver);
-    self.prompt(ctx)
-}
+    interactive_loop = (
+        self      :: @Self,
+        transport :: ModelTransport,
+        log       :: String
+    ) Res<i32, Fault> {
+        msgs ::= self.alloc.Vec<Msg>();
+        msgs.add(Msg.plain(self.alloc, Role.system, SYSTEM_PROMPT)).try();
+        backoff ::= Backoff.seeded(
+            self.env.clock.unix().ns +% self.env.clock.since_start().ns
+        );
+        out     ::= self.alloc.String().try();
+        code    ::= 0;
+        done    ::= false;
 
-    prompt = (self :: @Self, ctx: Context) Res<(), Fault> {
-    print("agent-zen> ");
-    ctx.env.out.flush().try();
-    self.read_prompt(ctx).try().match({
-        None      => self.shutdown(ctx),
-        Ok(line0) => {
-            line = line0.view();
-            (line.eq("/quit") || line.eq("/exit")).match({
-                true  => self.shutdown(ctx),
-                false => {
-                    msgs ::= ok_or(self.msgs, AllocError.OutOfMemory).try();
-                    msgs.add(Msg(
-                        role: "user",
-                        content: line,
-                        tool_calls: ctx.alloc.Vec<ToolCall>(),
-                        tool_call_id: ""
-                    )).try();
-                    self.msgs = Ok(msgs);
-                    self.turn = 0;
-                    self.request(ctx)
+        loop(!done, (h) {
+            print("agent-zen> ");
+            self.env.out.flush().try();
+            self.read_prompt().try().match({
+                None       => { done = true; },
+                Ok(prompt) => {
+                    line = prompt.view();
+                    (line.eq("/quit") || line.eq("/exit")).match({
+                        true  => { done = true; },
+                        false => {
+                            msgs.add(Msg.plain(
+                                self.alloc,
+                                Role.user,
+                                line
+                            )).try();
+                            out.clear();
+                            code = self.run_turn(
+                                transport,
+                                backoff,
+                                msgs,
+                                out,
+                                log,
+                                true
+                            ).try();
+                            (code != 0).then(() { done = true; });
+                        },
+                    });
                 },
-            })
-        },
-    })
-}
-
-    wait_for_stream = (self: @Self, ctx: Context, receiver: Ref<LiveSse>) Res<(), ActorError> {
-    sent ::= false;
-    loop(!sent, (h) {
-        receiver.completed().match({
-            Ok(_)       => { sent = true; },
-            Err(Full)   => ctx.env.threads.sleep(1),
-            Err(Closed) => Err(ActorError.Closed).try(),
-        });
-    });
-    Ok(())
-}
-
-    request = (self :: @Self, ctx: Context) Res<(), Fault> {
-    msgs ::= ok_or(self.msgs, AllocError.OutOfMemory).try();
-    msgs      = ctx.alloc.compact(msgs).try();
-    self.msgs = Ok(msgs);
-
-    scratch ::= ctx.env.mem.alloc();
-    ag   = self.agent(scratch, ctx.env);
-    body = ag.build_request(msgs).try();
-    auth = ag.auth_header().try();
-    headers ::= scratch.Vec<str>();
-    headers.add(auth.view()).try();
-    headers.add("content-type: application/json").try();
-    headers.add("accept: text/event-stream").try();
-    receiver = ok_or(self.stream, ActorError.Closed).try();
-
-    self.h2.match({
-        None     => Err(HttpFault.Transport("h2 connection closed")),
-        Ok(conn) => {
-            client ::= conn;
-            client.post_stream(scratch, headers, body.view(), receiver).match({
-                Ok(_)      => {
-                    self.h2 = Ok(client);
-                    self.wait_for_stream(ctx, receiver).try();
-                    Ok(())
-                },
-                Err(error) => {
-                    client.close(scratch);
-                    self.h2 = None;
-                    error.match({
-                        Http(Status(code)) => Err(HttpFault.Status(code)),
-                        Http(_)            => Err(HttpFault.Transport(
-                            "h2 stream failed"
-                        )),
-                        Receiver(_)        => Err(HttpFault.Transport(
-                            "SSE actor refused data"
-                        )),
-                    })
-                },
-            })
-        },
-    })
-}
-
-    accept = (self :: @Self, ctx: Context, incoming: Msg) Res<(), Fault> {
-    scratch ::= ctx.env.mem.alloc();
-    reply = incoming.dup(ctx.alloc).try();
-    msgs ::= ok_or(self.msgs, AllocError.OutOfMemory).try();
-    msgs.add(reply).try();
-    self.msgs = Ok(msgs);
-    self.turn = self.turn + 1;
-
-    (reply.tool_calls.len == 0).match({
-        true  => {
-            println("");
-            self.prompt(ctx)
-        },
-        false => {
-            (self.turn >= MAX_TURNS).then(() {
-                Err(HttpFault.Transport("turn limit")).try();
             });
-            reply.tool_calls.loop((h, tc) {
-                result = self.agent(scratch, ctx.env).dispatch(tc.name, tc.args).try();
-                capped = result.view().truncate_with(
-                    scratch,
-                    TOOL_CAP,
-                    TRUNC_SUFFIX
-                ).try();
-                msgs.add(Msg(
-                    role: "tool",
-                    content: capped.dup(ctx.alloc).try(),
-                    tool_calls: ctx.alloc.Vec<ToolCall>(),
-                    tool_call_id: tc.id.dup(ctx.alloc).try()
-                )).try();
-            });
-            self.msgs = Ok(msgs);
-            self.request(ctx)
-        },
-    })
-}
-
-    shutdown = (self :: @Self, ctx: Context) Res<(), Fault> {
-    self.stream.match({
-        Ok(receiver) => {
-            receiver.stop();
-            receiver.join();
-            self.stream = None;
-        },
-        None         => (),
-    });
-    self.h2.match({
-        Ok(conn) => {
-            client ::= conn;
-            client.close(ctx.alloc);
-            self.h2 = None;
-        },
-        None     => (),
-    });
-    self.me.match({ Ok(me) => me.stop(), None => () });
-    Ok(())
-    }
-}
-
-Chat.impl(Actor, {
-    start = (self :: @Self, ctx: Context, me: Ref<Chat>) {
-        self.me = Ok(me);
-        self.open(ctx).match({
-            Ok(_)  => (),
-            Err(_) => {
-                ctx.env.out.errorln(
-                    "agent-zen: session startup failed"
-                ).match({ Ok(_) => (), Err(_) => () });
-                me.stop();
-            },
         });
+        Ok(code)
     }
 
-    response = (self :: @Self, ctx: Context, reply: Msg) {
-        self.accept(ctx, reply).match({
-            Ok(_)  => (),
-            Err(_) => {
-                ctx.env.out.errorln(
-                    "agent-zen: response failed"
-                ).match({ Ok(_) => (), Err(_) => () });
-                self.shutdown(ctx);
-            },
-        });
+    run_interactive* = (self: @Self) Res<i32, Fault> {
+        // Interactive replies are always SSE so content can be printed as it
+        // arrives. Transport selection and fallback are otherwise identical
+        // to batch and fleet runs.
+        ag        ::= Agent(
+            alloc: self.alloc,
+            env: self.env,
+            cwd: self.cwd,
+            url: self.url,
+            key: self.key,
+            model: self.model,
+            reasoning_effort: self.reasoning_effort,
+            prefer_h2: self.prefer_h2,
+            stream: true
+        );
+        log       ::= self.alloc.String().try();
+        transport ::= ag.open_transport(log).try();
+        result = ag.interactive_loop(transport, log);
+        transport.close(self.alloc);
+        result
     }
-
-    failed = (self :: @Self, ctx: Context) {
-        ctx.env.out.errorln("agent-zen: response failed").match({
-            Ok(_)  => (),
-            Err(_) => (),
-        });
-        self.shutdown(ctx);
-    }
-
-    stopped = (self :: @Self, ctx: Context) {
-        self.h2.match({
-            Ok(c0) => {
-                c ::= c0;
-                c.close(ctx.alloc);
-                self.h2 = None;
-            },
-            None   => (),
-        });
-    }
-})
-
-run_interactive* = (ag: Agent) Res<i32, Fault> {
-    chat = ag.env.spawn(Chat(
-        cwd: ag.cwd,
-        url: ag.url,
-        key: ag.key,
-        model: ag.model,
-        reasoning_effort: ag.reasoning_effort,
-        me: None,
-        stream: None,
-        h2: None,
-        msgs: None,
-        turn: 0
-    )).try();
-    chat.start(chat).try();
-    chat.join();
-    Ok(0)
 }

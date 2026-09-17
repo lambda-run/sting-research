@@ -1,8 +1,9 @@
 /* minagent-c: a compact OpenAI-compatible coding agent.
  *
- * Responses stream through SSE over one reusable HTTP/2 connection. Servers
- * without HTTP/2 fall back to HTTP/1.1, and a broken H2 stream is retried on
- * a fresh HTTP/1.1 connection. Each fleet worker owns its connection.
+ * Requests go over one reusable HTTP/2 connection (with --stream the response
+ * arrives as SSE, otherwise as one JSON body). Servers without HTTP/2 fall
+ * back to HTTP/1.1, and a broken H2 stream is retried on a fresh HTTP/1.1
+ * connection. Each fleet worker owns its connection.
  *
  * Ownership convention: a function documented as returning an OWNED value
  * transfers ownership to the caller (release with free() or json_decref());
@@ -14,6 +15,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <jansson.h>
 #include <netdb.h>
 #include <nghttp2/nghttp2.h>
@@ -30,6 +32,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define DEFAULT_HOST "api.b.ai"
@@ -46,7 +49,9 @@
 #define COMPACT_TOOL_CAP   500    /* retained bytes from old tool results */
 #define COMPACT_KEEP_LAST  6      /* recent messages that compaction never touches */
 #define COMPACT_MARK       "[compacted: earlier turns removed]"
-#define IO_TIMEOUT_SECONDS 180
+#define IO_TIMEOUT_SECONDS 180  /* socket stall: no bytes at all for this long */
+#define SSE_IDLE_SECONDS   30   /* stream stall: no state-advancing event for this long */
+#define SSE_MAX_CALLS      4096 /* tool_calls "index" values beyond this are rejected */
 
 /* Parsed endpoint. The path points into the process environment and therefore
  * remains valid for the lifetime of the agent. */
@@ -236,7 +241,7 @@ static int tcp_connect(void) {
 	if (getaddrinfo(g_host, g_port, &hints, &res)) return -1;
 	int fd = -1;
 	for (const struct addrinfo *ai = res; ai && fd < 0; ai = ai->ai_next) {
-		fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+		fd = socket(ai->ai_family, ai->ai_socktype | SOCK_CLOEXEC, ai->ai_protocol);
 		if (fd < 0) continue;
 		const struct timeval tv = {IO_TIMEOUT_SECONDS, 0};
 		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
@@ -251,11 +256,13 @@ static int tcp_connect(void) {
 }
 
 /* Incremental byte sink: transport pushes response bytes here as they arrive
- * (per-call `ctx`, so fleet threads never share one). */
-typedef void (*SinkFn)(void *ctx, const char *data, size_t n);
+ * (per-call `ctx`, so fleet threads never share one). Returns false to abort
+ * the exchange (the sink has decided the response is not worth finishing). */
+typedef bool (*SinkFn)(void *ctx, const char *data, size_t n);
 
-static void sink_to_buf(void *ctx, const char *data, size_t n) {
+static bool sink_to_buf(void *ctx, const char *data, size_t n) {
 	buf_append(ctx, data, n);
+	return true;
 }
 
 /* Plain-HTTP request/response over `fd` (only for the OPENROUTER_URL mock
@@ -265,7 +272,8 @@ static int plain_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, v
 	ssize_t n = 1;
 	char tmp[16384];
 	while (off < reqlen && (n = write(fd, req + off, reqlen - off)) > 0) off += (size_t)n;
-	while (n > 0 && (n = read(fd, tmp, sizeof tmp)) > 0) sink(ctx, tmp, (size_t)n);
+	while (n > 0 && (n = read(fd, tmp, sizeof tmp)) > 0)
+		if (!sink(ctx, tmp, (size_t)n)) return -1;
 	return n == 0 ? 0 : -1;
 }
 
@@ -274,23 +282,25 @@ static int plain_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, v
  * truncated body turns into a JSON decode failure retried upstream. */
 static int tls_exchange(int fd, const char *req, size_t reqlen, SinkFn sink, void *ctx) {
 	SSL *ssl = SSL_new(g_ssl_ctx);
+	if (!ssl) return -1;
 	SSL_set_tlsext_host_name(ssl, g_host);
 	SSL_set1_host(ssl, g_host);
 	SSL_set_fd(ssl, fd);
 	int rc = -1;
 	size_t got = 0;
+	bool aborted = false;
 	if (SSL_connect(ssl) == 1) {
 		size_t off = 0;
 		int n = 1;
 		char tmp[16384];
 		while (off < reqlen && (n = SSL_write(ssl, req + off, (int)(reqlen - off))) > 0)
 			off += (size_t)n;
-		while (n > 0 && (n = SSL_read(ssl, tmp, sizeof tmp)) > 0) {
-			sink(ctx, tmp, (size_t)n);
+		while (!aborted && n > 0 && (n = SSL_read(ssl, tmp, sizeof tmp)) > 0) {
 			got += (size_t)n;
+			aborted = !sink(ctx, tmp, (size_t)n);
 		}
 		int err = SSL_get_error(ssl, n);
-		if (err == SSL_ERROR_ZERO_RETURN || got > 0) rc = 0;
+		if (!aborted && (err == SSL_ERROR_ZERO_RETURN || got > 0)) rc = 0;
 	}
 	SSL_free(ssl);
 	return rc;
@@ -370,8 +380,7 @@ static int h2_data(nghttp2_session *session, uint8_t flags, int32_t stream_id, c
 	H2Request *req = nghttp2_session_get_stream_user_data(session, stream_id);
 	if (!req) return 0;
 	h2_emit_status(req);
-	req->sink(req->sink_ctx, (const char *)data, len);
-	return 0;
+	return req->sink(req->sink_ctx, (const char *)data, len) ? 0 : NGHTTP2_ERR_CALLBACK_FAILURE;
 }
 
 static int h2_stream_close(nghttp2_session *session, int32_t stream_id, uint32_t error_code,
@@ -405,6 +414,7 @@ static int h2_connect(void) {
 	g_h2.fd = tcp_connect();
 	if (g_h2.fd < 0) return -1;
 	g_h2.ssl = SSL_new(g_ssl_ctx);
+	if (!g_h2.ssl) goto fail;
 	SSL_set_tlsext_host_name(g_h2.ssl, g_host);
 	SSL_set1_host(g_h2.ssl, g_host);
 	SSL_set_fd(g_h2.ssl, g_h2.fd);
@@ -440,10 +450,12 @@ static nghttp2_nv h2_nv(const char *name, const char *value) {
 	return nv;
 }
 
-/* Returns -2 when response bytes were already emitted; the caller must retry
- * with a fresh parser. A failure before any bytes can fall back immediately. */
-static int h2_roundtrip(const char *key, const char *body, SinkFn sink, void *ctx) {
-	if (g_h2.disabled || h2_connect()) return -1;
+/* One request on the current (or a fresh) HTTP/2 connection. 0 on success;
+ * -2 when the request failed after response bytes were already emitted (the
+ * caller must retry with a fresh parser); -1 when it failed before any byte.
+ * Any failure closes the connection. */
+static int h2_attempt(const char *key, const char *body, SinkFn sink, void *ctx) {
+	if (h2_connect()) return -1;
 	char *auth = str_fmt("Bearer %s", key);
 	char content_length[32];
 	snprintf(content_length, sizeof content_length, "%zu", strlen(body));
@@ -483,10 +495,21 @@ static int h2_roundtrip(const char *key, const char *body, SinkFn sink, void *ct
 	}
 	if (req.error_code != NGHTTP2_NO_ERROR || !req.status) rc = -1;
 	if (!rc) return 0;
-	bool emitted = req.emitted;
 	h2_close();
-	g_h2.disabled = true;
-	return emitted ? -2 : -1;
+	return req.emitted ? -2 : -1;
+}
+
+/* HTTP/2 request with the h2_attempt result codes. An idle connection the
+ * peer has since dropped fails before any response byte, so that one case
+ * gets a second attempt on a fresh connection; any other failure disables
+ * HTTP/2 for this thread (HTTP/1.1 takes over). */
+static int h2_roundtrip(const char *key, const char *body, SinkFn sink, void *ctx) {
+	if (g_h2.disabled) return -1;
+	bool reused = g_h2.session != NULL;
+	int rc = h2_attempt(key, body, sink, ctx);
+	if (rc == -1 && reused) rc = h2_attempt(key, body, sink, ctx);
+	if (rc) g_h2.disabled = true;
+	return rc;
 }
 
 /* Connects and runs one request/response, streaming the response into `sink`.
@@ -497,7 +520,6 @@ static int http_roundtrip(const char *key, const char *body, SinkFn sink, void *
 	if (g_tls && !g_h2.disabled) {
 		int h2rc = h2_roundtrip(key, body, sink, ctx);
 		if (h2rc == 0 || h2rc == -2) return h2rc == 0 ? 0 : -1;
-		g_h2.disabled = true;
 		if (g_http_trace) fprintf(stderr, "http: http/1.1 fallback\n");
 	}
 	Buf req = {.arena = scratch};
@@ -606,11 +628,17 @@ typedef struct {
 	Buf errbody; /* whole body when status != 200 */
 	int ck_state;
 	unsigned long ck_remaining;
-	Buf ck_size; /* partial chunk-size line */
+	Buf ck_size;          /* partial chunk-size line */
+	double last_progress; /* monotonic seconds of the last state-advancing event; 0 = unset */
 	SseAccum *acc;
 } HttpSse;
 
-/* One complete SSE line (without its newline). */
+static double mono_now(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
 /* The accumulator slot for wire index `idx`, growing the array (gaps
  * included, initialized to type "function") as needed. */
 static CallAcc *sse_call_at(SseAccum *acc, size_t idx) {
@@ -627,9 +655,18 @@ static CallAcc *sse_call_at(SseAccum *acc, size_t idx) {
 }
 
 /* Folds one tool_calls delta entry into its slot: id/type replace,
- * name/arguments concatenate. */
+ * name/arguments concatenate. A missing index means slot 0; an index that is
+ * negative or absurdly large is a malformed (retryable) stream, not a reason
+ * to allocate that many slots. */
 static void sse_merge_call(SseAccum *acc, const json_t *tc) {
-	CallAcc *e = sse_call_at(acc, (size_t)json_integer_value(json_object_get(tc, "index")));
+	json_int_t idx = json_integer_value(json_object_get(tc, "index"));
+	if (idx < 0 || idx >= SSE_MAX_CALLS) {
+		acc->decode_err = true;
+		snprintf(acc->errmsg, sizeof acc->errmsg,
+			 "decode: tool_calls index %lld out of range", (long long)idx);
+		return;
+	}
+	CallAcc *e = sse_call_at(acc, (size_t)idx);
 	const char *id = json_get_str(tc, "id");
 	if (id) snprintf(e->id, sizeof e->id, "%s", id);
 	const char *type = json_get_str(tc, "type");
@@ -641,40 +678,53 @@ static void sse_merge_call(SseAccum *acc, const json_t *tc) {
 	if (args) buf_append(&e->args, args, strlen(args));
 }
 
-static void sse_line(SseAccum *acc, const char *line) {
-	if (acc->done || acc->decode_err || acc->api_error) return;
-	if (strncmp(line, "data:", 5)) return; /* comments, keepalives, blanks */
+/* Folds one complete SSE line (without its newline) into the accumulator.
+ * Returns true when the line advanced the stream's state: a finish_reason,
+ * content or tool-call delta, the [DONE] sentinel, or a terminal error.
+ * Comments, keepalives, blanks and empty deltas do not count as progress. */
+static bool sse_line(SseAccum *acc, const char *line) {
+	if (acc->done || acc->decode_err || acc->api_error) return false;
+	if (strncmp(line, "data:", 5)) return false; /* comments, keepalives, blanks */
 	const char *payload = line + 5;
 	while (*payload == ' ') payload++;
 	if (!strcmp(payload, "[DONE]")) {
 		acc->done = true;
-		return;
+		return true;
 	}
 	json_error_t jerr;
 	json_t *chunk = json_loads(payload, 0, &jerr);
 	if (!chunk) {
 		acc->decode_err = true;
 		snprintf(acc->errmsg, sizeof acc->errmsg, "decode: %s", jerr.text);
-		return;
+		return true;
 	}
 	if (json_object_get(chunk, "error")) {
 		acc->api_error = json_incref(json_object_get(chunk, "error"));
 		json_decref(chunk);
-		return;
+		return true;
 	}
+	bool progressed = false;
 	json_t *choice = json_array_get(json_object_get(chunk, "choices"), 0);
 	const char *finish = json_get_str(choice, "finish_reason");
-	if (finish) snprintf(acc->finish, sizeof acc->finish, "%s", finish);
+	if (finish) {
+		snprintf(acc->finish, sizeof acc->finish, "%s", finish);
+		progressed = true;
+	}
 	json_t *delta = json_object_get(choice, "delta");
 	const char *content = json_get_str(delta, "content");
 	if (content) {
 		acc->has_content = true;
 		buf_append(&acc->content, content, strlen(content));
+		progressed = true;
 	}
 	size_t k;
 	json_t *tc;
-	json_array_foreach(json_object_get(delta, "tool_calls"), k, tc) sse_merge_call(acc, tc);
+	json_array_foreach(json_object_get(delta, "tool_calls"), k, tc) {
+		sse_merge_call(acc, tc);
+		progressed = true;
+	}
 	json_decref(chunk);
+	return progressed;
 }
 
 /* De-chunked body bytes: split into lines (CRLF or LF) for the accumulator,
@@ -690,10 +740,22 @@ static void sse_body(HttpSse *h, const char *data, size_t n) {
 			continue;
 		}
 		if (h->line.len && h->line.p[h->line.len - 1] == '\r') h->line.p[--h->line.len] = 0;
-		sse_line(h->acc, h->line.p ? h->line.p : "");
+		if (sse_line(h->acc, h->line.p ? h->line.p : "")) h->last_progress = mono_now();
 		h->line.len = 0;
 		if (h->line.p) h->line.p[0] = 0;
 	}
+}
+
+/* No-progress guard: a stream that keeps the socket busy with comments or
+ * empty deltas must not hold the attempt open until the socket timeout.
+ * Trips at most once, recording a retryable decode failure. */
+static bool sse_stalled(HttpSse *h) {
+	SseAccum *acc = h->acc;
+	if (h->status != 200 || acc->done || acc->decode_err || acc->api_error) return false;
+	if (mono_now() - h->last_progress <= SSE_IDLE_SECONDS) return false;
+	acc->decode_err = true;
+	snprintf(acc->errmsg, sizeof acc->errmsg, "decode: stream stalled");
+	return true;
 }
 
 /* Incremental Transfer-Encoding: chunked decoder in front of sse_body. */
@@ -730,17 +792,19 @@ static void sse_chunked(HttpSse *h, const char *data, size_t n) {
 	}
 }
 
-/* SinkFn: raw transport bytes -> header split -> body routing. */
-static void http_sse_feed(void *ctx, const char *data, size_t n) {
+/* SinkFn: raw transport bytes -> header split -> body routing. Returns false
+ * (abort the exchange) once the no-progress guard trips. */
+static bool http_sse_feed(void *ctx, const char *data, size_t n) {
 	HttpSse *h = ctx;
+	if (h->last_progress == 0) h->last_progress = mono_now();
 	if (h->headers_done) {
 		if (h->chunked) sse_chunked(h, data, n);
 		else sse_body(h, data, n);
-		return;
+		return !sse_stalled(h);
 	}
 	buf_append(&h->head, data, n);
 	char *split = memmem(h->head.p, h->head.len, "\r\n\r\n", 4);
-	if (!split) return;
+	if (!split) return true;
 	*split = 0;
 	if (sscanf(h->head.p, "HTTP/%*s %d", &h->status) != 1) h->status = 0;
 	h->chunked =
@@ -750,6 +814,7 @@ static void http_sse_feed(void *ctx, const char *data, size_t n) {
 	size_t restlen = h->head.len - (size_t)(rest - h->head.p);
 	if (h->chunked) sse_chunked(h, rest, restlen);
 	else sse_body(h, rest, restlen);
+	return !sse_stalled(h);
 }
 
 static void http_sse_free(HttpSse *h) {
@@ -789,6 +854,34 @@ static json_t *sse_synthesize(const SseAccum *acc) {
 			 message);
 }
 
+/* Classifies one complete response body by HTTP status and content: 429 and
+ * 5xx retry, a malformed 200 body retries (a cut transfer), any other
+ * malformed status fails, and a JSON body is judged by its "error" object.
+ * REQ_OK hands back the OWNED parsed body. */
+static int classify_body(int status, const char *body, json_t **resp_out, char *errbuf,
+			 size_t errcap) {
+	json_error_t jerr;
+	json_t *resp = status == 429 || status >= 500 ? NULL : json_loads(body, 0, &jerr);
+	if (!resp && status == 200) {
+		snprintf(errbuf, errcap, "decode: %s", jerr.text);
+		return REQ_RETRY;
+	}
+	if (!resp) {
+		char *cut = str_trunc(body, ARGS_TRACE_CAP, "truncated");
+		snprintf(errbuf, errcap, "http %d: %s", status, cut);
+		free(cut);
+		return status == 429 || status >= 500 ? REQ_RETRY : REQ_FAIL;
+	}
+	json_t *api_err = json_object_get(resp, "error");
+	if (json_is_object(api_err)) {
+		int result = api_error_result(api_err, errbuf, errcap);
+		json_decref(resp);
+		return result;
+	}
+	*resp_out = resp; /* parseable non-error body: let the choices check judge */
+	return REQ_OK;
+}
+
 /* Classifies a finished (or cut) stream. REQ_OK hands back an OWNED response
  * in the non-streaming shape; REQ_RETRY/REQ_FAIL describe why in `errbuf`.
  * A transport cut surfaces as missing headers or a missing finish_reason —
@@ -799,30 +892,10 @@ static int sse_result(HttpSse *h, json_t **resp_out, char *errbuf, size_t errcap
 		snprintf(errbuf, errcap, "network error");
 		return REQ_RETRY;
 	}
-	if (h->status == 429 || h->status >= 500) {
-		char *cut =
-		    str_trunc(h->errbody.p ? h->errbody.p : "", ARGS_TRACE_CAP, "truncated");
-		snprintf(errbuf, errcap, "http %d: %s", h->status, cut);
-		free(cut);
-		return REQ_RETRY;
-	}
-	if (h->status != 200) { /* non-SSE error body: classify as non-stream does */
-		json_error_t jerr;
-		json_t *r = json_loads(h->errbody.p ? h->errbody.p : "", 0, &jerr);
-		if (!r) {
-			snprintf(errbuf, errcap, "decode: %s", jerr.text);
-			return REQ_RETRY;
-		}
-		json_t *err = json_object_get(r, "error");
-		if (json_is_object(err)) {
-			int result = api_error_result(err, errbuf, errcap);
-			json_decref(r);
-			return result;
-		}
-		*resp_out = r; /* parseable non-error body: let the choices check judge */
-		return REQ_OK;
-	}
-	if (acc->api_error) { return api_error_result(acc->api_error, errbuf, errcap); }
+	if (h->status != 200) /* non-SSE error body: classify as non-stream does */
+		return classify_body(h->status, h->errbody.p ? h->errbody.p : "", resp_out, errbuf,
+				     errcap);
+	if (acc->api_error) return api_error_result(acc->api_error, errbuf, errcap);
 	if (acc->decode_err) {
 		snprintf(errbuf, errcap, "%s", acc->errmsg);
 		return REQ_RETRY;
@@ -858,28 +931,9 @@ static int request_json(const char *key, const char *body, json_t **resp_out, ch
 		snprintf(errbuf, errcap, "network error");
 		return REQ_RETRY;
 	}
-	if (status == 429 || status >= 500) {
-		char *cut = str_trunc(raw, ARGS_TRACE_CAP, "truncated");
-		snprintf(errbuf, errcap, "http %d: %s", status, cut);
-		free(cut);
-		if (!scratch) free(raw);
-		return REQ_RETRY;
-	}
-	json_error_t jerr;
-	json_t *resp = json_loads(raw, 0, &jerr);
+	int rc = classify_body(status, raw, resp_out, errbuf, errcap);
 	if (!scratch) free(raw);
-	if (!resp) {
-		snprintf(errbuf, errcap, "decode: %s", jerr.text);
-		return REQ_RETRY;
-	}
-	json_t *api_err = json_object_get(resp, "error");
-	if (json_is_object(api_err)) {
-		int result = api_error_result(api_err, errbuf, errcap);
-		json_decref(resp);
-		return result;
-	}
-	*resp_out = resp;
-	return REQ_OK;
+	return rc;
 }
 
 /* ---- tools ---- */
@@ -888,15 +942,21 @@ static int request_json(const char *key, const char *body, json_t **resp_out, ch
  * exit is reported in-band with the contract's "exit error:" prefix so the
  * model sees the failure alongside the output. */
 static char *tool_bash(const char *cwd, const char *cmd) {
-	int fds[2];
-	if (pipe(fds)) return strdup("error: pipe failed");
+	int fds[2]; /* close-on-exec: the child keeps only the dup'd ends */
+	if (pipe2(fds, O_CLOEXEC)) return str_fmt("error: pipe: %s", strerror(errno));
 	pid_t pid = fork();
-	if (pid == 0) {
-		if (chdir(cwd)) _exit(127);
-		dup2(fds[1], 1);
-		dup2(fds[1], 2);
+	if (pid < 0) {
 		close(fds[0]);
 		close(fds[1]);
+		return str_fmt("error: fork: %s", strerror(errno));
+	}
+	if (pid == 0) {
+		if (chdir(cwd)) _exit(127);
+		int devnull =
+		    open("/dev/null", O_RDONLY); /* commands never read the agent's stdin */
+		if (devnull >= 0) dup2(devnull, 0);
+		dup2(fds[1], 1);
+		dup2(fds[1], 2);
 		execlp("bash", "bash", "-c", cmd, (char *)NULL);
 		_exit(127);
 	}
@@ -919,7 +979,7 @@ static char *tool_bash(const char *cwd, const char *cmd) {
 /* Owned contents of cwd/rel (with *len when wanted), or NULL with errno set. */
 static char *file_read(const char *cwd, const char *rel, size_t *len) {
 	char *path = str_fmt("%s/%s", cwd, rel);
-	FILE *f = fopen(path, "rb");
+	FILE *f = fopen(path, "rbe");
 	free(path);
 	if (!f) return NULL;
 	Buf b = {0};
@@ -935,7 +995,7 @@ static char *file_read(const char *cwd, const char *rel, size_t *len) {
 /* Replaces cwd/rel with `data`. 0 on success, -1 with errno set. */
 static int file_write(const char *cwd, const char *rel, const char *data, size_t n) {
 	char *path = str_fmt("%s/%s", cwd, rel);
-	FILE *f = fopen(path, "wb");
+	FILE *f = fopen(path, "wbe");
 	free(path);
 	if (!f) return -1;
 	size_t written = fwrite(data, 1, n, f);
@@ -986,9 +1046,10 @@ static bool path_escapes(const char *rel) {
 static char *tool_dispatch(const char *cwd, const char *name, const char *args_json) {
 	json_error_t jerr;
 	json_t *args = json_loads(args_json, 0, &jerr);
-	if (!args || !json_is_object(args)) {
-		if (args) json_decref(args);
-		return str_fmt("bad arguments: %s", jerr.text);
+	if (!args) return str_fmt("bad arguments: %s", jerr.text);
+	if (!json_is_object(args)) {
+		json_decref(args);
+		return strdup("bad arguments: not a JSON object");
 	}
 	const char *cmd = json_get_str(args, "cmd"), *content = json_get_str(args, "content");
 	const char *path = json_get_str(args, "path");
@@ -1173,7 +1234,7 @@ static void compact_str(Arena *a, const char **field) {
 	free(cut);
 }
 
-/* First compact old tool results and tool-call arguments. */
+/* Step 1 for one message: shrink a tool result and every tool-call argument. */
 static void compact_message(Arena *a, MsgRec *m) {
 	if (m->role == ROLE_TOOL) compact_str(a, &m->content);
 	size_t ncalls;
@@ -1211,9 +1272,9 @@ static bool drop_oldest_group(History *h, bool *marked) {
 }
 
 static void history_compact(History *h) {
-	/* Always shrink every tool result and assistant tool-call argument older than the last
-	 * COMPACT_KEEP_LAST messages, unconditionally, even when the history is
-	 * under budget. Determinism requires it. */
+	/* Step 1: shrink every tool result and tool-call argument older than the
+	 * last COMPACT_KEEP_LAST messages, unconditionally, even when the history
+	 * is under budget. Determinism requires it. */
 	for (size_t i = 0; i + COMPACT_KEEP_LAST < h->len; i++)
 		compact_message(h->arena, &h->msgs[i]);
 	/* Step 2: only if still over budget, drop the oldest groups. */
@@ -1257,8 +1318,29 @@ static json_t *history_to_json(const History *h) {
 
 /* ---- the loop ---- */
 
+/* Full-jitter backoff: base/2 + unit * base/2 with base = min(2^attempt, 30)
+ * seconds and `unit` uniform in [0, 1). Never zero, never above base. */
+static double backoff_seconds(int attempt, double unit) {
+	double base = attempt >= 5 ? 30.0 : (double)(1u << (unsigned)attempt);
+	return base / 2 + unit * (base / 2);
+}
+
+/* Per-thread random unit, seeded from the clock and the thread id so fleet
+ * agents that fail together do not retry in lockstep. Decorrelation only. */
+static double rand_unit(void) {
+	static _Thread_local unsigned seed;
+	if (!seed) {
+		struct timespec ts;
+		clock_gettime(CLOCK_REALTIME, &ts);
+		seed = (unsigned)ts.tv_nsec ^ (unsigned)(uintptr_t)pthread_self() ^ 1u;
+	}
+	return (double)rand_r(&seed) / ((double)RAND_MAX + 1.0);
+}
+
 static void retry_backoff(int attempt) {
-	sleep(attempt >= 5 ? 30 : (1u << (unsigned)attempt)); /* min(2^attempt, 30) */
+	double s = backoff_seconds(attempt, rand_unit());
+	struct timespec ts = {(time_t)s, (long)((s - (double)(time_t)s) * 1e9)};
+	nanosleep(&ts, NULL);
 }
 
 static void tls_cleanup(void) {
@@ -1280,7 +1362,7 @@ typedef struct {
  * everything mutable — history, tools, buffers, connections — is per agent,
  * since jansson refcounts are not atomic). */
 static const char *g_key, *g_model = DEFAULT_MODEL, *g_prompt = "";
-static bool g_stream = true;
+static bool g_stream; /* --stream; off by default, so the body stays {model, messages, tools} */
 /* The tools array never changes: dumped by jansson once at startup, its bytes
  * are spliced into every request body — one copy per process, not one tree
  * per agent. */
@@ -1296,7 +1378,7 @@ static json_t *request_with_retries(const char *body, char *errbuf, size_t errca
 				  : request_json(g_key, body, &resp, errbuf, errcap, scratch);
 		if (rc == REQ_OK) return resp;
 		if (rc == REQ_FAIL) return NULL;
-		retry_backoff(attempt);
+		if (attempt < MAX_RETRIES) retry_backoff(attempt); /* no sleep after the last try */
 	}
 	return NULL;
 }
@@ -1404,30 +1486,35 @@ done:
 /* ---- fleet mode: N agents, one process, one thread each ---- */
 
 typedef struct {
-	int idx, code;
-	char wd[512];
+	int code;
+	char *wd; /* owned: <fleetdir>/aN */
 	pthread_t tid;
 } FleetSlot;
+
+/* Records the agent's exit code as <wd>/exit for the harness. */
+static void fleet_write_exit(const char *wd, int code) {
+	char *path = str_fmt("%s/exit", wd);
+	FILE *exitf = fopen(path, "we");
+	free(path);
+	if (!exitf) return;
+	fprintf(exitf, "%d\n", code);
+	fclose(exitf);
+}
 
 static void *fleet_thread(void *arg) {
 	FleetSlot *slot = arg;
 	slot->code = 1;
 	mkdir(slot->wd, 0777); /* may already exist (seeded) */
-	char path[560];
-	snprintf(path, sizeof path, "%s/agent.log", slot->wd);
-	FILE *log = fopen(path, "w");
+	char *path = str_fmt("%s/agent.log", slot->wd);
+	FILE *log = fopen(path, "we");
+	free(path);
 	if (log) {
 		setvbuf(log, NULL, _IOLBF, 0);
 		Agent a = {.cwd = slot->wd, .out = log, .err = log};
 		slot->code = agent_run(&a);
 		fclose(log);
 	}
-	snprintf(path, sizeof path, "%s/exit", slot->wd);
-	FILE *exitf = fopen(path, "w");
-	if (exitf) {
-		fprintf(exitf, "%d\n", slot->code);
-		fclose(exitf);
-	}
+	fleet_write_exit(slot->wd, slot->code);
 	return NULL;
 }
 
@@ -1438,27 +1525,22 @@ static int run_fleet(int n, const char *dir) {
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 256 * 1024);
 	for (int i = 0; i < n; i++) {
-		slots[i].idx = i + 1;
-		snprintf(slots[i].wd, sizeof slots[i].wd, "%s/a%d", dir, i + 1);
+		slots[i].wd = str_fmt("%s/a%d", dir, i + 1);
 		if (pthread_create(&slots[i].tid, &attr, fleet_thread, &slots[i])) {
 			/* mark the slot failed instead of tearing the fleet down */
 			fprintf(stderr, "a%d: spawn failed\n", i + 1);
 			slots[i].tid = 0;
 			slots[i].code = 1;
 			mkdir(slots[i].wd, 0777);
-			char path[560];
-			snprintf(path, sizeof path, "%s/exit", slots[i].wd);
-			FILE *exitf = fopen(path, "w");
-			if (exitf) {
-				fprintf(exitf, "1\n");
-				fclose(exitf);
-			}
+			fleet_write_exit(slots[i].wd, 1);
 		}
 	}
+	pthread_attr_destroy(&attr);
 	int worst = 0;
 	for (int i = 0; i < n; i++) {
 		if (slots[i].tid) pthread_join(slots[i].tid, NULL);
 		if (slots[i].code) worst = 1;
+		free(slots[i].wd);
 	}
 	free(slots);
 	return worst;
@@ -1557,14 +1639,17 @@ static void sse_feed_pieces(HttpSse *h, const char *fixture, size_t piece) {
 		http_sse_feed(h, fixture + off, len - off < piece ? len - off : piece);
 }
 
+/* Canonical (sorted-key, compact) dump of a json value; owned. */
+static char *t_canon(json_t *j) {
+	return json_dumps(j, JSON_COMPACT | JSON_SORT_KEYS);
+}
+
 int main(void) {
 	(void)api_post;
 	(void)request_streamed;
 	(void)request_json;
-	(void)tools_build;
 	(void)retry_backoff;
 	(void)tls_cleanup;
-	(void)endpoint_parse;
 	const char *d = "/tmp/minagent-c-test";
 
 	/* Exact edit succeeds once and rejects ambiguous replacements. */
@@ -1905,6 +1990,154 @@ int main(void) {
 			  !strncmp(eb, "http 500: ", 10),
 		      "sse: http 5xx is retryable");
 		http_sse_free(&h);
+	}
+	/* A non-retryable status with an unparseable body fails outright; a
+	 * JSON error body is judged by its code. */
+	{
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		const char *denied = "HTTP/1.1 401 Unauthorized\r\n\r\n<html>nope</html>";
+		sse_feed_pieces(&h, denied, 8);
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_FAIL &&
+			  !strncmp(eb, "http 401: ", 10),
+		      "sse: http 401 with non-JSON body is fatal");
+		http_sse_free(&h);
+	}
+	{
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(classify_body(400, "{\"error\":{\"code\":429,\"message\":\"slow\"}}", &resp,
+				    eb, sizeof eb) == REQ_RETRY &&
+			  !strcmp(eb, "api 429: slow"),
+		      "classify: body-level 429 retries");
+		CHECK(classify_body(200, "{\"error\":{\"code\":\"invalid\",\"message\":\"m\"}}",
+				    &resp, eb, sizeof eb) == REQ_FAIL &&
+			  !strcmp(eb, "api invalid: m"),
+		      "classify: textual non-429 code is fatal");
+		CHECK(classify_body(200, "{\"choices\":", &resp, eb, sizeof eb) == REQ_RETRY &&
+			  !strncmp(eb, "decode: ", 8),
+		      "classify: cut 200 body retries");
+		CHECK(classify_body(503, "busy", &resp, eb, sizeof eb) == REQ_RETRY &&
+			  !strcmp(eb, "http 503: busy"),
+		      "classify: 5xx retries");
+		CHECK(classify_body(200, "{\"choices\":[]}", &resp, eb, sizeof eb) == REQ_OK &&
+			  resp,
+		      "classify: plain body handed back");
+		json_decref(resp);
+	}
+	/* A tool_calls index outside the sane range is a malformed stream. */
+	{
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		const char *neg =
+		    "HTTP/1.1 200 OK\r\n\r\n"
+		    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,"
+		    "\"function\":{\"name\":\"x\"}}]}}]}\n"
+		    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n";
+		sse_feed_pieces(&h, neg, 9);
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_RETRY &&
+			  strstr(eb, "index -1 out of range"),
+		      "sse: negative tool_calls index is retryable");
+		CHECK(acc.ncalls == 0, "sse: no slots allocated for a bad index");
+		http_sse_free(&h);
+	}
+	/* No-progress guard: keepalives past the idle window abort the stream;
+	 * a state-advancing event inside the window keeps it alive. */
+	{
+		SseAccum acc = {0};
+		HttpSse h = {0};
+		h.acc = &acc;
+		const char *hdr = "HTTP/1.1 200 OK\r\n\r\n";
+		CHECK(http_sse_feed(&h, hdr, strlen(hdr)), "stall: headers alone are fine");
+		h.last_progress = mono_now() - SSE_IDLE_SECONDS - 1;
+		const char *delta = "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n";
+		CHECK(http_sse_feed(&h, delta, strlen(delta)), "stall: a delta resets the window");
+		CHECK(mono_now() - h.last_progress < 1, "stall: progress timestamp advanced");
+		h.last_progress = mono_now() - SSE_IDLE_SECONDS - 1;
+		CHECK(!http_sse_feed(&h, ": keepalive\n", 12),
+		      "stall: keepalive past window aborts");
+		json_t *resp = NULL;
+		char eb[256] = "";
+		CHECK(sse_result(&h, &resp, eb, sizeof eb) == REQ_RETRY &&
+			  !strcmp(eb, "decode: stream stalled"),
+		      "stall: reported as a retryable decode failure");
+		http_sse_free(&h);
+	}
+
+	/* Backoff: full jitter stays within [base/2, base], base = min(2^n, 30). */
+	CHECK(backoff_seconds(0, 0.0) == 0.5 && backoff_seconds(0, 0.999) < 1.0,
+	      "backoff: attempt 0 within [0.5, 1)");
+	CHECK(backoff_seconds(3, 0.5) == 6.0, "backoff: attempt 3 midpoint is 6s");
+	CHECK(backoff_seconds(5, 0.0) == 15.0 && backoff_seconds(9, 0.999) < 30.0,
+	      "backoff: capped at 30s from attempt 5 on");
+	for (int i = 0; i < 100; i++) {
+		double u = rand_unit();
+		CHECK(u >= 0.0 && u < 1.0, "backoff: rand_unit in [0, 1)");
+	}
+
+	/* Endpoint parsing: scheme picks TLS and the default port, an explicit
+	 * port wins, the path defaults to "/". */
+	endpoint_parse("http://127.0.0.1:2345");
+	CHECK(!g_tls && !strcmp(g_port, "2345") && !strcmp(g_host, "127.0.0.1") &&
+		  !strcmp(g_hosthdr, "127.0.0.1:2345") && !strcmp(g_path, "/"),
+	      "endpoint: plain http with port");
+	endpoint_parse("https://api.example.com/v1/chat/completions");
+	CHECK(g_tls && !strcmp(g_port, "443") && !strcmp(g_host, "api.example.com") &&
+		  !strcmp(g_hosthdr, "api.example.com") && !strcmp(g_path, "/v1/chat/completions"),
+	      "endpoint: https with path");
+
+	/* Truncation backs off to a UTF-8 boundary and tags the cut. */
+	char *cut = str_trunc("ab\xc3\xa9z", 3, "truncated"); /* cap lands inside e-acute */
+	CHECK(!strcmp(cut, "ab...[truncated]"), "trunc: never splits a multibyte sequence");
+	free(cut);
+	cut = str_trunc("abc", 3, "truncated");
+	CHECK(!strcmp(cut, "abc"), "trunc: exact fit untouched");
+	free(cut);
+
+	/* bash: exit status is reported in-band; argument validation messages. */
+	r = tool_dispatch(d, "bash", "{\"cmd\":\"echo out; echo err >&2; exit 7\"}");
+	CHECK(!strncmp(r, "exit error: exit status 7\n", 26) && strstr(r, "out") &&
+		  strstr(r, "err"),
+	      "bash: nonzero exit reported with combined output");
+	free(r);
+	r = tool_dispatch(d, "bash", "{\"cmd\":\"cat\"}"); /* stdin is /dev/null: must not hang */
+	CHECK(!strcmp(r, ""), "bash: commands read an empty stdin");
+	free(r);
+	r = tool_dispatch(d, "bash", "{}");
+	CHECK(!strcmp(r, "error: missing argument for bash (cmd)"), "dispatch: missing cmd");
+	free(r);
+	r = tool_dispatch(d, "write", "{\"path\":\"x\"}");
+	CHECK(!strcmp(r, "error: missing argument for write (content)"),
+	      "dispatch: missing content");
+	free(r);
+	r = tool_dispatch(d, "read", "[1,2]");
+	CHECK(!strcmp(r, "bad arguments: not a JSON object"), "dispatch: non-object arguments");
+	free(r);
+	r = tool_dispatch(d, "read", "{\"path\":");
+	CHECK(!strncmp(r, "bad arguments: ", 15), "dispatch: malformed arguments");
+	free(r);
+	r = tool_dispatch(d, "nope", "{}");
+	CHECK(!strcmp(r, "unknown tool nope"), "dispatch: unknown tool");
+	free(r);
+
+	/* The advertised tools are canonically equal to the frozen spec. */
+	json_t *spec = json_load_file("../spec/tools.json", 0, NULL);
+	if (spec) {
+		json_t *tools = tools_build();
+		char *want = t_canon(spec), *got = t_canon(tools);
+		CHECK(!strcmp(want, got), "tools: canonical equality with spec/tools.json");
+		free(want);
+		free(got);
+		json_decref(tools);
+		json_decref(spec);
+	} else {
+		fprintf(stderr, "skip: ../spec/tools.json not found (run from bench/agent-c)\n");
 	}
 
 	printf(fails ? "FAIL (%d)\n" : "PASS (all offline tests)\n", fails);

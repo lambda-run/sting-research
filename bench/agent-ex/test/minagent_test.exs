@@ -285,4 +285,74 @@ defmodule MinagentTest do
     assert Minagent.SSE.assemble("data: {\"error\":{\"code\":429,\"message\":\"slow down\"}}\n\n") ==
              {:ok, %{"error" => %{"code" => 429, "message" => "slow down"}}}
   end
+
+  # ---- wire pins: the spec files are the contract, not the source ----
+
+  test "tools schemas canonically equal bench/spec/tools.json" do
+    spec = Path.expand("../../spec/tools.json", __DIR__) |> File.read!() |> Jason.decode!()
+    assert Minagent.Tools.specs() == spec
+  end
+
+  test "system prompt is byte-identical to bench/spec/system-prompt.txt" do
+    assert Minagent.Session.system_prompt() ==
+             File.read!(Path.expand("../../spec/system-prompt.txt", __DIR__))
+  end
+
+  # ---- dispatch robustness: malformed calls are tool errors, never crashes ----
+
+  test "malformed tool arguments are reported to the model", ctx do
+    dir = tmp!(ctx)
+    call = fn tool, json -> Minagent.Tools.dispatch(dir, tool, json) end
+
+    assert call.("read", "{not json") =~ "bad arguments:"
+    assert call.("read", "[1,2]") == "bad arguments: expected a JSON object"
+    assert call.("read", ~s({"path": 5})) =~ "bad arguments: read requires"
+    assert call.("write", ~s({"path": "f.txt"})) =~ "bad arguments: write requires"
+    assert call.("bash", ~s({"cmd": ["ls"]})) =~ "bad arguments: bash requires"
+    assert call.("nope", "{}") == "unknown tool nope"
+
+    # an empty old_string can never match exactly once
+    File.write!(Path.join(dir, "f.txt"), "abc")
+
+    assert edit(dir, %{path: "f.txt", old_string: "", new_string: "x"}) ==
+             "error: old_string not found"
+  end
+
+  # ---- Text: byte-safe truncation and scrubbing ----
+
+  test "truncate caps at max bytes plus the marker; scrub replaces invalid UTF-8" do
+    assert Minagent.Text.truncate("short", 30_000) == "short"
+
+    long = Minagent.Text.truncate(String.duplicate("y", 200_000), 30_000)
+    assert byte_size(long) == 30_014 and String.ends_with?(long, "...[truncated]")
+
+    assert Minagent.Text.scrub(<<"ok", 0xFF, "!">>) == "ok\uFFFD!"
+    assert Minagent.Text.scrub("héllo") == "héllo"
+    # a cut through a multibyte character leaves a replacement char, never an invalid string
+    assert String.valid?(Minagent.Text.truncate(String.duplicate("é", 10), 3))
+  end
+
+  # ---- Client: backoff schedule (R7.3 full jitter, capped at 30s) ----
+
+  test "backoff is full-jitter within [base/2, base] and capped at 30s" do
+    for attempt <- 0..12, _ <- 1..20 do
+      base = min(Integer.pow(2, attempt), 30) * 1000
+      ms = Minagent.Client.backoff_ms(attempt)
+      assert ms >= div(base, 2) and ms <= base
+    end
+  end
+
+  test "SSE: several tool calls interleaved by index come out in index order" do
+    sse =
+      "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"b\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\"}}]},\"finish_reason\":null}]}\n\n" <>
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"bash\",\"arguments\":\"{}\"}}]},\"finish_reason\":null}]}\n\n" <>
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\"f\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" <>
+        "data: [DONE]\n\n"
+
+    assert {:ok, %{"choices" => [%{"message" => %{"tool_calls" => calls}}]}} =
+             Minagent.SSE.assemble(sse)
+
+    assert Enum.map(calls, & &1["id"]) == ["a", "b"]
+    assert Enum.at(calls, 1)["function"] == %{"name" => "read", "arguments" => "{\"path\":\"f\"}"}
+  end
 end

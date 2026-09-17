@@ -1,0 +1,1003 @@
+// test.zen — offline unit tests for agent-zen; no network, no model.
+//
+// Usage: agent-zen-test <scratch-dir>      (or: zen run agent-zen-test -- <dir>)
+//
+// Covers compaction (UPGRADE.md §3, §7, R7.2), path confinement (R7.1), the
+// edit tool (F6) and the other tools' in-band errors, UTF-8 sanitizing of
+// tool output, jittered backoff (R7.3), and the SSE response decoder
+// (R9.STREAM incl. the truncated-stream case). Prints one line per check;
+// the exit status is 0 when every check passed.
+
+str, String = std.text
+Vec = std.collections
+Alloc, AllocError = std.mem
+Range = std.core
+JsonFault, obj, arr = std.json
+Msg, ToolCall, Role, compact, total_size, MAX_SSE_CALLS = agent
+BUDGET, KEEP_TAIL, TOOL_KEEP, COMPACT_MARK, COMPACT_SUFFIX = agent
+Agent, Fault, HttpFault, ArgMissing, DEFAULT_URL, DEFAULT_MODEL, ToolArgs = agent
+to_json = std.json
+MAX_BACKOFF, MAX_ATTEMPTS, Backoff, backoff_base_ms = agent
+replace_invalid_utf8, REPLACEMENT, openai_decoder = agent
+
+Tally = {
+    env:      Env,
+    alloc:    Alloc,
+    fails ::  usize,
+
+    section = (self: @Self, name: str) Res<(), Fault> {
+        self.env.out.println("== {} ==", name).try();
+        Ok(())
+    }
+
+    check = (self :: @Self, label: str, ok: bool) Res<(), Fault> {
+        tag = ok.match({ true => "ok  ", false => "FAIL" });
+        self.env.out.println("  {} {}", tag, label).try();
+        (!ok).then(() { self.fails = self.fails + 1; });
+        Ok(())
+    }
+
+    agent_at = (self: @Self, cwd: str) Agent {
+        Agent(
+            alloc: self.alloc,
+            env: self.env,
+            cwd: cwd,
+            url: DEFAULT_URL,
+            key: "test-key",
+            model: DEFAULT_MODEL,
+            reasoning_effort: "",
+            prefer_h2: false,
+            stream: false
+        )
+    }
+}
+
+// ------------------------------------------------------------------
+// Fixtures
+// ------------------------------------------------------------------
+
+// Tool arguments as the record, serialized the way the model sends them,
+// so a test reads as values. Only the malformed-argument checks spell JSON
+// by hand, because the malformed bytes are what they test.
+args = (t: Tally, tool: ToolArgs) Res<str, AllocError> {
+    Ok(tool.to_json(t.alloc).try().view())
+}
+
+fill = (a: Alloc, n: usize, b: u8) Res<str, AllocError> {
+    out ::= a.String().try();
+    Range(0, n).loop((h, i) { out.add(b).try(); });
+    Ok(out.view())
+}
+
+text_msg = (a: Alloc, role: Role, content: str) Msg {
+    Msg(
+        role: role,
+        content: content,
+        tool_calls: a.Vec<ToolCall>(),
+        tool_call_id: ""
+    )
+}
+
+nth = (msgs: Vec<Msg>, i: usize) Res<Msg, Fault> {
+    Ok(ok_or(msgs.get(i), AllocError.OutOfMemory).try())
+}
+
+first_call = (m: Msg) Res<ToolCall, Fault> {
+    Ok(ok_or(m.tool_calls.get(0), AllocError.OutOfMemory).try())
+}
+
+// Append one (assistant call, tool result) group with `arg_len` bytes of
+// arguments and `out_len` bytes of output.
+add_group = (
+    a       : Alloc,
+    msgs    :: Vec<Msg>,
+    n       : usize,
+    arg_len : usize,
+    out_len : usize
+) Res<(), Fault> {
+    id = a.String("c{}", n).try();
+    tcs ::= a.Vec<ToolCall>();
+    tcs.add(ToolCall(
+        id: id.view(),
+        kind: "function",
+        name: "bash",
+        args: fill(a, arg_len, 'x').try()
+    )).try();
+    msgs.add(Msg(
+        role: Role.assistant,
+        content: "",
+        tool_calls: tcs,
+        tool_call_id: ""
+    )).try();
+    msgs.add(Msg(
+        role: Role.tool,
+        content: fill(a, out_len, 'y').try(),
+        tool_calls: a.Vec<ToolCall>(),
+        tool_call_id: id.view()
+    )).try();
+    Ok(())
+}
+
+// system, first user prompt, `old` groups of (arg_len, old_len), then `tail`
+// groups of (arg_len, tail_len).
+history = (
+    a        : Alloc,
+    old      : usize,
+    old_len  : usize,
+    tail     : usize,
+    tail_len : usize
+) Res<Vec<Msg>, Fault> {
+    msgs ::= a.Vec<Msg>();
+    msgs.add(a.text_msg(Role.system, "system prompt")).try();
+    msgs.add(a.text_msg(Role.user, "first prompt")).try();
+    Range(0, old).loop((h, i) {
+        a.add_group(msgs, i, 10, old_len).try();
+    });
+    Range(0, tail).loop((h, i) {
+        a.add_group(msgs, old + i, 10, tail_len).try();
+    });
+    Ok(msgs)
+}
+
+marker_count = (msgs: Vec<Msg>) usize {
+    n ::= 0;
+    msgs.loop((h, m) { m.content.eq(COMPACT_MARK).then(() { n = n + 1; }); });
+    n
+}
+
+capped_len = () usize { TOOL_KEEP + COMPACT_SUFFIX.len }
+
+// ------------------------------------------------------------------
+// Compaction
+// ------------------------------------------------------------------
+
+test_compaction = (t :: Tally) Res<(), Fault> {
+    a = t.alloc;
+    t.section("compaction step 1: unconditional truncation").try();
+
+    // Five groups, far under budget: step 1 must still cap everything older
+    // than the last KEEP_TAIL messages, arguments included (R7.2).
+    small ::= a.Vec<Msg>();
+    small.add(a.text_msg(Role.system, "system prompt")).try();
+    small.add(a.text_msg(Role.user, "first prompt")).try();
+    Range(0, 5).loop((h, i) { a.add_group(small, i, 600, 1000).try(); });
+    before = small.total_size();
+    out    = a.compact(small).try();
+    t.check("under budget before", before < BUDGET).try();
+    t.check("message count kept", out.len == small.len).try();
+    t.check("history shrank", out.total_size() < before).try();
+
+    old_ok ::= true;
+    Range(2, out.len - KEEP_TAIL).loop((h, i) {
+        m = out.nth(i).try();
+        m.role.match({
+            Role.tool      => {
+                (m.content.len != capped_len()
+                    || !m.content.ends_with(COMPACT_SUFFIX)).then(() {
+                    old_ok = false;
+                });
+            },
+            Role.assistant => {
+                tc = m.first_call().try();
+                (tc.args.len != capped_len()
+                    || !tc.args.ends_with(COMPACT_SUFFIX)).then(() {
+                    old_ok = false;
+                });
+            },
+            _              => { old_ok = false; },
+        });
+    });
+    t.check("old tool output and arguments capped to 514", old_ok).try();
+
+    tail_ok ::= true;
+    Range(out.len - KEEP_TAIL, out.len).loop((h, i) {
+        m = out.nth(i).try();
+        m.role.match({
+            Role.tool      => (m.content.len != 1000).then(
+                () { tail_ok = false; }
+            ),
+            Role.assistant => {
+                tc = m.first_call().try();
+                (tc.args.len != 600).then(() { tail_ok = false; });
+            },
+            _              => { tail_ok = false; },
+        });
+    });
+    t.check("last 6 messages untouched", tail_ok).try();
+    t.check("no marker while under budget", out.marker_count() == 0).try();
+    again = a.compact(out).try();
+    t.check("idempotent", again.total_size() == out.total_size()).try();
+    t.check("input list not mutated", small.total_size() == before).try();
+
+    t.section("compaction step 2: drop oldest groups, one marker").try();
+
+    // After step 1 the ten old groups weigh 10 x 528 and the tail three x
+    // 39014: 122322 > BUDGET, so five groups (5 x 528) must go.
+    over = a.history(10, 1000, 3, 39000).try();
+    kept = a.compact(over).try();
+    t.check("over budget before", over.total_size() > BUDGET).try();
+    t.check("within budget after", kept.total_size() <= BUDGET).try();
+    t.check("exactly five groups dropped", kept.len == over.len - 10 + 1).try();
+    marker = kept.nth(2).try();
+    t.check(
+        "marker is a user message at index 2",
+        marker.content.eq(COMPACT_MARK) && marker.role.is_user()
+    ).try();
+    t.check("marker appears once", kept.marker_count() == 1).try();
+    t.check(
+        "system message intact",
+        kept.nth(0).try().content.eq("system prompt")
+    ).try();
+    t.check(
+        "first user message intact",
+        kept.nth(1).try().content.eq("first prompt")
+    ).try();
+    survivor = kept.nth(3).try().first_call().try();
+    t.check("survivors keep their order", survivor.id.eq("c5")).try();
+    last_tool = kept.nth(kept.len - 1).try();
+    t.check("tail untouched", last_tool.content.len == 39000
+        && last_tool.tool_call_id.eq("c12")).try();
+    twice = a.compact(kept).try();
+    t.check(
+        "second pass keeps one marker",
+        twice.len == kept.len && twice.marker_count() == 1
+    ).try();
+
+    // The protected tail alone exceeds the budget: every droppable group
+    // goes, the tail stays, and the marker is still inserted once.
+    huge  = a.history(10, 1000, 3, 60000).try();
+    floor = a.compact(huge).try();
+    t.check(
+        "all droppable groups removed",
+        floor.len == 2 + 1 + KEEP_TAIL
+    ).try();
+    t.check(
+        "tail never removed",
+        floor.nth(floor.len - 1).try().content.len == 60000
+    ).try();
+    t.check("marker once at the floor", floor.marker_count() == 1).try();
+    Ok(())
+}
+
+is_user = (role: Role) bool {
+    role.match({ Role.user => true, _ => false })
+}
+
+// ------------------------------------------------------------------
+// Path confinement and tools
+// ------------------------------------------------------------------
+
+rejects = (ag: Agent, path: str) bool {
+    ag.tool_path(path).match({ Ok(_) => false, Err(_) => true })
+}
+
+joins_to = (ag: Agent, path: str, want: str) bool {
+    ag.tool_path(path).match({ Ok(p) => p.eq(want), Err(_) => false })
+}
+
+test_confinement = (t :: Tally) Res<(), Fault> {
+    a  = t.alloc;
+    ag = t.agent_at("/work");
+    t.section("path confinement (R7.1)").try();
+    t.check("'..' rejected", ag.rejects("..")).try();
+    t.check("'a/../b' rejected", ag.rejects("a/../b")).try();
+    t.check("'sub/..' rejected", ag.rejects("sub/..")).try();
+    t.check("'../escape' rejected", ag.rejects("../escape")).try();
+    t.check("absolute path rejected", ag.rejects("/etc/passwd")).try();
+    t.check("empty path rejected", ag.rejects("")).try();
+    nul ::= a.String("a").try();
+    zero: u8 = 0;
+    nul.add(zero).try();
+    nul.add("/../b").try();
+    t.check("embedded NUL rejected", ag.rejects(nul.view())).try();
+    t.check("'./x' joins", ag.joins_to("./x", "/work/./x")).try();
+    t.check("'..a' joins", ag.joins_to("..a", "/work/..a")).try();
+    t.check("'a..b/c' joins", ag.joins_to("a..b/c", "/work/a..b/c")).try();
+    t.check(
+        "'sub/file.txt' joins",
+        ag.joins_to("sub/file.txt", "/work/sub/file.txt")
+    ).try();
+    Ok(())
+}
+
+test_tools = (t :: Tally, dir: str) Res<(), Fault> {
+    a  = t.alloc;
+    ag = t.agent_at(dir);
+    t.section("tools in a scratch workdir").try();
+    mkdir = a.String("mkdir -p {}", dir).try();
+    t.env.proc.run(a, "", mkdir.view()).try();
+    file = join_path(a, dir, "f.txt").try();
+    t.env.fs.write(file.view(), "hello world hello").try();
+
+    edited = ag.dispatch(
+        "edit",
+        t.args(ToolArgs(
+            path: "f.txt",
+            old_string: "world",
+            new_string: "there"
+        )).try()
+    ).try();
+    t.check(
+        "edit reports 'edited f.txt'",
+        edited.view().eq("edited f.txt")
+    ).try();
+    after = t.env.fs.read(a, file.view()).try();
+    t.check("edit applied on disk", after.view().eq("hello there hello")).try();
+
+    dupe = ag.dispatch(
+        "edit",
+        t.args(ToolArgs(
+            path: "f.txt",
+            old_string: "hello",
+            new_string: "x"
+        )).try()
+    ).try();
+    t.check(
+        "edit refuses a non-unique match",
+        dupe.view().eq("error: old_string is not unique (2 matches)")
+    ).try();
+    none = ag.dispatch(
+        "edit",
+        t.args(ToolArgs(
+            path: "f.txt",
+            old_string: "zzz",
+            new_string: "x"
+        )).try()
+    ).try();
+    t.check(
+        "edit reports a missing match",
+        none.view().eq("error: old_string not found")
+    ).try();
+    gone = ag.dispatch(
+        "edit",
+        t.args(ToolArgs(
+            path: "missing.txt",
+            old_string: "a",
+            new_string: "b"
+        )).try()
+    ).try();
+    t.check(
+        "edit of a missing file is an in-band error",
+        gone.view().starts_with("error:")
+    ).try();
+    still = t.env.fs.read(a, file.view()).try();
+    t.check(
+        "failed edits leave the file alone",
+        still.view().eq("hello there hello")
+    ).try();
+
+    wrote = ag.dispatch(
+        "write",
+        t.args(ToolArgs(path: "w.txt", content: "abc")).try()
+    ).try();
+    t.check(
+        "write reports 'wrote w.txt'",
+        wrote.view().eq("wrote w.txt")
+    ).try();
+    back = ag.dispatch("read", t.args(ToolArgs(path: "w.txt")).try()).try();
+    t.check("read returns the bytes written", back.view().eq("abc")).try();
+
+    escape = ag.dispatch(
+        "read",
+        t.args(ToolArgs(path: "../f.txt")).try()
+    ).try();
+    t.check(
+        "read outside the workdir is refused in-band",
+        escape.view().eq(
+            "error: invalid argument for read (path escapes workdir)"
+        )
+    ).try();
+    absolute = ag.dispatch(
+        "write",
+        t.args(ToolArgs(path: "/tmp/x", content: "")).try()
+    ).try();
+    t.check(
+        "absolute write is refused in-band",
+        absolute.view().eq("error: invalid argument for write (absolute path)")
+    ).try();
+    missing = ag.dispatch(
+        "read",
+        t.args(ToolArgs(path: "nope/none.txt")).try()
+    ).try();
+    t.check(
+        "read of a missing file is an in-band error",
+        missing.view().starts_with("error:")
+    ).try();
+    typed = ag.dispatch("read", "{\"path\":5}").try();
+    t.check(
+        "wrong argument type is an in-band error",
+        typed.view().eq("error: invalid argument for read (path)")
+    ).try();
+    absent = ag.dispatch("bash", "{\"nocmd\":\"x\"}").try();
+    t.check(
+        "missing argument is an in-band error",
+        absent.view().eq("error: missing argument for bash (cmd)")
+    ).try();
+    broken = ag.dispatch("bash", "not json").try();
+    t.check(
+        "malformed arguments are an in-band error",
+        broken.view().starts_with("error:")
+    ).try();
+    unknown = ag.dispatch("nope", t.args(ToolArgs()).try()).try();
+    t.check(
+        "unknown tool is an in-band error",
+        unknown.view().eq("unknown tool nope")
+    ).try();
+
+    failed = ag.dispatch(
+        "bash",
+        t.args(ToolArgs(cmd: "echo out; echo err >&2; exit 7")).try()
+    ).try();
+    t.check(
+        "bash reports exit status and both streams",
+        failed.view().eq("exit 7\nout\nerr\n")
+    ).try();
+    detached = ag.dispatch(
+        "bash",
+        t.args(ToolArgs(cmd: "cat; echo after")).try()
+    ).try();
+    t.check("bash does not inherit stdin", detached.view().eq("after\n")).try();
+    Ok(())
+}
+
+// ------------------------------------------------------------------
+// UTF-8 sanitizing
+// ------------------------------------------------------------------
+
+test_utf8 = (t :: Tally) Res<(), Fault> {
+    a = t.alloc;
+    t.section("tool output that is not UTF-8").try();
+    same = "héllo".replace_invalid_utf8(a).try();
+    t.check("valid text unchanged", same.view().eq("héllo")).try();
+
+    bad ::= a.String("ab").try();
+    ff: u8 = 255;
+    fe: u8 = 254;
+    bad.add(ff).try();
+    bad.add(fe).try();
+    bad.add("cd").try();
+    want  = a.String("ab{}{}cd", REPLACEMENT, REPLACEMENT).try();
+    fixed = bad.view().replace_invalid_utf8(a).try();
+    t.check(
+        "each invalid byte becomes U+FFFD",
+        fixed.view().eq(want.view())
+    ).try();
+
+    split = "é".slice(0, 1).replace_invalid_utf8(a).try();
+    t.check(
+        "a split multibyte character becomes U+FFFD",
+        split.view().eq(REPLACEMENT)
+    ).try();
+
+    ag = t.agent_at("/work");
+    msgs ::= a.Vec<Msg>();
+    msgs.add(a.text_msg(Role.system, "s")).try();
+    msgs.add(Msg(
+        role: Role.tool,
+        content: bad.view(),
+        tool_calls: a.Vec<ToolCall>(),
+        tool_call_id: "c1"
+    )).try();
+    body = ag.build_request(msgs).try();
+    t.check(
+        "request never carries the raw byte",
+        !body.view().contains(ff)
+    ).try();
+    t.check(
+        "request carries the replacement",
+        body.view().contains(REPLACEMENT)
+    ).try();
+    t.check("budget still counts the raw bytes", msgs.total_size() == 7).try();
+    Ok(())
+}
+
+// ------------------------------------------------------------------
+// Backoff
+// ------------------------------------------------------------------
+
+test_backoff = (t :: Tally) Res<(), Fault> {
+    t.section("jittered backoff (R7.3)").try();
+    t.check("base doubles from 1s", backoff_base_ms(0) == 1000
+        && backoff_base_ms(1) == 2000 && backoff_base_ms(4) == 16000).try();
+    t.check("base caps at MAX_BACKOFF", backoff_base_ms(5) == MAX_BACKOFF * 1000
+        && backoff_base_ms(MAX_ATTEMPTS) == MAX_BACKOFF * 1000).try();
+
+    gen     ::= Backoff.seeded(12345);
+    bounded ::= true;
+    Range(0, MAX_ATTEMPTS).loop((h, attempt) {
+        base = backoff_base_ms(attempt);
+        d    = gen.delay_ms(attempt);
+        (d < base / 2 || d > base).then(() { bounded = false; });
+    });
+    t.check("delay stays within [base/2, base]", bounded).try();
+
+    left    ::= Backoff.seeded(1);
+    right   ::= Backoff.seeded(2);
+    differs ::= false;
+    Range(0, MAX_ATTEMPTS).loop((h, attempt) {
+        (left.delay_ms(attempt) != right.delay_ms(attempt)).then(() {
+            differs = true;
+        });
+    });
+    t.check("different seeds do not retry in lockstep", differs).try();
+    Ok(())
+}
+
+// ------------------------------------------------------------------
+// SSE decoder
+// ------------------------------------------------------------------
+
+// ------------------------------------------------------------------
+// Wire fixtures as values
+// ------------------------------------------------------------------
+//
+// A provider reply is built with the JSON writer the agent itself uses, so
+// a fixture reads as what it means. Only deliberately broken bytes (garbage,
+// an empty object) are spelled by hand; a cut body is a built one sliced.
+
+DONE: str = "data: [DONE]\n\n"
+
+// One tool call as the provider lists it: whole in a plain reply, or a
+// fragment keyed by `index` in a stream chunk. Empty parts are omitted, the
+// way a chunk omits what it does not carry.
+WireCall = {
+    indexed :: bool  = false,
+    index ::   usize = 0,
+    id ::      str   = "",
+    kind ::    str   = "",
+    name ::    str   = "",
+    args ::    str   = "",
+
+    write = (self: @Self, out :: String) Res<(), AllocError> {
+        call ::= out.obj().try();
+        self.indexed.then(() {
+            call.key("index", out).try();
+            out.fmt("{}", self.index).try();
+        });
+        (!self.id.is_empty()).then(() { call.text("id", self.id, out).try(); });
+        (!self.kind.is_empty()).then(() {
+            call.text("type", self.kind, out).try();
+        });
+        call.key("function", out).try();
+        fun ::= out.obj().try();
+        (!self.name.is_empty()).then(() {
+            fun.text("name", self.name, out).try();
+        });
+        (!self.args.is_empty()).then(() {
+            fun.text("arguments", self.args, out).try();
+        });
+        fun.close(out).try();
+        call.close(out)
+    }
+}
+
+// choices[0] of a reply, written under `delta` (a stream chunk) or
+// `message` (a plain body).
+Choice = {
+    content ::      str  = "",
+    null_content :: bool = false,
+    finish ::       str  = "",
+    calls:          Vec<WireCall>,
+
+    write = (self: @Self, key: str, out :: String) Res<(), AllocError> {
+        root ::= out.obj().try();
+        root.key("choices", out).try();
+        choices ::= out.arr().try();
+        choices.next(out).try();
+        choice ::= out.obj().try();
+        choice.key(key, out).try();
+        msg ::= out.obj().try();
+        key.eq("message").then(() { msg.text("role", "assistant", out).try(); });
+        self.null_content.then(() {
+            msg.key("content", out).try();
+            out.add("null").try();
+        });
+        (!self.content.is_empty()).then(() {
+            msg.text("content", self.content, out).try();
+        });
+        (self.calls.len > 0).then(() {
+            msg.key("tool_calls", out).try();
+            list ::= out.arr().try();
+            self.calls.loop((h, call) {
+                list.next(out).try();
+                call.write(out).try();
+            });
+            list.close(out).try();
+        });
+        msg.close(out).try();
+        (!self.finish.is_empty()).then(() {
+            choice.text("finish_reason", self.finish, out).try();
+        });
+        choice.close(out).try();
+        choices.close(out).try();
+        root.close(out)
+    }
+}
+
+// The fixtures a decoder test feeds, owned by the tally's arena.
+Fixtures = {
+    a: Alloc,
+
+    calls = (self: @Self) Vec<WireCall> { self.a.Vec<WireCall>() }
+
+    one = (self: @Self, call: WireCall) Res<Vec<WireCall>, AllocError> {
+        list ::= self.a.Vec<WireCall>();
+        list.add(call).try();
+        Ok(list)
+    }
+
+    // A plain reply body.
+    reply = (self: @Self, c: Choice) Res<str, AllocError> {
+        out ::= self.a.String().try();
+        c.write("message", out).try();
+        Ok(out.view())
+    }
+
+    // One stream event; `eol` is the line ending the provider used.
+    event = (self: @Self, c: Choice, eol: str) Res<str, AllocError> {
+        out ::= self.a.String("data: ").try();
+        c.write("delta", out).try();
+        out.add(eol).try();
+        out.add(eol).try();
+        Ok(out.view())
+    }
+
+    // {"error":{"message":..,"code":..}}; the code as a number or a string,
+    // because providers disagree.
+    api_error = (self: @Self, message: str, code: str, quoted: bool)
+                Res<str, AllocError> {
+        out  ::= self.a.String().try();
+        root ::= out.obj().try();
+        root.key("error", out).try();
+        err ::= out.obj().try();
+        err.text("message", message, out).try();
+        quoted.match({
+            true  => err.text("code", code, out),
+            false => {
+                err.key("code", out).try();
+                out.add(code)
+            },
+        }).try();
+        err.close(out).try();
+        root.close(out).try();
+        Ok(out.view())
+    }
+
+    // The same error as a stream event.
+    error_event = (self: @Self, message: str, code: str) Res<str, AllocError> {
+        out ::= self.a.String("data: ").try();
+        out.add(self.api_error(message, code, false).try()).try();
+        out.add("\n\n").try();
+        Ok(out.view())
+    }
+
+    // Events in order, as one stream.
+    stream = (self: @Self, parts: Vec<str>) Res<str, AllocError> {
+        out ::= self.a.String().try();
+        parts.loop((h, part) { out.add(part).try(); });
+        Ok(out.view())
+    }
+}
+
+decode = (t: Tally, status: i32, stream: str) Res<Res<Msg, Fault>, Fault> {
+    dec ::= openai_decoder(t.env, t.alloc, false).try();
+    dec.feed(stream).try();
+    Ok(dec.result(status))
+}
+
+is_decode_failure = (r: Res<Msg, Fault>) bool {
+    r.match({ Err(JsonFault(_)) => true, _ => false })
+}
+
+api_code = (r: Res<Msg, Fault>) i64 {
+    r.match({
+        Err(HttpFault(hf)) => hf.match({ Api(info) => info.code, _ => 0 }),
+        _                  => 0,
+    })
+}
+
+test_sse = (t :: Tally) Res<(), Fault> {
+    t.section("SSE response decoder (R9.STREAM)").try();
+    f = Fixtures(a: t.alloc);
+
+    // Two chunks of one call, CRLF on the first, a keepalive comment ahead.
+    head = f.event(
+        Choice(
+            calls: f.one(WireCall(
+                indexed: true,
+                id: "call_1",
+                kind: "function",
+                name: "ba",
+                args: "{\"cmd\":\"ec"
+            )).try()
+        ),
+        "\r\n"
+    ).try();
+    tail = f.event(
+        Choice(
+            finish: "tool_calls",
+            calls: f.one(WireCall(
+                indexed: true,
+                name: "sh",
+                args: "ho sse-ok\"}"
+            )).try()
+        ),
+        "\n"
+    ).try();
+    parts ::= t.alloc.Vec<str>();
+    parts.add(":keepalive\r\n\r\n").try();
+    parts.add(head).try();
+    parts.add(tail).try();
+    parts.add(DONE).try();
+    calls = t.decode(200, f.stream(parts).try()).try();
+    calls.match({
+        Err(_)  => t.check("tool-call stream decodes", false).try(),
+        Ok(msg) => {
+            tc = msg.first_call().try();
+            t.check("tool-call stream decodes", true).try();
+            t.check(
+                "name concatenated across chunks",
+                tc.name.eq("bash")
+            ).try();
+            t.check(
+                "arguments concatenated across chunks",
+                tc.args.eq("{\"cmd\":\"echo sse-ok\"}")
+            ).try();
+            t.check(
+                "id and type kept",
+                tc.id.eq("call_1") && tc.kind.eq("function")
+            ).try();
+            t.check(
+                "assistant role, empty content",
+                msg.role.is_assistant_role() && msg.content.is_empty()
+            ).try();
+        },
+    });
+
+    hello ::= t.alloc.Vec<str>();
+    hello.add(
+        f.event(Choice(content: "Hel", calls: f.calls()), "\n").try()
+    ).try();
+    hello.add(
+        f.event(
+            Choice(content: "lo", finish: "stop", calls: f.calls()),
+            "\n"
+        ).try()
+    ).try();
+    hello.add(DONE).try();
+    text = t.decode(200, f.stream(hello).try()).try();
+    text.match({
+        Err(_)  => t.check("content stream decodes", false).try(),
+        Ok(msg) => {
+            t.check("content stream decodes", true).try();
+            t.check("content deltas appended", msg.content.eq("Hello")).try();
+            t.check("no tool calls", msg.tool_calls.len == 0).try();
+        },
+    });
+
+    partial = f.event(Choice(content: "partial", calls: f.calls()), "\n").try();
+    ended ::= t.alloc.Vec<str>();
+    ended.add(partial).try();
+    ended.add(DONE).try();
+    unfinished = t.decode(200, f.stream(ended).try()).try();
+    t.check(
+        "[DONE] without finish_reason is a decode failure",
+        unfinished.is_decode_failure()
+    ).try();
+    // The same event cut inside its JSON, before the closing braces.
+    cut = t.decode(200, partial.slice(0, partial.len - 12)).try();
+    t.check("mid-JSON cut is a decode failure", cut.is_decode_failure()).try();
+    garbage = t.decode(200, "data: {not json}\n\n").try();
+    t.check(
+        "unparseable event is a decode failure",
+        garbage.is_decode_failure()
+    ).try();
+
+    huge_index = f.event(
+        Choice(
+            finish: "tool_calls",
+            calls: f.one(WireCall(
+                indexed: true,
+                index: MAX_SSE_CALLS,
+                name: "bash"
+            )).try()
+        ),
+        "\n"
+    ).try();
+    bounded    = t.decode(200, huge_index).try();
+    t.check(
+        "huge tool-call index is a decode failure",
+        bounded.is_decode_failure()
+    ).try();
+    negative = t.decode(
+        200,
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"function\":{\"name\":\"bash\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+    ).try();
+    t.check(
+        "negative tool-call index is a decode failure",
+        negative.is_decode_failure()
+    ).try();
+
+    limited = t.decode(200, f.error_event("rate limited", "429").try()).try();
+    t.check(
+        "error event carries the API code",
+        limited.api_code() == 429
+    ).try();
+    plain = t.decode(200, f.api_error("bad key", "401", true).try()).try();
+    t.check(
+        "plain JSON error body carries a string code",
+        plain.api_code() == 401
+    ).try();
+    down   = t.decode(503, "").try();
+    status = down.match({
+        Err(HttpFault(hf)) => hf.match({ Status(code) => code, _ => 0 }),
+        _                  => 0,
+    });
+    t.check("non-2xx without a body is a status fault", status == 503).try();
+    Ok(())
+}
+
+// ------------------------------------------------------------------
+// Plain (non-streaming) decoder and request shape
+// ------------------------------------------------------------------
+
+decode_plain = (t: Tally, status: i32, body: str) Res<Res<Msg, Fault>, Fault> {
+    dec ::= openai_decoder(t.env, t.alloc, false).try();
+    dec.consume_plain(body).try();
+    Ok(dec.result(status))
+}
+
+test_plain = (t :: Tally) Res<(), Fault> {
+    t.section("plain response decoder (--stream OFF)").try();
+    f = Fixtures(a: t.alloc);
+
+    listed ::= f.calls();
+    listed.add(WireCall(
+        id: "call_1",
+        kind: "function",
+        name: "read",
+        args: "{\"path\":\"a\"}"
+    )).try();
+    listed.add(WireCall(
+        id: "call_2",
+        kind: "function",
+        name: "bash",
+        args: "{\"cmd\":\"ls\"}"
+    )).try();
+    two = t.decode_plain(
+        200,
+        f.reply(Choice(
+            null_content: true,
+            finish: "tool_calls",
+            calls: listed
+        )).try()
+    ).try();
+    two.match({
+        Err(_)  => t.check("two-call reply decodes", false).try(),
+        Ok(msg) => {
+            t.check("two-call reply decodes", true).try();
+            t.check("null content is empty", msg.content.is_empty()).try();
+            t.check(
+                "calls keep array order (no index field)",
+                msg.tool_calls.len == 2
+            ).try();
+            first  = msg.first_call().try();
+            second = msg.tool_calls.require(1).try();
+            t.check(
+                "first call id",
+                first.id.eq("call_1") && first.name.eq("read")
+            ).try();
+            t.check(
+                "second call id",
+                second.id.eq("call_2") && second.name.eq("bash")
+            ).try();
+            t.check(
+                "arguments verbatim",
+                second.args.eq("{\"cmd\":\"ls\"}")
+            ).try();
+        },
+    });
+
+    done = f.reply(Choice(content: "done", calls: f.calls())).try();
+    text = t.decode_plain(200, done).try();
+    text.match({
+        Err(_)  => t.check(
+            "finish_reason is optional on the plain path",
+            false
+        ).try(),
+        Ok(msg) => {
+            t.check("finish_reason is optional on the plain path", true).try();
+            t.check(
+                "content kept",
+                msg.content.eq("done") && msg.tool_calls.len == 0
+            ).try();
+        },
+    });
+
+    body429 = t.decode_plain(
+        200,
+        f.api_error("slow down", "429", false).try()
+    ).try();
+    t.check(
+        "body-level 429 on http 200 is api 429",
+        body429.api_code() == 429
+    ).try();
+    text_code = t.decode_plain(
+        400,
+        f.api_error("bad", "400", true).try()
+    ).try();
+    t.check("string error code parses", text_code.api_code() == 400).try();
+
+    // The reply above cut inside its JSON.
+    cut = t.decode_plain(200, done.slice(0, done.len - 6)).try();
+    t.check(
+        "truncated body is a decode failure",
+        cut.is_decode_failure()
+    ).try();
+    empty = t.decode_plain(200, "{}").try();
+    t.check("no choices is a decode failure", empty.is_decode_failure()).try();
+    html   = t.decode_plain(502, "<html>bad gateway</html>").try();
+    status = html.match({
+        Err(HttpFault(hf)) => hf.match({ Status(code) => code, _ => 0 }),
+        _                  => 0,
+    });
+    t.check("non-JSON 5xx is a status fault", status == 502).try();
+    Ok(())
+}
+
+test_request = (t :: Tally) Res<(), Fault> {
+    t.section("request shape (R9: stream key only with --stream)").try();
+    msgs ::= t.alloc.Vec<Msg>();
+    msgs.add(text_msg(t.alloc, Role.user, "hi")).try();
+
+    off   = t.agent_at("/tmp");
+    plain = off.build_request(msgs).try();
+    t.check(
+        "no stream key by default",
+        !plain.view().contains("\"stream\"")
+    ).try();
+    t.check(
+        "model and tools present",
+        plain.view().contains("\"model\":\"") && plain.view().contains("\"tools\":[")
+    ).try();
+
+    on       = Agent(
+        alloc: t.alloc,
+        env: t.env,
+        cwd: "/tmp",
+        url: DEFAULT_URL,
+        key: "test-key",
+        model: DEFAULT_MODEL,
+        reasoning_effort: "",
+        prefer_h2: false,
+        stream: true
+    );
+    streamed = on.build_request(msgs).try();
+    t.check(
+        "stream:true with --stream",
+        streamed.view().contains("\"stream\":true")
+    ).try();
+    Ok(())
+}
+
+is_assistant_role = (role: Role) bool {
+    role.match({ Role.assistant => true, _ => false })
+}
+
+main = (env: Env) Res<i32, Fault> {
+    dir = ok_or(env.argv.get(1), ArgMissing(field: "scratch dir")).try();
+    alloc ::= env.mem.alloc();
+    t     ::= Tally(env: env, alloc: alloc, fails: 0);
+    t.test_compaction().try();
+    t.test_confinement().try();
+    t.test_tools(dir).try();
+    t.test_utf8().try();
+    t.test_backoff().try();
+    t.test_sse().try();
+    t.test_plain().try();
+    t.test_request().try();
+    t.fails.match({
+        0 => { env.out.println("all checks passed").try(); Ok(0) },
+        _ => { env.out.println("{} check(s) failed", t.fails).try(); Ok(1) },
+    })
+}

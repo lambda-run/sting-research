@@ -1,6 +1,14 @@
 #!/usr/bin/env escript
 %%! +S 1:1 +P 16384 +Q 16384 +A 1 +sbwt none +sbwtdcpu none +sbwtdio none +hms 46 +hmbs 46
+-mode(compile).
 %%% minagent-erl — a minimal coding agent in pure Erlang (OTP only, no deps).
+%%%
+%%% -mode(compile): escript's default is to run the source through the erl_eval
+%%% interpreter. Compiling at startup costs ~0.3 s and loads the compiler app,
+%%% and in exchange the JSON codec and the tool-output handling run as native
+%%% BEAM code: the 15-request conformance conversation drops from ~11.4 s wall /
+%%% 283 MB peak RSS interpreted to ~0.8 s / 70 MB compiled. Wire bytes and
+%%% behaviour are identical either way; only the execution engine changes.
 %%%
 %%% Footprint (round 8, UPGRADE.md §11): the emulator-args line above trades the
 %%% single-agent process's unused parallelism for a much smaller VM floor. On a
@@ -34,7 +42,8 @@
 -define(SYS_PROMPT,  <<"You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call.">>).
 -define(MAX_TURNS,   20).
 -define(RETRIES,     8).
--define(HTTP_TIMEOUT, 180000).
+-define(HTTP_TIMEOUT, 180000).       % ms: connect, whole sync response, whole stream
+-define(SSE_IDLE,     30000).        % ms a stream may go silent before it is abandoned (R7.5)
 
 -define(TOOL_OUTPUT_LIMIT, 30000).   % bytes of tool output relayed to the model
 -define(TRUNC_SUFFIX, <<"...[truncated]">>).
@@ -52,6 +61,7 @@
 %% Two modes (R9.FLEET):
 %%   minagent-erl [-C DIR] [--stream] PROMPT...            one agent
 %%   minagent-erl --fleet N [--stream] FLEETDIR PROMPT...  N agents in one VM
+%% Exit status: 0 when the model finished, 1 otherwise (any failure, any crash).
 %% ========================================================================
 main(["--selftest"]) ->
     selftest();
@@ -59,75 +69,115 @@ main(RawArgs) ->
     Opts = parse_args(RawArgs, #{cwd => ".", model => ?MODEL, turns => ?MAX_TURNS,
                                  retries => ?RETRIES, stream => false,
                                  fleet => undefined, prompt => []}),
-    Key = case os:getenv("OPENROUTER_API_KEY") of
-              false -> err_exit("no OPENROUTER_API_KEY");
-              ""    -> err_exit("no OPENROUTER_API_KEY");
-              K     -> K
+    Key = case getenv("OPENROUTER_API_KEY", undefined) of
+              undefined -> err_exit("no OPENROUTER_API_KEY");
+              K         -> K
           end,
-    Endpoint = case os:getenv("OPENROUTER_URL") of   % §6 conformance hook
-                   false -> ?DEFAULT_ENDPOINT;
-                   ""    -> ?DEFAULT_ENDPOINT;
-                   U     -> U
-               end,
-    ok = ensure_started(inets),
-    ok = ensure_started(ssl),
-    Ctx = #{model => maps:get(model, Opts), endpoint => Endpoint, key => Key,
+    _ = [{ok, _} = application:ensure_all_started(App) || App <- [inets, ssl]],
+    Ctx = #{model => maps:get(model, Opts), key => Key,
+            endpoint => getenv("OPENROUTER_URL", ?DEFAULT_ENDPOINT),   % §6 conformance hook
             retries => maps:get(retries, Opts), turns => maps:get(turns, Opts),
             stream => maps:get(stream, Opts)},
-    case maps:get(fleet, Opts) of
-        undefined ->
-            Prompt = list_to_binary(lists:join(" ", maps:get(prompt, Opts))),
-            run_single(maps:get(cwd, Opts), Prompt, Ctx);
-        N ->
-            [Dir | Words] = maps:get(prompt, Opts),   % --fleet N <fleetdir> <prompt...>
-            run_fleet(N, Dir, list_to_binary(lists:join(" ", Words)), Ctx)
-    end.
+    Status = case {maps:get(fleet, Opts), maps:get(prompt, Opts)} of
+                 {undefined, Words} ->
+                     run_single(maps:get(cwd, Opts), join_words(Words), Ctx);
+                 {N, [Dir | Words]} ->   % --fleet N <fleetdir> <prompt...>
+                     run_fleet(N, Dir, join_words(Words), Ctx);
+                 {_, []} ->
+                     err_exit("--fleet needs <fleetdir> <prompt>")
+             end,
+    halt(Status).
 
 parse_args(["-C", D | R], A)       -> parse_args(R, A#{cwd := D});
 parse_args(["-m", M | R], A)       -> parse_args(R, A#{model := list_to_binary(M)});
-parse_args(["-turns", T | R], A)   -> parse_args(R, A#{turns := list_to_integer(T)});
-parse_args(["-retries", T | R], A) -> parse_args(R, A#{retries := list_to_integer(T)});
+parse_args(["-turns", T | R], A)   -> parse_args(R, A#{turns := int_arg("-turns", T)});
+parse_args(["-retries", T | R], A) -> parse_args(R, A#{retries := int_arg("-retries", T)});
 parse_args(["--stream" | R], A)    -> parse_args(R, A#{stream := true});
-parse_args(["--fleet", N | R], A)  -> parse_args(R, A#{fleet := list_to_integer(N)});
+parse_args(["--fleet", N | R], A)  -> parse_args(R, A#{fleet := int_arg("--fleet", N)});
 parse_args([X | R], A)             -> parse_args(R, A#{prompt := maps:get(prompt, A) ++ [X]});
 parse_args([], A)                  -> A.
 
-ensure_started(App) ->
-    case application:start(App) of
-        ok                            -> ok;
-        {error, {already_started, _}} -> ok;
-        {error, {not_started, Dep}}   -> ok = ensure_started(Dep), ensure_started(App)
+int_arg(Flag, Str) ->
+    try list_to_integer(Str)
+    catch error:badarg -> err_exit(Flag ++ " needs an integer, got " ++ Str)
+    end.
+
+join_words(Words) -> list_to_binary(lists:join(" ", Words)).
+
+%% An unset or empty environment variable counts as absent.
+getenv(Name, Default) ->
+    case os:getenv(Name) of
+        false -> Default;
+        ""    -> Default;
+        Value -> Value
     end.
 
 %% ---- run modes ----
 
 run_single(Cwd, Prompt, Ctx) ->
-    case run_session(Cwd, Prompt, Ctx, standard_error) of
-        {ok, Content} -> io:format("~s~n", [Content]), finish(0);
-        {error, Reason} -> eprint("~s~n", [Reason]), finish(1)
-    end.
+    guarded(fun() -> report(run_session(Cwd, Prompt, Ctx, standard_error),
+                            standard_io, standard_error) end,
+            standard_error).
 
 %% R9.FLEET (§12): N agents as plain BEAM processes in ONE VM, each in <dir>/aI
 %% with its own agent.log and exit file, same per-agent wire as single mode.
+%% Members are monitored, not linked (R7.6): one agent crashing — even outside
+%% its own guard, e.g. its workdir cannot be created — is that slot's exit 1 and
+%% never takes the fleet down.
 run_fleet(N, Dir, Prompt, Ctx) ->
-    Parent = self(),
-    _ = [spawn_link(fun() -> Parent ! {fleet_done, I, fleet_member(Dir, I, Prompt, Ctx)} end)
-         || I <- lists:seq(1, N)],
-    Results = lists:sort([receive {fleet_done, I, S} -> {I, S} end || _ <- lists:seq(1, N)]),
-    [eprint("a~b: exit ~b~n", [I, S]) || {I, S} <- Results],
-    finish(case lists:all(fun({_, S}) -> S =:= 0 end, Results) of true -> 0; false -> 1 end).
+    Started = [{I, spawn_monitor(fun() -> exit({done, run_member(Dir, I, Prompt, Ctx)}) end)}
+               || I <- lists:seq(1, N)],
+    Results = [{I, await_member(Ref)} || {I, {_Pid, Ref}} <- Started],
+    _ = [eprint("a~b: exit ~b~n", [I, S]) || {I, S} <- Results],
+    status(lists:all(fun({_, S}) -> S =:= 0 end, Results)).
+
+%% A member that dies outside its own guard (e.g. its workdir cannot be created)
+%% is reported on stderr and still gets exit 1 — written best effort, since the
+%% directory may be the very problem.
+run_member(Dir, I, Prompt, Ctx) ->
+    try fleet_member(Dir, I, Prompt, Ctx)
+    catch Class:Reason:Stack ->
+        eprint("a~b: crash ~p~n", [I, {Class, Reason, lists:sublist(Stack, 3)}]),
+        _ = write_exit(member_dir(Dir, I), 1),
+        1
+    end.
+
+await_member(Ref) ->
+    receive
+        {'DOWN', Ref, process, _, {done, Status}} -> Status;
+        {'DOWN', Ref, process, _, _Killed}        -> 1
+    end.
 
 fleet_member(Dir, I, Prompt, Ctx) ->
-    Wd = filename:join(Dir, "a" ++ integer_to_list(I)),
+    Wd = member_dir(Dir, I),
     ok = filelib:ensure_dir(filename:join(Wd, "x")),
     {ok, Log} = file:open(filename:join(Wd, "agent.log"), [write]),
-    Status = case run_session(Wd, Prompt, Ctx, Log) of
-                 {ok, Content}   -> io:format(Log, "~s~n", [Content]), 0;
-                 {error, Reason} -> io:format(Log, "~s~n", [Reason]), 1
-             end,
+    Status = guarded(fun() -> report(run_session(Wd, Prompt, Ctx, Log), Log, Log) end, Log),
     ok = file:close(Log),
-    ok = file:write_file(filename:join(Wd, "exit"), [integer_to_binary(Status), "\n"]),
+    ok = write_exit(Wd, Status),
     Status.
+
+member_dir(Dir, I) -> filename:join(Dir, "a" ++ integer_to_list(I)).
+
+write_exit(Wd, Status) ->
+    file:write_file(filename:join(Wd, "exit"), [integer_to_binary(Status), "\n"]).
+
+%% The session outcome as an exit status: the answer goes to Out, a failure
+%% reason to Log.
+report({ok, Content}, Out, _Log) -> io:format(Out, "~s~n", [Content]), 0;
+report({error, Reason}, _Out, Log) -> io:format(Log, "~s~n", [Reason]), 1.
+
+%% Run a status-returning body; an uncaught exception is logged and becomes
+%% exit 1 instead of a VM crash dump (single mode) or a dead fleet (R7.6).
+guarded(Body, Log) ->
+    try Body()
+    catch Class:Reason:Stack ->
+        io:format(Log, "crash: ~p~n", [{Class, Reason, lists:sublist(Stack, 3)}]),
+        1
+    end.
+
+status(true)  -> 0;
+status(false) -> 1.
 
 %% ========================================================================
 %% the agent loop (F1) — a pure status-returning session; diagnostics go to Log
@@ -167,7 +217,9 @@ loop(Turn, Max, Msgs0, Ctx, Cwd, Log) ->
 choices(Resp) -> maps:get(<<"choices">>, Resp, []).
 
 %% The echo-back is sanitized to exactly role/content/tool_calls: the provider
-%% may add fields we must not replay, and some omit the role entirely.
+%% may add fields we must not replay, and some omit the role entirely. Every
+%% replayed field is forced to a binary so a malformed call (e.g. arguments
+%% sent as an object) cannot crash compaction or encoding later.
 sanitize_assistant(Choice) ->
     Msg = maps:get(<<"message">>, Choice, #{}),
     Base = #{role => <<"assistant">>},
@@ -182,10 +234,18 @@ sanitize_assistant(Choice) ->
 
 sanitize_tc(T) ->
     F = maps:get(<<"function">>, T, #{}),
-    #{id => maps:get(<<"id">>, T, <<>>),
-      type => maps:get(<<"type">>, T, <<"function">>),
-      function => #{name => maps:get(<<"name">>, F, <<>>),
-                    arguments => maps:get(<<"arguments">>, F, <<>>)}}.
+    #{id => str(T, <<"id">>),
+      type => str(T, <<"type">>, <<"function">>),
+      function => #{name => str(F, <<"name">>), arguments => str(F, <<"arguments">>)}}.
+
+%% A string field of a decoded JSON object, or Default when absent / not a string.
+str(Map, Key) -> str(Map, Key, <<>>).
+
+str(Map, Key, Default) ->
+    case maps:get(Key, Map, Default) of
+        B when is_binary(B) -> B;
+        _                   -> Default
+    end.
 
 %% ========================================================================
 %% tools (F3 + F6), all failures reported in-band so the model can adapt
@@ -200,45 +260,37 @@ run_tool(Cwd, TC, Log) ->
       content => truncate(Out, ?TOOL_OUTPUT_LIMIT, ?TRUNC_SUFFIX)}.
 
 dispatch(Cwd, Name, ArgsJson) ->
-    case catch json_decode(ArgsJson) of
-        Args when is_map(Args) -> dispatch_tool(Cwd, Name, Args);
-        _                      -> <<"bad arguments">>
+    case decode_object(ArgsJson) of
+        {ok, Args} -> dispatch_tool(Cwd, Name, Args);
+        error      -> <<"bad arguments">>
     end.
 
-dispatch_tool(Cwd, <<"bash">>,  A) -> run_bash(Cwd, s(A, <<"cmd">>));
-dispatch_tool(Cwd, <<"read">>,  A) -> read_file(Cwd, s(A, <<"path">>));
-dispatch_tool(Cwd, <<"write">>, A) -> write_file(Cwd, s(A, <<"path">>), s(A, <<"content">>));
-dispatch_tool(Cwd, <<"edit">>,  A) -> edit_file(Cwd, s(A, <<"path">>),
-                                                s(A, <<"old_string">>), s(A, <<"new_string">>));
+dispatch_tool(Cwd, <<"bash">>,  A) -> run_bash(Cwd, str(A, <<"cmd">>));
+dispatch_tool(Cwd, <<"read">>,  A) -> read_file(Cwd, str(A, <<"path">>));
+dispatch_tool(Cwd, <<"write">>, A) -> write_file(Cwd, str(A, <<"path">>), str(A, <<"content">>));
+dispatch_tool(Cwd, <<"edit">>,  A) -> edit_file(Cwd, str(A, <<"path">>),
+                                                str(A, <<"old_string">>), str(A, <<"new_string">>));
 dispatch_tool(_, Name, _)          -> <<"unknown tool ", Name/binary>>.
-
-s(Map, Key) ->
-    case maps:get(Key, Map, <<>>) of
-        B when is_binary(B) -> B;
-        _                   -> <<>>
-    end.
 
 run_bash(Cwd, Cmd) ->
     Port = open_port({spawn_executable, "/bin/bash"},
                      [{args, ["-c", binary_to_list(Cmd)]}, {cd, Cwd},
-                      binary, exit_status, stderr_to_stdout, use_stdio, hide]),
+                      binary, exit_status, stderr_to_stdout]),
     {Status, Out} = drain_port(Port, []),
-    catch port_close(Port),
     case Status of
         0 -> Out;
         _ -> <<"exit error: exit status ",
                (integer_to_binary(Status))/binary, "\n", Out/binary>>
     end.
 
+%% Collect stdout+stderr until the shell exits. The port reports exit_status
+%% only once its output has reached EOF, so no data can trail the status; the
+%% port closes itself with it.
 drain_port(Port, Acc) ->
     receive
         {Port, {data, D}}        -> drain_port(Port, [D | Acc]);
-        {Port, {exit_status, S}} -> {S, iolist_to_binary(lists:reverse(flush_port(Port, Acc)))}
+        {Port, {exit_status, S}} -> {S, iolist_to_binary(lists:reverse(Acc))}
     end.
-
-flush_port(Port, Acc) ->
-    receive {Port, {data, D}} -> flush_port(Port, [D | Acc])
-    after 0 -> Acc end.
 
 read_file(Cwd, Path) ->
     with_safe_path(Path, fun(P) ->
@@ -315,9 +367,8 @@ step1(Msgs) ->
 
 compact_msg(M) ->
     M1 = case M of
-             #{role := <<"tool">>, content := C}
-               when is_binary(C), byte_size(C) > ?TOOL_KEEP ->
-                 M#{content => trunc_mark(C)};
+             #{role := <<"tool">>, content := C} when is_binary(C) ->
+                 M#{content => truncate(C, ?TOOL_KEEP, ?TRUNC_MARK)};
              _ -> M
          end,
     case maps:get(tool_calls, M1, undefined) of
@@ -325,11 +376,8 @@ compact_msg(M) ->
         TCs       -> M1#{tool_calls => [trunc_arg(TC) || TC <- TCs]}
     end.
 
-trunc_arg(#{function := #{arguments := A} = F} = TC) when byte_size(A) > ?TOOL_KEEP ->
-    TC#{function => F#{arguments => trunc_mark(A)}};
-trunc_arg(TC) -> TC.
-
-trunc_mark(B) -> <<(binary:part(B, 0, ?TOOL_KEEP))/binary, ?TRUNC_MARK/binary>>.
+trunc_arg(#{function := #{arguments := A} = F} = TC) ->
+    TC#{function => F#{arguments => truncate(A, ?TOOL_KEEP, ?TRUNC_MARK)}}.
 
 %% Step 2 (only if still over budget): drop the oldest (assistant, tool*) turn
 %% groups after the first user message, leaving one marker in their place.
@@ -416,15 +464,13 @@ classify_result({error, Reason}) ->
 classify_result({ok, {{_, Status, _}, _Hdrs, _Raw}}) when Status =:= 429; Status >= 500 ->
     {retry, fmt("http ~b", [Status])};
 classify_result({ok, {{_, _Status, _}, _Hdrs, Raw}}) ->
-    classify_raw(Raw);
-classify_result(Other) ->
-    {retry, fmt("transport: ~p", [Other])}.
+    classify_raw(Raw).
 
 %% Decode a full response body and classify its error/ok status.
 classify_raw(Raw) ->
-    case catch json_decode(Raw) of
-        Map when is_map(Map) -> classify_body(Map);
-        _                    -> {retry, <<"decode">>}
+    case decode_object(Raw) of
+        {ok, Map} -> classify_body(Map);
+        error     -> {retry, <<"decode">>}
     end.
 
 classify_body(Map) ->
@@ -438,8 +484,7 @@ classify_body(Map) ->
     end.
 
 http_post(Ctx, Body) ->
-    catch httpc:request(post, http_request(Ctx, Body),
-                        http_opts(), [{body_format, binary}]).
+    httpc_request(Ctx, Body, [{body_format, binary}]).
 
 %% ---- streaming (R9.STREAM): async delivery, assemble text/event-stream ----
 %% Only 2xx responses stream; error statuses arrive whole (empirically verified
@@ -457,29 +502,47 @@ classify_stream({stream, Buffer}) ->
     end.
 
 http_stream(Ctx, Body) ->
-    Opts = [{sync, false}, {stream, self}, {body_format, binary}],
-    case catch httpc:request(post, http_request(Ctx, Body), http_opts(), Opts) of
-        {ok, ReqId} -> gather_stream(ReqId, []);
-        {error, R}  -> {error, R};
-        Other       -> {error, Other}
+    case httpc_request(Ctx, Body, [{sync, false}, {stream, self}, {body_format, binary}]) of
+        {ok, ReqId}     -> gather_stream(ReqId, [], now_ms() + ?HTTP_TIMEOUT);
+        {error, Reason} -> {error, Reason}
     end.
 
-gather_stream(ReqId, Acc) ->
+%% Two guards on the async delivery (R7.5): the stream is abandoned when no
+%% chunk arrives for SSE_IDLE ms, and when the whole response outlives the
+%% HTTP_TIMEOUT wall. Both are transport errors the caller retries.
+gather_stream(ReqId, Acc, Deadline) ->
     receive
-        {http, {ReqId, stream_start, _H}}       -> gather_stream(ReqId, Acc);
-        {http, {ReqId, stream_start, _H, _Pid}} -> gather_stream(ReqId, Acc);
-        {http, {ReqId, stream, Chunk}}          -> gather_stream(ReqId, [Acc, Chunk]);
-        {http, {ReqId, stream_end, _H}}         -> {stream, iolist_to_binary(Acc)};
-        {http, {ReqId, {{_, Status, _}, _H, Raw}}} -> {status, Status, Raw};
-        {http, {ReqId, {error, Reason}}}        -> {error, Reason}
-    after ?HTTP_TIMEOUT ->
-        catch httpc:cancel_request(ReqId),
-        {error, timeout}
+        {http, {ReqId, stream_start, _Hdrs}}          -> gather_stream(ReqId, Acc, Deadline);
+        {http, {ReqId, stream, Chunk}}                -> gather_stream(ReqId, [Acc, Chunk], Deadline);
+        {http, {ReqId, stream_end, _Hdrs}}            -> {stream, iolist_to_binary(Acc)};
+        {http, {ReqId, {{_, Status, _}, _Hdrs, Raw}}} -> {status, Status, Raw};
+        {http, {ReqId, {error, Reason}}}              -> {error, Reason}
+    after min(?SSE_IDLE, max(Deadline - now_ms(), 0)) ->
+        abandon_stream(ReqId),
+        {error, case now_ms() >= Deadline of true -> timeout; false -> sse_idle end}
     end.
 
-http_request(Ctx, Body) ->
+%% Cancel the request and drop whatever it has already delivered, so an
+%% abandoned stream leaves nothing behind in the mailbox.
+abandon_stream(ReqId) ->
+    _ = (catch httpc:cancel_request(ReqId)),
+    flush_request(ReqId).
+
+flush_request(ReqId) ->
+    receive {http, {ReqId, _}} -> flush_request(ReqId)
+    after 0 -> ok
+    end.
+
+now_ms() -> erlang:monotonic_time(millisecond).
+
+%% httpc only ever returns {ok, _} | {error, _}; a raised exception (e.g. an
+%% application that failed to start) is folded into the same error shape.
+httpc_request(Ctx, Body, Opts) ->
     Headers = [{"Authorization", "Bearer " ++ maps:get(key, Ctx)}],
-    {maps:get(endpoint, Ctx), Headers, "application/json", Body}.
+    Request = {maps:get(endpoint, Ctx), Headers, "application/json", Body},
+    try httpc:request(post, Request, http_opts(), Opts)
+    catch Class:Reason -> {error, {Class, Reason}}
+    end.
 
 http_opts() ->
     [{timeout, ?HTTP_TIMEOUT}, {connect_timeout, ?HTTP_TIMEOUT}, {ssl, ssl_opts()}].
@@ -493,11 +556,18 @@ ssl_opts() ->
 
 fmt(Format, Args) -> iolist_to_binary(io_lib:format(Format, Args)).
 
-%% 2^attempt seconds, capped at 30; never sleep after the final attempt (R7.4).
+%% 2^attempt seconds capped at 30, with full jitter (R7.3) so fleet members that
+%% fail together do not retry in lockstep; never sleep after the final attempt
+%% (R7.4). `rand` seeds itself per process, i.e. per agent in fleet mode.
 backoff(Attempt, Retries) when Attempt < Retries ->
-    timer:sleep(min(1 bsl Attempt, 30) * 1000);
+    timer:sleep(jitter_ms(min(1 bsl Attempt, 30) * 1000));
 backoff(_, _) ->
     ok.
+
+%% base/2 + rand(0..=base/2)
+jitter_ms(BaseMs) ->
+    Half = BaseMs div 2,
+    Half + rand:uniform(Half + 1) - 1.
 
 truncate(B, Max, Suffix) when byte_size(B) > Max ->
     <<(binary:part(B, 0, Max))/binary, Suffix/binary>>;
@@ -602,9 +672,20 @@ esc(<<C, R/binary>>) ->
         end,
     [E | esc(R)].
 
+%% The decoder trusts its input's grammar: anything malformed raises, and the
+%% callers below fold that into a decode error via decode_object/1.
 json_decode(Bin) when is_binary(Bin) ->
     {V, _} = jval(jws(Bin)),
     V.
+
+%% Decode a JSON object; `error` for malformed input or a non-object value.
+decode_object(Bin) ->
+    try json_decode(Bin) of
+        Map when is_map(Map) -> {ok, Map};
+        _                    -> error
+    catch _:_ ->
+        error
+    end.
 
 jws(<<C, R/binary>>) when C =:= $\s; C =:= $\t; C =:= $\n; C =:= $\r -> jws(R);
 jws(B) -> B.
@@ -652,22 +733,21 @@ jstr(<<"\\", C, R/binary>>, Acc) ->
     end;
 jstr(<<C, R/binary>>, Acc) -> jstr(R, [C | Acc]).
 
+%% \uXXXX, joining a high surrogate with the low one that follows it.
 juesc(<<H:4/binary, R/binary>>, Acc) ->
-    CP = binary_to_integer(H, 16),
-    case CP >= 16#D800 andalso CP =< 16#DBFF of
-        true ->
-            case R of
-                <<"\\u", H2:4/binary, R2/binary>> ->
-                    Lo = binary_to_integer(H2, 16),
-                    CP2 = 16#10000 + ((CP - 16#D800) bsl 10) + (Lo - 16#DC00),
-                    jstr(R2, add_cp(CP2, Acc));
-                _ -> jstr(R, add_cp(CP, Acc))
-            end;
-        false -> jstr(R, add_cp(CP, Acc))
+    Hi = binary_to_integer(H, 16),
+    case {Hi >= 16#D800 andalso Hi =< 16#DBFF, R} of
+        {true, <<"\\u", L:4/binary, R2/binary>>} ->
+            Lo = binary_to_integer(L, 16),
+            jstr(R2, add_cp(16#10000 + ((Hi - 16#D800) bsl 10) + (Lo - 16#DC00), Acc));
+        _ ->
+            jstr(R, add_cp(Hi, Acc))
     end.
 
-add_cp(CP, Acc) ->
-    lists:reverse(binary_to_list(unicode:characters_to_binary([CP]))) ++ Acc.
+%% Prepend a code point's UTF-8 bytes (reversed, like the accumulator). An
+%% unpaired surrogate becomes U+FFFD rather than invalid UTF-8 in the output.
+add_cp(CP, Acc) when CP >= 16#D800, CP =< 16#DFFF -> add_cp(16#FFFD, Acc);
+add_cp(CP, Acc) -> lists:reverse(binary_to_list(<<CP/utf8>>)) ++ Acc.
 
 jnum(B) ->
     {Tok, R} = jnum_tok(B, []),
@@ -679,10 +759,18 @@ jnum_tok(<<C, R/binary>>, Acc)
     jnum_tok(R, [C | Acc]);
 jnum_tok(B, Acc) -> {Acc, B}.
 
-to_number(L) ->
-    Bin = list_to_binary(L),
+%% binary_to_float demands a fraction, so a dotless exponent form ("1e5") gets
+%% ".0" spliced in first. Anything else malformed raises.
+to_number(Digits) ->
+    Bin = list_to_binary(Digits),
     try binary_to_integer(Bin)
-    catch _:_ -> try binary_to_float(Bin) catch _:_ -> 0 end
+    catch error:badarg -> binary_to_float(with_fraction(Bin))
+    end.
+
+with_fraction(Bin) ->
+    case {binary:match(Bin, <<".">>), binary:split(Bin, [<<"e">>, <<"E">>])} of
+        {nomatch, [Mantissa, Exp]} -> <<Mantissa/binary, ".0e", Exp/binary>>;
+        _                          -> Bin
     end.
 
 %% ========================================================================
@@ -712,13 +800,10 @@ sse_reduce([Line | Rest], Acc) ->
         nil          -> sse_reduce(Rest, Acc);
         <<"[DONE]">> -> sse_done(Acc);
         Payload ->
-            case catch json_decode(Payload) of
-                Chunk when is_map(Chunk) ->
-                    case maps:is_key(<<"error">>, Chunk) of
-                        true  -> {ok, Chunk};   % same class as a non-streaming error body
-                        false -> sse_reduce(Rest, sse_merge(Chunk, Acc))
-                    end;
-                _ -> {error, <<"decode: bad sse chunk">>}
+            case decode_object(Payload) of
+                {ok, #{<<"error">> := _} = Chunk} -> {ok, Chunk};   % same class as a non-streaming error body
+                {ok, Chunk}                       -> sse_reduce(Rest, sse_merge(Chunk, Acc));
+                error                             -> {error, <<"decode: bad sse chunk">>}
             end
     end.
 
@@ -773,8 +858,6 @@ sse_done({Content, Calls, Finish}) ->
           end,
     {ok, #{<<"choices">> => [#{<<"finish_reason">> => Finish, <<"message">> => Msg}]}}.
 
-finish(Code) -> halt(Code).
-
 eprint(Fmt, Args) -> io:format(standard_error, Fmt, Args).
 
 err_exit(Msg) -> eprint("~s~n", [Msg]), halt(1).
@@ -794,6 +877,8 @@ run_tests() ->
     test_edit(),
     test_compaction(),
     test_sse(),
+    test_client(),
+    test_guard(),
     ok.
 
 expect(Name, Got, Want) ->
@@ -812,6 +897,18 @@ test_json() ->
     %% arguments string preserves length exactly (profile invariant)
     Args = <<"{\"path\": \"stats.go\"}">>,
     expect(json_arglen, byte_size(json_decode(json_encode(Args))), 20),
+    %% numbers: exponent forms decode; a malformed token is an error, not 0
+    expect(json_exp, json_decode(<<"[1e5, -2.5E1, 3]">>), [100000.0, -25.0, 3]),
+    expect(json_badnum, decode_object(<<"{\"code\": 1e}">>), error),
+    expect(json_nonobject, decode_object(<<"[1]">>), error),
+    %% \u escapes: a surrogate pair joins, an unpaired surrogate becomes U+FFFD
+    expect(json_pair, json_decode(<<"\"\\ud83d\\ude00\"">>), <<240, 159, 152, 128>>),
+    expect(json_lone_surrogate, json_decode(<<"\"\\udc00x\"">>), <<239, 191, 189, $x>>),
+    %% a replayed call with non-string fields is coerced, never crashes msg_size
+    Odd = #{<<"id">> => 7, <<"function">> => #{<<"name">> => <<"read">>, <<"arguments">> => #{}}},
+    expect(sanitize_coerce, sanitize_tc(Odd),
+           #{id => <<>>, type => <<"function">>, function => #{name => <<"read">>, arguments => <<>>}}),
+    expect(sanitize_size, msg_size(#{role => <<"assistant">>, tool_calls => [sanitize_tc(Odd)]}), 4),
     ok.
 
 test_edit() ->
@@ -833,6 +930,9 @@ test_edit() ->
            <<"error: path must be relative and within the workdir">>),
     expect(read_abs, read_file(Dir, <<"/etc/passwd">>),
            <<"error: path must be relative and within the workdir">>),
+    %% bash: exit status and output are relayed in-band
+    expect(bash_ok, run_bash(Dir, <<"printf hi">>), <<"hi">>),
+    expect(bash_fail, run_bash(Dir, <<"echo boom >&2; exit 7">>), <<"exit error: exit status 7\nboom\n">>),
     ok.
 
 test_compaction() ->
@@ -923,6 +1023,35 @@ test_sse() ->
     expect(sse_error_event, classify_body(EMap), {retry, <<"api 429">>}),
     ok.
 
+%% F4 classification and the R7.3 jitter envelope (base/2 .. base, never 0).
+test_client() ->
+    expect(cls_http429, classify_result({ok, {{"HTTP/1.1", 429, "x"}, [], <<"{}">>}}), {retry, <<"http 429">>}),
+    expect(cls_http500, classify_result({ok, {{"HTTP/1.1", 500, "x"}, [], <<"{}">>}}), {retry, <<"http 500">>}),
+    expect(cls_transport, element(1, classify_result({error, econnrefused})), retry),
+    expect(cls_decode, classify_result({ok, {{"HTTP/1.1", 200, "x"}, [], <<"<html>">>}}), {retry, <<"decode">>}),
+    expect(cls_body429, classify_result({ok, {{"HTTP/1.1", 200, "x"}, [], <<"{\"error\":{\"code\":429}}">>}}),
+           {retry, <<"api 429">>}),
+    expect(cls_perm, classify_result({ok, {{"HTTP/1.1", 200, "x"}, [], <<"{\"error\":{\"code\":400}}">>}}),
+           {perm, <<"api 400">>}),
+    expect(cls_ok, element(1, classify_result({ok, {{"HTTP/1.1", 200, "x"}, [], <<"{\"choices\":[]}">>}})), ok),
+    Draws = [jitter_ms(30000) || _ <- lists:seq(1, 200)],
+    expect(jitter_bounds, lists:all(fun(D) -> D >= 15000 andalso D =< 30000 end, Draws), true),
+    expect(jitter_varies, length(lists:usort(Draws)) > 1, true),
+    expect(jitter_small, lists:all(fun(D) -> D >= 500 andalso D =< 1000 end,
+                                   [jitter_ms(1000) || _ <- lists:seq(1, 200)]), true),
+    ok.
+
+%% R7.6: a crashing body is exit 1 with the reason logged, not a dead VM.
+test_guard() ->
+    Path = filename:join(scratch(), "guard_" ++ integer_to_list(erlang:unique_integer([positive]))),
+    {ok, Log} = file:open(Path, [write]),
+    expect(guard_ok, guarded(fun() -> 0 end, Log), 0),
+    expect(guard_crash, guarded(fun() -> error(boom) end, Log), 1),
+    ok = file:close(Log),
+    {ok, Logged} = file:read_file(Path),
+    expect(guard_logged, binary:match(Logged, <<"crash: {error,boom">>) =/= nomatch, true),
+    ok.
+
 tool_msg(Id, Content) ->
     #{role => <<"tool">>, tool_call_id => Id, content => Content}.
 
@@ -931,9 +1060,4 @@ asst_call(Id, Name, Args) ->
       tool_calls => [#{id => Id, type => <<"function">>,
                        function => #{name => Name, arguments => Args}}]}.
 
-scratch() ->
-    case os:getenv("TMPDIR") of
-        false -> "/tmp";
-        ""    -> "/tmp";
-        D     -> D
-    end.
+scratch() -> getenv("TMPDIR", "/tmp").

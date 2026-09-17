@@ -25,8 +25,8 @@ P='Implement the Median function in stats.go so that `go test ./...` passes. Rea
 
 case "$AG" in
   agent-zen)
-    (cd "$B/agent-zen" && ./build.sh) || exit 1
-    CMD=("$B/agent-zen/build/agent-zen" "$D" "$P");;
+    (cd "$B/agent-zen" && "$HOME/zenc/zen" build .) || exit 1
+    CMD=("$B/agent-zen/build/agent-zen" -C "$D" --stream "$P");;
   agent-c)
     make -C "$B/agent-c" || exit 1
     # --stream: b.ai's reasoning models can sit silent for minutes before the

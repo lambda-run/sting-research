@@ -4,43 +4,49 @@
 ## loops until the model answers without a tool call or the turn limit is hit.
 ##
 ## The contract lives in bench/spec (tools.json, system-prompt.txt) and
-## bench/UPGRADE.md: the loop, retry with capped backoff, deterministic history
-## compaction (F5, R7.2), the edit tool (F6), the OPENROUTER_URL hook (§6), SSE
-## streaming and fleet mode (R9). Every user-visible string, limit, and request
-## byte below is part of that contract; conformance is checked mechanically
-## against captured request bytes.
+## bench/UPGRADE.md: the loop, retry with capped jittered backoff (R7.3, R7.4),
+## deterministic history compaction (F5, R7.2), the edit tool (F6), the
+## OPENROUTER_URL hook (§6), SSE streaming and fleet mode (R9). Every
+## user-visible string, limit, and request byte below is part of that contract;
+## conformance is checked mechanically against captured request bytes.
 
-import std/[json, os, strutils, posix]
-import std/httpclient
+import std/[json, os, strutils, posix, random, times, httpclient]
 
-# glibc allocator tuning (see tuneAllocator). M_ARENA_MAX caps the
-# number of per-thread arenas — glibc otherwise spins up as many as 8×ncores,
-# and a fleet with one thread per agent pays a fresh arena's reserved pages for
-# each.
-const M_ARENA_MAX = 0xFFFFFFF8'i32 # glibc mallopt param -8
+# glibc allocator tuning (see main). M_ARENA_MAX caps the number of per-thread
+# arenas — glibc otherwise spins up as many as 8×ncores, and a fleet with one
+# thread per agent pays a fresh arena's reserved pages for each.
+var M_ARENA_MAX {.importc, header: "<malloc.h>", nodecl.}: cint
 proc mallopt(param, value: cint): cint {.importc, header: "<malloc.h>".}
+
+# Process-spawning primitives the posix module leaves out. `environ` is the
+# live environment block, handed to the child unchanged; pipe2 with O_CLOEXEC
+# creates both pipe ends close-on-exec atomically (see runBash).
+var environ {.importc, header: "<unistd.h>".}: cstringArray
+proc pipe2(fds: var array[2, cint], flags: cint): cint {.
+  importc, header: "<unistd.h>".}
 
 const
   defaultEndpoint = "https://openrouter.ai/api/v1/chat/completions"
-  systemPrompt = "You are a coding agent. Use the tools to inspect and edit " &
+  systemPrompt* = "You are a coding agent. Use the tools to inspect and edit " &
     "files in the working directory. When the task is done, reply with a " &
     "short summary and no tool call."
   defaultModel = "stealth/ox-alpha"
 
   maxTurns = 20
-  maxRetries = 8           # retries AFTER the first attempt: 9 attempts total
-  maxBackoff = 30          # seconds; backoff is min(2^attempt, 30)
+  maxRetries = 8            # retries AFTER the first attempt: 9 attempts total
+  maxBackoff = 30           # seconds; base delay is min(2^attempt, 30), jittered
   ioTimeoutMs = 180_000
 
-  toolOutputLimit = 30_000 # bytes of tool output relayed to the model
-  logArgLimit = 120        # bytes of tool arguments echoed to the diagnostics log
-  truncSuffix = "...[truncated]"
+  toolOutputLimit* = 30_000 # bytes of tool output relayed to the model
+  logArgLimit = 120         # bytes of tool arguments echoed to the diagnostics log
+  truncSuffix* = "...[truncated]"
+  maxToolCalls = 64         # sanity bound on a streamed tool_call index
 
   # Compaction contract (UPGRADE.md §3, §7, R7.2). Every value here is
   # load-bearing for byte-identical cross-language requests.
-  budget = 120_000 # max total budget-metric bytes per request
-  keepTail = 6 # trailing messages compaction never touches
-  toolKeep = 500 # bytes kept from a compacted result or argument string
+  budget = 120_000          # max total budget-metric bytes per request
+  keepTail = 6              # trailing messages compaction never touches
+  toolKeep = 500            # bytes kept from a compacted result or argument string
   marker = "[compacted: earlier turns removed]"
   compactMark = "...[compacted]"
 
@@ -65,6 +71,10 @@ type
 
   # How one request attempt was classified.
   Outcome* = enum okReply, retry, fail
+
+  Config* = object
+    endpoint*, key*, model*: string
+    stream*: bool
 
 # ---- JSON (de)serialization ----
 
@@ -103,7 +113,7 @@ proc parseAssistant(msg: JsonNode): Message =
 proc stringParam(desc: string): JsonNode =
   %*{"type": "string", "description": desc}
 
-proc buildTools(): JsonNode =
+proc buildTools*(): JsonNode =
   ## The four tool schemas, byte-for-byte the contract in bench/spec/tools.json.
   ## Built fresh per agent so fleet threads never share a mutable node.
   %*[
@@ -137,8 +147,10 @@ proc buildTools(): JsonNode =
           "new_string": stringParam("replacement text")},
         "required": ["path", "old_string", "new_string"]}}}]
 
-proc requestBody(model: string, msgs: seq[Message], tools: JsonNode,
-                 stream: bool): string =
+proc requestBody*(model: string, msgs: seq[Message], tools: JsonNode,
+                  stream: bool): string =
+  ## The compact request body. Top-level keys are exactly model/messages/tools;
+  ## "stream": true is added only under --stream (R9).
   var arr = newJArray()
   for m in msgs:
     arr.add toWire(m)
@@ -149,7 +161,7 @@ proc requestBody(model: string, msgs: seq[Message], tools: JsonNode,
 
 # ---- small helpers ----
 
-proc truncTo(s: string, limit: int, suffix: string): string =
+proc truncTo*(s: string, limit: int, suffix: string): string =
   ## First `limit` bytes of s plus `suffix` when it had to cut; s unchanged
   ## otherwise. Byte-exact, since the conformance profile pins these lengths.
   if s.len > limit: s[0 ..< limit] & suffix
@@ -168,12 +180,6 @@ proc pathEscapes(path: string): bool =
       return true
   false
 
-proc childEnv(): cstringArray =
-  var pairs: seq[string]
-  for key, val in envPairs():
-    pairs.add(key & "=" & val)
-  allocCStringArray(pairs)
-
 proc runBash(cwd, cmd: string): string =
   ## Runs cmd via `bash -c` in cwd, returning combined stdout+stderr; a nonzero
   ## exit is reported in-band with an "exit error:" prefix so the model sees it.
@@ -183,8 +189,13 @@ proc runBash(cwd, cmd: string): string =
   ## allocator lock another thread was holding at spawn time (a plain fork under
   ## threads can deadlock the child that way). posix_spawn has no working-dir
   ## step, so the spawned shell cd's into cwd itself before running the command.
+  ##
+  ## The pipe is created close-on-exec so a child another fleet thread spawns
+  ## concurrently cannot inherit this pipe's write end; if it could, this
+  ## reader would see no EOF until that unrelated child exited too. The dup2
+  ## actions onto fds 1 and 2 clear the flag on the copies the child keeps.
   var fds: array[2, cint]
-  if pipe(fds) != 0:
+  if pipe2(fds, O_CLOEXEC) != 0:
     return "error: pipe failed"
   var actions: Tposix_spawn_file_actions
   var attr: Tposix_spawnattr
@@ -192,33 +203,32 @@ proc runBash(cwd, cmd: string): string =
   discard posix_spawnattr_init(attr)
   discard posix_spawn_file_actions_adddup2(actions, fds[1], 1)
   discard posix_spawn_file_actions_adddup2(actions, fds[1], 2)
-  discard posix_spawn_file_actions_addclose(actions, fds[0])
-  discard posix_spawn_file_actions_addclose(actions, fds[1])
   var argv = allocCStringArray(
     ["bash", "-c", "cd \"$1\" || exit 127; exec bash -c \"$2\"", "bash", cwd, cmd])
-  var env = childEnv()
   var pid: Pid
-  let rc = posix_spawnp(pid, "bash", actions, attr, argv, env)
+  let rc = posix_spawnp(pid, "bash", actions, attr, argv, environ)
   discard posix_spawn_file_actions_destroy(actions)
   discard posix_spawnattr_destroy(attr)
   deallocCStringArray(argv)
   discard close(fds[1]) # parent keeps only the read end
   if rc != 0:
-    deallocCStringArray(env)
     discard close(fds[0])
     return "error: spawn failed"
   var output = ""
   var buf: array[8192, char]
   while true:
     let n = read(fds[0], addr buf[0], buf.len)
-    if n <= 0: break
+    if n < 0 and errno == EINTR:
+      continue
+    if n <= 0:
+      break
     let start = output.len
     output.setLen(start + n)
     copyMem(addr output[start], addr buf[0], n)
   discard close(fds[0])
-  deallocCStringArray(env)
   var status: cint
-  discard waitpid(pid, status, 0)
+  while waitpid(pid, status, 0) < 0 and errno == EINTR:
+    discard
   let code = if WIFEXITED(status): WEXITSTATUS(status).int
              else: 128 + WTERMSIG(status).int
   if code != 0:
@@ -371,6 +381,8 @@ proc assembleSSE*(body: string, msg: var Message): (Outcome, string) =
     if deltaCalls != nil and deltaCalls.kind == JArray:
       for d in deltaCalls:
         let idx = d{"index"}.getInt()
+        if idx < 0 or idx >= maxToolCalls: # bounds the seq a bad index grows
+          return (retry, "decode: bad tool_call index " & $idx)
         while calls.len <= idx:
           calls.add ToolCall(kind: "function")
         if d{"id"}.getStr("").len > 0: calls[idx].id = d{"id"}.getStr
@@ -385,7 +397,7 @@ proc assembleSSE*(body: string, msg: var Message): (Outcome, string) =
 
 # ---- API client ----
 
-proc classifyJson(raw: string, msg: var Message): (Outcome, string) =
+proc classifyJson*(raw: string, msg: var Message): (Outcome, string) =
   ## Classifies a non-streaming reply. Undecodable bodies retry; a body-level
   ## api error retries only on 429; anything else is the assistant reply.
   let resp = try: parseJson(raw)
@@ -400,50 +412,55 @@ proc classifyJson(raw: string, msg: var Message): (Outcome, string) =
   msg = parseAssistant(choices[0]{"message"})
   (okReply, "")
 
-proc attempt(endpoint, key, body: string, stream: bool,
-             msg: var Message): (Outcome, string) =
+proc attempt(cfg: Config, body: string, msg: var Message): (Outcome, string) =
   ## One request attempt over a fresh connection (closed on return, as the
   ## contract's per-request framing expects). Transport errors, HTTP 429/5xx
   ## and decode failures are retryable; a non-429 api error is permanent.
   let headers = newHttpHeaders({
-    "Authorization": "Bearer " & key, "Content-Type": "application/json"})
+    "Authorization": "Bearer " & cfg.key, "Content-Type": "application/json"})
   let client = newHttpClient(timeout = ioTimeoutMs)
   defer: client.close()
   var resp: Response
   try:
-    resp = client.request(endpoint, HttpPost, body, headers)
+    resp = client.request(cfg.endpoint, HttpPost, body, headers)
   except CatchableError as e:
     return (retry, "network error: " & e.msg)
   let code = resp.code.int
   if code == 429 or code >= 500:
     return (retry, "http " & $code)
-  if stream:
+  if cfg.stream:
     assembleSSE(resp.body, msg)
   else:
     classifyJson(resp.body, msg)
 
-proc backoff(attemptNo: int) =
-  sleep(min(1 shl attemptNo, maxBackoff) * 1000)
+proc backoffMs*(attemptNo: int, rng: var Rand): int =
+  ## R7.3 full jitter: with base = min(2^attempt, maxBackoff) seconds, sleep
+  ## base/2 + rand(0..base/2), so a fleet rate-limited together does not retry
+  ## in lockstep. rng is per agent, so slots never share a sequence.
+  let base = min(1 shl attemptNo, maxBackoff) * 1000
+  base div 2 + rng.rand(base div 2)
 
-proc callModel(endpoint, key, body: string, stream: bool): (bool, Message) =
-  ## Runs one request with the full retry budget and capped exponential
-  ## backoff. R7.4: no sleep after the final attempt.
+proc callModel(cfg: Config, body: string, logF: File,
+               rng: var Rand): (bool, Message) =
+  ## Runs one request with the full retry budget and capped jittered backoff,
+  ## logging why each attempt failed. R7.4: no sleep after the final attempt.
   var msg: Message
   for a in 0 .. maxRetries:
-    let (outcome, _) = attempt(endpoint, key, body, stream, msg)
+    let (outcome, reason) = attempt(cfg, body, msg)
     case outcome
-    of okReply: return (true, msg)
-    of fail: return (false, msg)
+    of okReply:
+      return (true, msg)
+    of fail:
+      logF.writeLine("failed: " & reason)
+      return (false, msg)
     of retry:
-      if a < maxRetries:
-        backoff(a)
-  (false, msg)
+      if a == maxRetries:
+        logF.writeLine("failed: " & reason & " (retries exhausted)")
+        return (false, msg)
+      logF.writeLine("retry " & $(a + 1) & "/" & $maxRetries & ": " & reason)
+      sleep(backoffMs(a, rng))
 
 # ---- the agent loop ----
-
-type Config = object
-  endpoint, key, model: string
-  stream: bool
 
 proc runAgent(cfg: Config, cwd, prompt: string, outF, logF: File): int =
   ## Runs one conversation in cwd. The final answer goes to outF, diagnostics
@@ -452,13 +469,17 @@ proc runAgent(cfg: Config, cwd, prompt: string, outF, logF: File): int =
     Message(role: "system", content: systemPrompt),
     Message(role: "user", content: prompt)]
   let tools = buildTools()
+  # Per-agent jitter seed: wall clock mixed with the thread id, so fleet slots
+  # started in the same instant still diverge. initRand rejects a zero seed.
+  let now = getTime()
+  var rng = initRand((now.toUnix * 1_000_000_000 + now.nanosecond) xor
+                     int64(getThreadId()) or 1)
 
-  for turn in 0 ..< maxTurns:
+  for _ in 0 ..< maxTurns:
     msgs = compact(msgs)
     let body = requestBody(cfg.model, msgs, tools, cfg.stream)
-    let (ok, reply) = callModel(cfg.endpoint, cfg.key, body, cfg.stream)
+    let (ok, reply) = callModel(cfg, body, logF, rng)
     if not ok:
-      logF.writeLine("failed")
       return 1
     msgs.add reply
 
@@ -483,32 +504,49 @@ type FleetSlot = object
   dir: string
   code: int
 
-proc fleetThread(slot: ptr FleetSlot) {.thread.} =
-  ## One fleet slot: its own workdir and agent.log carry both the answer and
-  ## diagnostics; the exit code lands in <dir>/exit. A failure in one slot is
-  ## isolated to that slot, never the whole fleet (R7.6).
-  slot.code = 1
-  try:
-    createDir(slot.dir)
-    let log = open(slot.dir / "agent.log", fmWrite)
-    slot.code = runAgent(slot.cfg, slot.dir, slot.prompt, log, log)
-    log.close()
-  except CatchableError as e:
-    stderr.writeLine(slot.dir & ": " & e.msg)
+proc writeExit(slot: ptr FleetSlot) =
   try:
     writeFile(slot.dir / "exit", $slot.code & "\n")
   except CatchableError:
     discard
 
+proc fleetThread(slot: ptr FleetSlot) {.thread.} =
+  ## One fleet slot: its own workdir and agent.log carry both the answer and
+  ## diagnostics; the exit code lands in <dir>/exit. Any failure in one slot —
+  ## even a defect, which the thread runtime would otherwise turn into a
+  ## whole-process abort — is isolated to that slot (R7.6).
+  slot.code = 1
+  try:
+    createDir(slot.dir)
+    let log = open(slot.dir / "agent.log", fmWrite)
+    try:
+      slot.code = runAgent(slot.cfg, slot.dir, slot.prompt, log, log)
+    finally:
+      log.close()
+  except Exception as e:
+    stderr.writeLine(slot.dir & ": " & e.msg)
+  writeExit(slot)
+
 proc runFleet(cfg: Config, prompt: string, n: int, dir: string): int =
+  ## Starts one thread per slot and waits for all of them. A slot whose thread
+  ## cannot be created fails alone: it records exit 1 and is never joined.
   createDir(dir)
   var slots = newSeq[FleetSlot](n)
   var threads = newSeq[Thread[ptr FleetSlot]](n)
+  var started = newSeq[bool](n)
   for i in 0 ..< n:
     slots[i] = FleetSlot(cfg: cfg, prompt: prompt, dir: dir / ("a" & $(i + 1)))
   for i in 0 ..< n:
-    createThread(threads[i], fleetThread, addr slots[i])
-  joinThreads(threads)
+    try:
+      createThread(threads[i], fleetThread, addr slots[i])
+      started[i] = true
+    except CatchableError as e:
+      stderr.writeLine(slots[i].dir & ": cannot start thread: " & e.msg)
+      slots[i].code = 1
+      writeExit(addr slots[i])
+  for i in 0 ..< n:
+    if started[i]:
+      joinThread(threads[i])
   result = 0
   for s in slots:
     if s.code != 0:
@@ -516,12 +554,18 @@ proc runFleet(cfg: Config, prompt: string, n: int, dir: string): int =
 
 # ---- entry point ----
 
+proc usage(reason: string) =
+  stderr.writeLine("minagent-nim: " & reason)
+  stderr.writeLine("usage: minagent-nim [-C DIR] [-m MODEL] [--stream] PROMPT...")
+  stderr.writeLine("       minagent-nim [-m MODEL] [--stream] --fleet N FLEETDIR PROMPT...")
+  quit(1)
+
 proc main() =
   # Cap glibc arenas before any worker thread allocates: one shared arena keeps
   # a large fleet's per-thread allocator footprint flat (the lock contention is
   # irrelevant to these short, I/O-bound bursts). Overridable via the standard
   # MALLOC_ARENA_MAX environment variable, which glibc still honors.
-  if getEnv("MALLOC_ARENA_MAX").len == 0:
+  if not existsEnv("MALLOC_ARENA_MAX"):
     discard mallopt(M_ARENA_MAX, 1)
 
   var cwd = "."
@@ -533,7 +577,10 @@ proc main() =
   let params = commandLineParams()
   var i = 0
   while i < params.len:
-    case params[i]
+    let flag = params[i]
+    if flag in ["-C", "-m", "--fleet"] and i + 1 >= params.len:
+      usage(flag & " needs a value")
+    case flag
     of "-C":
       inc i; cwd = params[i]
     of "-m":
@@ -541,7 +588,11 @@ proc main() =
     of "--stream":
       stream = true
     of "--fleet":
-      inc i; fleetN = parseInt(params[i])
+      inc i
+      fleetN = try: parseInt(params[i])
+               except ValueError: 0
+      if fleetN < 1:
+        usage("--fleet N must be a positive integer")
     else:
       rest = params[i .. ^1]
       break
@@ -559,10 +610,11 @@ proc main() =
 
   if fleetN > 0:
     if rest.len < 2:
-      stderr.writeLine("--fleet needs <fleetdir> <prompt>")
-      quit(1)
+      usage("--fleet needs <fleetdir> <prompt>")
     quit(runFleet(cfg, rest[1 .. ^1].join(" "), fleetN, rest[0]))
 
+  if rest.len == 0:
+    usage("missing prompt")
   quit(runAgent(cfg, cwd, rest.join(" "), stdout, stderr))
 
 when isMainModule:

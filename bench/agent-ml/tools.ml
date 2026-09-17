@@ -103,48 +103,43 @@ let run_bash ~cwd cmd =
       Printf.sprintf "exit error: signal %d\n%s" n out
 
 let edit ~cwd ~path ~old_string ~new_string =
-  match Util.read_file (cwd // path) with
-  | exception Sys_error e -> "error: " ^ e
-  | text -> (
-      (* non-overlapping match positions, oldest first *)
+  let text = Util.read_file (cwd // path) in
+  match Util.occurrences ~sub:old_string text with
+  | [] -> "error: old_string not found"
+  | [ pos ] ->
       let len = String.length old_string in
-      let hits = ref [] and i = ref 0 in
-      while len > 0 && !i + len <= String.length text do
-        if String.sub text !i len = old_string then (
-          hits := !i :: !hits;
-          i := !i + len)
-        else incr i
-      done;
-      match !hits with
-      | [] -> "error: old_string not found"
-      | [ pos ] ->
-          Util.write_file (cwd // path)
-            (String.sub text 0 pos ^ new_string
-            ^ String.sub text (pos + len) (String.length text - pos - len));
-          "edited " ^ path
-      | many ->
-          Printf.sprintf "error: old_string is not unique (%d matches)"
-            (List.length many))
+      Util.write_file (cwd // path)
+        (String.sub text 0 pos ^ new_string
+        ^ String.sub text (pos + len) (String.length text - pos - len));
+      "edited " ^ path
+  | many ->
+      Printf.sprintf "error: old_string is not unique (%d matches)"
+        (List.length many)
 
+(* every failure a tool can hit — a missing or unreadable file, a directory
+   where a file was expected, a fork that fails — is reported as a result
+   string rather than escaping into the agent loop *)
 let dispatch ~cwd ~name ~args_json =
   match Yojson.Safe.from_string args_json with
   | exception Yojson.Json_error e -> "bad arguments: " ^ e
-  | args -> (
+  | `Assoc _ as args -> (
       let arg key = Util.string_member key args in
-      match of_name name with
-      | Some Bash -> run_bash ~cwd (arg "cmd")
-      | Some Read ->
-          confined (arg "path") (fun path ->
-              try Util.read_file (cwd // path)
-              with Sys_error e -> "error: " ^ e)
-      | Some Write ->
-          confined (arg "path") (fun path ->
-              try
+      try
+        match of_name name with
+        | Some Bash -> run_bash ~cwd (arg "cmd")
+        | Some Read ->
+            confined (arg "path") (fun path -> Util.read_file (cwd // path))
+        | Some Write ->
+            confined (arg "path") (fun path ->
                 Util.write_file (cwd // path) (arg "content");
-                "wrote " ^ path
-              with Sys_error e -> "error: " ^ e)
-      | Some Edit ->
-          confined (arg "path") (fun path ->
-              edit ~cwd ~path ~old_string:(arg "old_string")
-                ~new_string:(arg "new_string"))
-      | None -> "unknown tool " ^ name)
+                "wrote " ^ path)
+        | Some Edit ->
+            confined (arg "path") (fun path ->
+                edit ~cwd ~path ~old_string:(arg "old_string")
+                  ~new_string:(arg "new_string"))
+        | None -> "unknown tool " ^ name
+      with
+      | Sys_error e -> "error: " ^ e
+      | Unix.Unix_error (err, fn, _) ->
+          Printf.sprintf "error: %s: %s" fn (Unix.error_message err))
+  | _ -> "bad arguments: not a JSON object"

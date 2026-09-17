@@ -4,6 +4,7 @@ use "http"
 use "json"
 use "net"
 use "process"
+use "random"
 use "ssl/net"
 use "time"
 
@@ -17,13 +18,22 @@ actor Agent
   Transport and tool callbacks arrive through the classes in
   handlers.pony, which forward into the behaviors below.
 
-  Retries: transport failures, HTTP 429/5xx, undecodable bodies, and
-  API-level 429s back off exponentially (1s, 2s, 4s, ... capped at 30s)
-  up to `_max_retries` times per turn.
+  Retries: transport failures, HTTP 429/5xx, undecodable bodies,
+  API-level 429s, and timed-out requests back off exponentially with
+  full jitter (`Backoff`: 1s, 2s, 4s, ... capped at 30s, each halved
+  and dithered) up to `_max_retries` times per turn; the final failure
+  is reported without a sleep (R7.4).
 
-  A request sequence number (`_seq`) guards against stale callbacks: a
-  late event from an abandoned connection (e.g. a keepalive close racing
-  a retry) is ignored rather than mistaken for the in-flight request.
+  Every request is bounded by a `_wall_secs` deadline, and in `--stream`
+  mode additionally by an `_idle_secs` no-progress guard (R7.5) that the
+  response handler re-arms on every SSE line that advances the stream.
+  Either firing abandons the connection and retries.
+
+  A request sequence number (`_seq`) guards against stale callbacks:
+  the number is retired as soon as a request settles or is abandoned,
+  so a late event from an old connection (a keepalive close racing a
+  retry, a timed-out session, a deadline that fired as the response
+  landed) is ignored rather than mistaken for the in-flight request.
   """
 
   let _env: Env
@@ -36,13 +46,19 @@ actor Agent
   let _err: OutStream
   let _notify: _Completion
   let _timers: Timers = Timers
+  let _rand: Rand
   let _tools: JSONArray
   var _msgs: JSONArray
   var _turn: USize = 0
   let _max_turns: USize = 20
   var _attempt: USize = 0
   let _max_retries: USize = 8
+  let _wall_secs: U64 = 180
+  let _idle_secs: U64 = 30
   var _seq: USize = 0
+  var _client: (HTTPClient | None) = None
+  var _wall: (Timer tag | None) = None
+  var _idle: (Timer tag | None) = None
   embed _pending: Array[(String, String, String)] = _pending.create()
   var _cur_name: String = ""
   var _cur_args: String = ""
@@ -75,6 +91,8 @@ actor Agent
     _out = out
     _err = err
     _notify = notify
+    // seeded per actor, so fleet agents jitter independently (R7.3)
+    _rand = Rand(Time.nanos(), (digestof this).u64())
     _tools = _make_tools()
     _msgs = JSONArray
       .push(
@@ -111,10 +129,11 @@ actor Agent
     Compact the history (F5) and POST it. Also the retry entry point:
     `_RetryNotify` re-invokes this after a backoff, so compaction stays
     idempotent across attempts. A fresh `HTTPClient` per attempt keeps
-    connection state out of the retry logic.
+    connection state out of the retry logic; the previous one, if any,
+    is already disposed.
     """
     _msgs = Compact(_msgs)
-    _seq = _seq + 1
+    _abandon()
     var request = JSONObject
       .update("model", _model)
       .update("messages", _msgs)
@@ -139,7 +158,7 @@ actor Agent
       let client =
         HTTPClient(
           TCPConnectAuth(_env.root),
-          _ResponseHandlerFactory(this, _seq),
+          _ResponseHandlerFactory(this, _seq, _stream),
           consume sslctx
           where pipeline = false)
       let req = Payload.request("POST", url)
@@ -147,15 +166,39 @@ actor Agent
       req("Content-Type") = "application/json"
       req.add_chunk(body)
       client(consume req)?
+      _client = client
+      _wall =
+        _arm(
+          _wall_secs,
+          "timeout: no response within " + _wall_secs.string() + "s")
+      if _stream then _arm_idle() end
     else
       _retry("request setup failed")
     end
+
+  be http_progress(seq: USize) =>
+    """
+    The in-flight stream advanced (R7.5): push the no-progress deadline
+    out again.
+    """
+    if (seq == _seq) and _stream then _arm_idle() end
+
+  be timed_out(seq: USize, reason: String) =>
+    """
+    The wall or no-progress deadline passed with the request still in
+    flight: abandon the connection and retry.
+    """
+    if seq != _seq then return end
+    _abandon()
+    _retry(reason)
 
   be http_failed(seq: USize, reason: String) =>
     """
     A transport-level failure from the response handler; retryable.
     """
-    if seq == _seq then _retry(reason) end
+    if seq != _seq then return end
+    _settle()
+    _retry(reason)
 
   be http_done(seq: USize, status: U16, body: String) =>
     """
@@ -165,6 +208,7 @@ actor Agent
     executing the requested tools.
     """
     if seq != _seq then return end
+    _settle()
     if (status == 429) or (status >= 500) then
       _retry("http " + status.string() + ": " + _trunc(body, 120))
       return
@@ -441,8 +485,9 @@ actor Agent
 
   fun ref _retry(reason: String) =>
     """
-    Schedule a retry with exponential backoff (1s doubling, capped at
-    30s), or give up with exit code 1 once the retry budget is spent.
+    Schedule a retry after a jittered exponential backoff (`Backoff`),
+    or give up with exit code 1 — without sleeping (R7.4) — once the
+    retry budget is spent.
     """
     if _attempt >= _max_retries then
       _err.print("failed: " + reason)
@@ -450,14 +495,62 @@ actor Agent
       _shutdown()
       return
     end
-    let secs = (U64(1) << _attempt.u64()).min(30)
+    let ms = Backoff.delay_ms(_attempt, _rand)
     _attempt = _attempt + 1
-    _timers(Timer(_RetryNotify(this), secs * 1_000_000_000))
+    _timers(Timer(_RetryNotify(this), ms * 1_000_000))
 
-  fun _shutdown() =>
+  fun ref _arm(secs: U64, reason: String): Timer tag =>
     """
-    Release the timer wheel so the runtime can quiesce and exit.
+    Start a one-shot deadline for the in-flight request and return its
+    handle for cancellation.
     """
+    let timer = Timer(_TimeoutNotify(this, _seq, reason), secs * 1_000_000_000)
+    let handle: Timer tag = timer
+    _timers(consume timer)
+    handle
+
+  fun ref _arm_idle() =>
+    """
+    (Re)start the R7.5 no-progress deadline.
+    """
+    match _idle
+    | let t: Timer tag => _timers.cancel(t)
+    end
+    _idle = _arm(_idle_secs, "timeout: stream stalled")
+
+  fun ref _settle() =>
+    """
+    Retire the in-flight request: bump `_seq` so any of its late
+    callbacks (handler events, a deadline already fired) are ignored,
+    cancel its deadlines, and forget its client, whose session the
+    response handler closes itself.
+    """
+    _seq = _seq + 1
+    match _wall
+    | let t: Timer tag => _timers.cancel(t)
+    end
+    match _idle
+    | let t: Timer tag => _timers.cancel(t)
+    end
+    _wall = None
+    _idle = None
+    _client = None
+
+  fun ref _abandon() =>
+    """
+    Close the in-flight request's connection, then retire it.
+    """
+    match _client
+    | let c: HTTPClient => c.dispose()
+    end
+    _settle()
+
+  fun ref _shutdown() =>
+    """
+    Release the timer wheel and any open connection so the runtime can
+    quiesce and exit.
+    """
+    _abandon()
     _timers.dispose()
 
   fun tag _trunc(s: String, n: USize): String =>

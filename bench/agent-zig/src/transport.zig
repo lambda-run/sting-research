@@ -9,12 +9,14 @@ const c = @cImport({
     @cInclude("unistd.h");
 });
 
+/// Receiver for response bytes. `write_fn` returns false to abandon the
+/// response early; the transport then reports `error.PartialResponse`.
 pub const Sink = struct {
     context: *anyopaque,
-    write_fn: *const fn (*anyopaque, []const u8) void,
+    write_fn: *const fn (*anyopaque, []const u8) bool,
 
-    fn write(self: Sink, bytes: []const u8) void {
-        self.write_fn(self.context, bytes);
+    fn write(self: Sink, bytes: []const u8) bool {
+        return self.write_fn(self.context, bytes);
     }
 };
 
@@ -24,6 +26,7 @@ const H2Request = struct {
     sink: Sink,
     status: c_int = 0,
     emitted: bool = false,
+    abandoned: bool = false,
     done: bool = false,
     error_code: u32 = 0,
 
@@ -31,8 +34,14 @@ const H2Request = struct {
         if (self.emitted or self.status == 0) return;
         var buffer: [48]u8 = undefined;
         const header = std.fmt.bufPrint(&buffer, "HTTP/2 {d}\r\n\r\n", .{self.status}) catch return;
-        self.sink.write(header);
         self.emitted = true;
+        self.deliver(header);
+    }
+
+    fn deliver(self: *H2Request, bytes: []const u8) void {
+        if (self.abandoned or self.sink.write(bytes)) return;
+        self.abandoned = true;
+        self.done = true;
     }
 };
 
@@ -173,7 +182,7 @@ pub const Transport = struct {
         const stream_data = c.nghttp2_session_get_stream_user_data(session, stream_id) orelse return 0;
         const request: *H2Request = @ptrCast(@alignCast(stream_data));
         request.emitStatus();
-        request.sink.write(data[0..length]);
+        request.deliver(data[0..length]);
         return 0;
     }
 
@@ -263,8 +272,11 @@ pub const Transport = struct {
                 c.nghttp2_session_send(self.h2_session) != 0)
                 return if (request.emitted) error.PartialResponse else error.H2Read;
         }
+        // Once bytes reached the sink the attempt cannot fall back to HTTP/1.1:
+        // the sink would see two responses spliced together.
+        if (request.abandoned) return error.PartialResponse;
         if (request.error_code != c.NGHTTP2_NO_ERROR or request.status == 0)
-            return error.H2Request;
+            return if (request.emitted) error.PartialResponse else error.H2Request;
     }
 
     fn postH1(self: *Transport, allocator: Allocator, key: []const u8, body: []const u8, sink: Sink) !void {
@@ -286,7 +298,7 @@ pub const Transport = struct {
                 const n = c.read(fd, &buffer, buffer.len);
                 if (n < 0) return error.ReadFailed;
                 if (n == 0) break;
-                sink.write(buffer[0..@intCast(n)]);
+                if (!sink.write(buffer[0..@intCast(n)])) return error.PartialResponse;
             }
             return;
         }
@@ -313,10 +325,13 @@ pub const Transport = struct {
                 break;
             }
             received += @intCast(n);
-            sink.write(buffer[0..@intCast(n)]);
+            if (!sink.write(buffer[0..@intCast(n)])) return error.PartialResponse;
         }
     }
 
+    /// Sends one request. HTTP/2 is tried first over TLS and, if it fails
+    /// before any response byte was delivered, the request is resent over
+    /// HTTP/1.1 and HTTP/2 is not tried again for this transport.
     pub fn post(self: *Transport, allocator: Allocator, key: []const u8, body: []const u8, sink: Sink) !void {
         if (self.prefer_h2) {
             self.postH2(allocator, key, body, sink) catch |err| {
@@ -331,3 +346,25 @@ pub const Transport = struct {
         return self.postH1(allocator, key, body, sink);
     }
 };
+
+const testing = std.testing;
+
+fn expectParsed(url: []const u8, host: []const u8, port: []const u8, path: []const u8, tls: bool) !void {
+    var transport = try Transport.init(testing.allocator, url, true, false);
+    defer transport.deinit();
+    try testing.expectEqualStrings(host, transport.host);
+    try testing.expectEqualStrings(port, transport.port);
+    try testing.expectEqualStrings(path, transport.path);
+    try testing.expectEqual(tls, transport.tls);
+    try testing.expectEqual(tls, transport.prefer_h2);
+}
+
+test "Transport.init parses endpoint URLs and never negotiates h2 without TLS" {
+    try expectParsed("http://127.0.0.1:20123", "127.0.0.1", "20123", "/", false);
+    try expectParsed("http://127.0.0.1:20123/api/v1/chat/completions", "127.0.0.1", "20123", "/api/v1/chat/completions", false);
+    try expectParsed("https://openrouter.ai/api/v1/chat/completions", "openrouter.ai", "443", "/api/v1/chat/completions", true);
+    try expectParsed("http://[::1]:8080/x", "::1", "8080", "/x", false);
+    try testing.expectError(error.InvalidUrl, Transport.init(testing.allocator, "ftp://x", true, false));
+    try testing.expectError(error.InvalidUrl, Transport.init(testing.allocator, "http:///path", true, false));
+    try testing.expectError(error.InvalidUrl, Transport.init(testing.allocator, "http://host:", true, false));
+}

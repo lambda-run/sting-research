@@ -18,6 +18,10 @@ pub fn main(init: std.process.Init) !void {
             index += 1;
             if (index >= args.len) return usage();
             model_override = args[index];
+        } else if (std.mem.eql(u8, value, "--stream")) {
+            // Responses are always consumed as SSE (the profiler and the live
+            // driver rely on it); the flag is accepted so callers that pass it
+            // per the shared CLI contract still run.
         } else if (std.mem.startsWith(u8, value, "-")) {
             return usage();
         } else if (prompt == null) {
@@ -60,6 +64,6 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn usage() error{InvalidArguments} {
-    std.debug.print("usage: agent-zig [-C DIR] [--model NAME] PROMPT\n", .{});
+    std.debug.print("usage: agent-zig [-C DIR] [--model NAME] [--stream] PROMPT\n", .{});
     return error.InvalidArguments;
 }

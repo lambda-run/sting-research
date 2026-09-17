@@ -10,6 +10,11 @@ defmodule Minagent.Session do
   @model "stealth/ox-alpha"
   @system_prompt "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
 
+  @doc false
+  # the exact system-prompt bytes; public so the offline tests can pin them to bench/spec
+  @spec system_prompt() :: String.t()
+  def system_prompt, do: @system_prompt
+
   @doc """
   Run one agent to completion in `cwd`.
 

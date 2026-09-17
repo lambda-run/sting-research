@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ---- F5: compaction ----
@@ -190,11 +191,17 @@ func replay(t *testing.T, bodies []string, codes []int) (*httptest.Server, *int)
 
 const okBody = `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`
 
+// clientFor builds a config pointed at srv with the given retry budget.
+func clientFor(srv *httptest.Server, retries int, stream bool) config {
+	return config{client: srv.Client(), endpoint: srv.URL, key: "k",
+		model: "m", stream: stream, maxTurns: 20, retries: retries, sseIdle: sseIdle}
+}
+
 // Regression (validator scenario V5/body429): an HTTP-200 body-level 429 must
 // not leave a stale r.Error that survives the next attempt's Unmarshal.
 func TestCallBody429ThenSuccess(t *testing.T) {
 	srv, n := replay(t, []string{`{"error":{"message":"rate limited","code":429}}`, okBody}, []int{200, 200})
-	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, false)
+	r, err := clientFor(srv, 3, false).call([]byte("{}"))
 	if err != nil {
 		t.Fatalf("call failed: %v", err)
 	}
@@ -208,7 +215,7 @@ func TestCallBody429ThenSuccess(t *testing.T) {
 
 func TestCallHTTP429ThenSuccess(t *testing.T) {
 	srv, n := replay(t, []string{`slow down`, okBody}, []int{429, 200})
-	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, false)
+	r, err := clientFor(srv, 3, false).call([]byte("{}"))
 	if err != nil || *n != 2 || len(r.Choices) == 0 {
 		t.Fatalf("err=%v requests=%d resp=%+v", err, *n, r)
 	}
@@ -216,12 +223,53 @@ func TestCallHTTP429ThenSuccess(t *testing.T) {
 
 func TestCallFatalAPIErrorDoesNotRetry(t *testing.T) {
 	srv, n := replay(t, []string{`{"error":{"message":"bad key","code":401}}`}, []int{200})
-	_, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, false)
+	_, err := clientFor(srv, 3, false).call([]byte("{}"))
 	if err == nil || !strings.Contains(err.Error(), "api 401") {
 		t.Fatalf("expected api 401 error, got %v", err)
 	}
 	if *n != 1 {
 		t.Fatalf("non-429 api error must not retry, got %d requests", *n)
+	}
+}
+
+// R7.4: the retry budget is exhausted without a trailing sleep. With
+// retries=1 the old loop slept 1s + 2s; now only the 0.5-1s gap between the
+// two attempts remains, so a 2s ceiling separates the behaviors cleanly.
+func TestCallNoSleepAfterLastAttempt(t *testing.T) {
+	srv, n := replay(t, []string{`down`}, []int{500})
+	start := time.Now()
+	_, err := clientFor(srv, 1, false).call([]byte("{}"))
+	if err == nil || !strings.Contains(err.Error(), "http 500") {
+		t.Fatalf("want http 500 error, got %v", err)
+	}
+	if *n != 2 {
+		t.Fatalf("want 2 attempts, got %d", *n)
+	}
+	if el := time.Since(start); el > 2*time.Second {
+		t.Fatalf("slept after the final attempt: %v", el)
+	}
+}
+
+// R7.3: full jitter — never below base/2, never above base, capped at
+// maxBackoff, and not constant across calls.
+func TestBackoffJitterBounds(t *testing.T) {
+	distinct := map[time.Duration]bool{}
+	for attempt, base := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+		for i := 0; i < 200; i++ {
+			d := backoff(attempt)
+			if d < base/2 || d > base {
+				t.Fatalf("attempt %d: delay %v outside [%v, %v]", attempt, d, base/2, base)
+			}
+			distinct[d] = true
+		}
+	}
+	if len(distinct) < 10 {
+		t.Fatalf("backoff is not jittered: %d distinct values", len(distinct))
+	}
+	for _, attempt := range []int{5, 8, 64, 1 << 20} {
+		if d := backoff(attempt); d < maxBackoff/2 || d > maxBackoff {
+			t.Fatalf("attempt %d: delay %v not capped to [%v, %v]", attempt, d, maxBackoff/2, maxBackoff)
+		}
 	}
 }
 
@@ -532,12 +580,56 @@ func TestCallRetriesTruncatedStream(t *testing.T) {
 		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n" +
 		"data: [DONE]\n"
 	srv, n := replay(t, []string{"data: {\"choices\":[{\"delta\":{\"content\":\"cut", sseOK}, []int{200, 200})
-	r, err := call(srv.Client(), srv.URL, "k", []byte("{}"), 3, true)
+	r, err := clientFor(srv, 3, true).call([]byte("{}"))
 	if err != nil || *n != 2 {
 		t.Fatalf("err=%v requests=%d", err, *n)
 	}
 	if r.Choices[0].Message.Content != "ok" {
 		t.Fatalf("bad assembled response: %+v", r)
+	}
+}
+
+// R7.5: a stream that stops making progress is abandoned after sseIdle and
+// retried, well before the 180s wall clock.
+func TestCallAbandonsStalledStream(t *testing.T) {
+	release := make(chan struct{})
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if calls == 1 { // first attempt: one delta, then silence
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"He\"}}]}\n")
+			w.(http.Flusher).Flush()
+			<-release
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\ndata: [DONE]\n")
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) }) // runs before srv.Close: unblocks the handler
+	cfg := clientFor(srv, 1, true)
+	cfg.sseIdle = 200 * time.Millisecond
+	start := time.Now()
+	r, err := cfg.call([]byte("{}"))
+	if err != nil || r.Choices[0].Message.Content != "ok" {
+		t.Fatalf("err=%v resp=%+v", err, r)
+	}
+	if calls != 2 {
+		t.Fatalf("want a retry after the stall, got %d calls", calls)
+	}
+	if el := time.Since(start); el > 5*time.Second {
+		t.Fatalf("stall guard did not fire promptly: %v", el)
+	}
+}
+
+// The idle guard reports the stall rather than a bare closed-body error.
+func TestIdleReaderReportsStall(t *testing.T) {
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { pw.Close() })
+	r := newIdleReader(pr, 50*time.Millisecond)
+	_, err := r.Read(make([]byte, 8))
+	if err == nil || !strings.Contains(err.Error(), "stream stalled") {
+		t.Fatalf("want stall error, got %v", err)
 	}
 }
 
@@ -574,9 +666,7 @@ func TestFleetRunsAgentsInProcess(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
-	cfg := config{client: srv.Client(), endpoint: srv.URL, key: "k",
-		model: "m", maxTurns: 20, retries: 0}
-	if code := runFleet(cfg, 3, dir, "task"); code != 0 {
+	if code := runFleet(clientFor(srv, 0, false), 3, dir, "task"); code != 0 {
 		t.Fatalf("fleet exit = %d", code)
 	}
 	for i := 1; i <= 3; i++ {

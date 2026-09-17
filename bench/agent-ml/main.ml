@@ -1,7 +1,7 @@
 (* minimal: an agent is HTTP + tool calling + JSON — this is that claim in
    OCaml, against the bench contract (spec/, UPGRADE.md). yojson for JSON,
    ocurl (libcurl) for HTTP/TLS; the testable core (tool dispatch, compaction,
-   SSE assembly, message helpers) lives in the [agent] library.
+   SSE assembly, message helpers, retry policy) lives in the [agent] library.
 
    §12: [--stream] switches the transport to SSE (assembled back into the
    non-streaming response shape, so everything downstream is unchanged);
@@ -18,6 +18,9 @@ let system_prompt =
    working directory. When the task is done, reply with a short summary and no \
    tool call."
 
+(* R7.5: seconds an SSE reply may go without a data: line before the attempt
+   is abandoned, well inside the 180s wall *)
+let sse_idle = 30.
 let preview s = Util.truncate ~max:120 s
 
 (* everything shared by all agents in the process *)
@@ -30,11 +33,25 @@ type config = {
   stream : bool;
 }
 
-(* ---- http: one handle and response buffer per agent (thread) ---- *)
+(* ---- http: one handle, buffer and jitter source per agent (thread) ---- *)
 
-type http = { handle : Curl.t; buf : Buffer.t }
+type http = {
+  handle : Curl.t;
+  buf : Buffer.t;
+  rng : Random.State.t;
+  mutable last_data : float;  (** when the last SSE data: line arrived *)
+}
 
-let http_post { handle = c; buf } ~url ~headers ~body =
+let new_http () =
+  {
+    handle = Curl.init ();
+    buf = Buffer.create 16384;
+    rng = Random.State.make_self_init ();
+    last_data = 0.;
+  }
+
+let http_post http ~stream ~url ~headers ~body =
+  let c = http.handle in
   Curl.reset c;
   Curl.set_url c url;
   Curl.set_post c true;
@@ -42,17 +59,32 @@ let http_post { handle = c; buf } ~url ~headers ~body =
   Curl.set_postfieldsize c (String.length body);
   Curl.set_httpheader c headers;
   Curl.set_timeout c 180;
-  Curl.set_writefunction c (fun s ->
-      Buffer.add_string buf s;
-      String.length s);
-  Curl.perform c;
-  let response = Buffer.contents buf in
-  (* reset, not clear: drop the buffer's capacity, which otherwise stays at
-     the largest response ever seen *)
-  Buffer.reset buf;
+  (* timeouts in a threaded process must not be signal-driven *)
+  Curl.set_nosignal c true;
+  Curl.set_writefunction c (fun chunk ->
+      if stream && Util.occurrences ~sub:"data:" chunk <> [] then
+        http.last_data <- Unix.gettimeofday ();
+      Buffer.add_string http.buf chunk;
+      String.length chunk);
+  if stream then (
+    (* the transfer callback fires about once a second even while nothing
+       arrives; returning true aborts the transfer, which surfaces as a
+       [CurlException] and takes the retry path *)
+    http.last_data <- Unix.gettimeofday ();
+    Curl.set_noprogress c false;
+    Curl.set_xferinfofunction c (fun _ _ _ _ ->
+        Unix.gettimeofday () -. http.last_data > sse_idle));
+  (* the buffer is reset even when perform raises, so a partial body never
+     leaks into the next attempt; reset, not clear, also drops the capacity,
+     which otherwise stays at the largest response ever seen *)
+  let response =
+    Fun.protect
+      ~finally:(fun () -> Buffer.reset http.buf)
+      (fun () ->
+        Curl.perform c;
+        Buffer.contents http.buf)
+  in
   (Curl.get_responsecode c, response)
-
-let backoff attempt = Unix.sleep (min (1 lsl attempt) 30)
 
 (* one round of the retry loop *)
 type attempt_outcome =
@@ -62,7 +94,7 @@ type attempt_outcome =
 
 let attempt_request cfg http ~body =
   match
-    http_post http ~url:cfg.url
+    http_post http ~stream:cfg.stream ~url:cfg.url
       ~headers:
         [ "Authorization: Bearer " ^ cfg.key; "Content-Type: application/json" ]
       ~body
@@ -81,37 +113,34 @@ let attempt_request cfg http ~body =
       match parsed with
       | Error e -> Retry e
       | Ok decoded -> (
-          match Yojson.Safe.Util.member "error" decoded with
+          match Util.member "error" decoded with
           | `Null -> Done decoded
           | err ->
               let code =
-                match Yojson.Safe.Util.member "code" err with
-                | `Int i -> i
-                | _ -> 0
+                match Util.member "code" err with `Int i -> i | _ -> 0
               in
               let text =
-                match Yojson.Safe.Util.member "message" err with
+                match Util.member "message" err with
                 | `String s -> s
                 | v -> Yojson.Safe.to_string v
               in
               let described = Printf.sprintf "api %d: %s" code text in
               if code = 429 then Retry described else Fail described))
 
-(* retry transient failures with exponential backoff, per the agent contract:
-   attempts 0..retries, sleep min(2^attempt, 30)s between them *)
+(* retry transient failures per the agent contract: attempts 0..retries with
+   jittered exponential backoff between them (R7.3), and no sleep after the
+   last one (R7.4) *)
 let request_with_retries cfg http ~body =
-  let rec go attempt last_err =
-    if attempt > cfg.retries then
-      Error (Option.value last_err ~default:"failed")
-    else
-      match attempt_request cfg http ~body with
-      | Done decoded -> Ok decoded
-      | Fail err -> Error err
-      | Retry err ->
-          backoff attempt;
-          go (attempt + 1) (Some err)
+  let rec go attempt =
+    match attempt_request cfg http ~body with
+    | Done decoded -> Ok decoded
+    | Fail err -> Error err
+    | Retry err when attempt >= cfg.retries -> Error err
+    | Retry _ ->
+        Unix.sleepf (Util.backoff_delay http.rng ~attempt);
+        go (attempt + 1)
   in
-  go 0 None
+  go 0
 
 (* ---- one agent ---- *)
 
@@ -120,10 +149,9 @@ let request_with_retries cfg http ~body =
    the typed form. A reply too malformed to type reads as an empty assistant
    message, matching the wire rule that absent and empty are alike. *)
 let reply_of_response decoded =
-  match Yojson.Safe.Util.member "choices" decoded with
+  match Util.member "choices" decoded with
   | `List (first :: _) -> (
-      let m = Yojson.Safe.Util.member "message" first in
-      match Message.t_of_yojson m with
+      match Message.t_of_yojson (Util.member "message" first) with
       | reply -> Some reply
       | exception _ -> Some (Message.assistant ~content:None ~tool_calls:None))
   | _ -> None
@@ -140,7 +168,7 @@ let run_tool_call ~cwd ~log (tc : Message.tool_call) : Message.t =
    the final answer, [log] the diagnostics — stdout/stderr in single mode,
    both agent.log in fleet mode. *)
 let run_agent cfg ~cwd ~prompt ~out ~log =
-  let http = { handle = Curl.init (); buf = Buffer.create 16384 } in
+  let http = new_http () in
   Fun.protect ~finally:(fun () -> Curl.cleanup http.handle) @@ fun () ->
   let die msg =
     Printf.fprintf log "%s\n%!" msg;
@@ -238,6 +266,10 @@ let run_fleet cfg n dir prompt =
 
 (* ---- cli ---- *)
 
+(* an environment variable set to the empty string counts as unset *)
+let env_nonempty name =
+  match Sys.getenv_opt name with Some v when v <> "" -> Some v | _ -> None
+
 let () =
   (* footprint: shrink the 2MB default minor heap to 256KB and cut major-heap
      slack from 120% to 40% of the live set — the agent spends its life waiting
@@ -261,15 +293,15 @@ let () =
     (fun w -> words := w :: !words)
     "minagent-ml [-C dir] [-m model] [--stream] [--fleet N <dir>] prompt...";
   let key =
-    match Sys.getenv_opt "OPENROUTER_API_KEY" with
-    | Some k when k <> "" -> k
-    | _ ->
+    match env_nonempty "OPENROUTER_API_KEY" with
+    | Some k -> k
+    | None ->
         prerr_endline "no OPENROUTER_API_KEY";
         exit 1
   in
   let cfg =
     {
-      url = Option.value (Sys.getenv_opt "OPENROUTER_URL") ~default:default_url;
+      url = Option.value (env_nonempty "OPENROUTER_URL") ~default:default_url;
       key;
       model = !model;
       max_turns = !max_turns;

@@ -16,9 +16,7 @@ let assemble raw =
   let finish = ref None in
   let error_body = ref None in
   let feed_call tc =
-    let index =
-      match Yojson.Safe.Util.member "index" tc with `Int i -> i | _ -> 0
-    in
+    let index = match Util.member "index" tc with `Int i -> i | _ -> 0 in
     let entry =
       match Hashtbl.find_opt calls index with
       | Some e -> e
@@ -34,17 +32,13 @@ let assemble raw =
           Hashtbl.add calls index e;
           e
     in
-    (match Yojson.Safe.Util.member "id" tc with
-    | `String s -> entry.id <- s
-    | _ -> ());
-    (match Yojson.Safe.Util.member "type" tc with
-    | `String s -> entry.kind <- s
-    | _ -> ());
-    let fn = Yojson.Safe.Util.member "function" tc in
-    (match Yojson.Safe.Util.member "name" fn with
+    (match Util.member "id" tc with `String s -> entry.id <- s | _ -> ());
+    (match Util.member "type" tc with `String s -> entry.kind <- s | _ -> ());
+    let fn = Util.member "function" tc in
+    (match Util.member "name" fn with
     | `String s -> Buffer.add_string entry.name s
     | _ -> ());
-    match Yojson.Safe.Util.member "arguments" fn with
+    match Util.member "arguments" fn with
     | `String s -> Buffer.add_string entry.args s
     | _ -> ()
   in
@@ -66,26 +60,26 @@ let assemble raw =
     | Some payload -> (
         match Yojson.Safe.from_string payload with
         | exception Yojson.Json_error e -> raise (Bad ("decode: " ^ e))
-        | chunk when Yojson.Safe.Util.member "error" chunk <> `Null ->
+        | chunk when Util.member "error" chunk <> `Null ->
             (* classified exactly like a non-streaming error body *)
             error_body := Some chunk;
             raise Stop
         | chunk -> (
             let choice =
-              match Yojson.Safe.Util.member "choices" chunk with
+              match Util.member "choices" chunk with
               | `List (c :: _) -> c
               | _ -> `Null
             in
-            (match Yojson.Safe.Util.member "finish_reason" choice with
+            (match Util.member "finish_reason" choice with
             | `String f -> finish := Some f
             | _ -> ());
-            let delta = Yojson.Safe.Util.member "delta" choice in
-            (match Yojson.Safe.Util.member "content" delta with
+            let delta = Util.member "delta" choice in
+            (match Util.member "content" delta with
             | `String c ->
                 has_content := true;
                 Buffer.add_string content c
             | _ -> ());
-            match Yojson.Safe.Util.member "tool_calls" delta with
+            match Util.member "tool_calls" delta with
             | `List tcs -> List.iter feed_call tcs
             | _ -> ()))
   in

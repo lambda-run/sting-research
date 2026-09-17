@@ -292,3 +292,47 @@ helpers where the tree must be walked.
 
 Freeze verified: conformance 15/15, canonical R7.2 profile exact match,
 diff vs the shared captures PASS, offline tests 16/16, pony-lint clean.
+
+## Round 13 (2026-09-03): fix/clean pass, behavior and wire frozen
+
+Accuracy notes on the sections above versus the code as it stands now:
+the `[mem]` stderr report and `mem_line.pony` are gone (memory is
+profiled externally by bench/footprint.py); the test binary is
+`bin/test`, not `bin/test-offline`; the package is 11 source files
+(1493 lines) plus 2 test files (602 lines). The live-run numbers and
+friction logs remain historical records of their rounds.
+
+Baseline before this round was already green (clean build, 16/16
+offline tests, 15/15 captures, CONFORMANCE PASS, VALIDATE 22/22, PURE,
+fleet and pathescape probes passing). Defects fixed, none touching the
+wire — all 30 captured request bodies (plain and `--stream`) are
+byte-identical (cmp) to the pre-round binary's:
+
+- **R7.3 jittered backoff**: retries slept exactly 1,2,4,...,30 s, so a
+  fleet that hit 429 together retried in lockstep. New pure
+  `Backoff` (backoff.pony): delay = base/2 + rand(0..=base/2) in ms,
+  generator seeded per agent actor from the clock and `digestof this`.
+- **No request timeout at all**: a server that accepted the POST and
+  never answered hung the agent forever (and, in fleet mode, the
+  process). Every request now carries a 180 s wall deadline, and
+  `--stream` additionally an R7.5 30 s no-progress guard that the
+  response handler re-arms only on SSE lines that advance the stream
+  (`Sse.advances`: finish_reason, content, tool-call delta, error —
+  comments, keepalives, empty deltas, `[DONE]` do not count). A fired
+  deadline disposes the HTTPClient and takes the normal retry path.
+  Verified against a stalling mock: SSE keepalive-only stream retried
+  at +31 s; header-less silence retried at the wall.
+- **Stale-callback window**: `_seq` is now retired the moment a request
+  settles, so a deadline that fired in the same instant the response
+  landed cannot trigger a spurious retry during tool execution.
+- **CLI**: `--fleet` with a non-numeric or zero N, or `-C`/`-m`/
+  `--fleet` as the last argument, silently fell back to single mode or
+  swallowed the flag into the prompt; all are usage errors (exit 1).
+- Docstrings: package and test-package docs listed only Compact/Edit;
+  now list every pure primitive and both CLI shapes.
+
+Offline tests 16 -> 18 (Sse.advances line classes; Backoff bounds,
+never-zero, cap at 30 s, decorrelated seeds). pony-lint clean. LOC
+1287 -> 1493 (backoff 24, agent +103 mostly deadline plumbing and
+docstrings, handlers +45, sse +30). Binary 721 KB -> 736 KB. Solo PSS
+(footprint.py, one run) 4.8 MB.

@@ -11,17 +11,18 @@
 //! `<fleetdir>/a1..aN`, per-agent `exit` + `agent.log`), all sharing one
 //! keep-alive connection pool to the endpoint.
 //!
-//! §10 streaming: `--stream` (default off) requests SSE responses and
+//! §12 streaming: `--stream` (default off) requests SSE responses and
 //! reassembles the deltas into the non-streaming message shape, so the rest
 //! of the agent — and the bytes of every subsequent request — is unchanged.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use std::{env, fs, process::Command, thread};
+use std::{env, fs, thread};
 
 const DEFAULT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL: &str = "stealth/ox-alpha";
@@ -90,11 +91,20 @@ struct FunctionCall {
 struct Request<'a> {
     messages: &'a [Msg],
     model: &'a str,
-    /// §10: present (as `true`) only with `--stream`; skipped otherwise so the
+    /// §12: present (as `true`) only with `--stream`; skipped otherwise so the
     /// non-streaming request bytes stay the frozen conformance baseline.
     #[serde(skip_serializing_if = "Option::is_none")]
     stream: Option<bool>,
     tools: &'a Value,
+}
+
+/// Providers emit `null` for absent arrays and objects as readily as they
+/// omit the key; both must read as the default rather than as a decode
+/// failure that burns the whole retry budget.
+fn null_as_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(
+    d: D,
+) -> Result<T, D::Error> {
+    Option::deserialize(d).map(Option::unwrap_or_default)
 }
 
 /// A chat-completions response — deserialized directly (non-streaming) or
@@ -102,7 +112,7 @@ struct Request<'a> {
 /// ignored; an error object arrives as `error`.
 #[derive(Deserialize)]
 struct Response {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     choices: Vec<Choice>,
     #[serde(default)]
     error: Option<ApiError>,
@@ -112,7 +122,7 @@ struct Response {
 struct Choice {
     message: Msg,
     #[serde(default)]
-    #[allow(dead_code)] // wire field; acted on only in tests
+    #[cfg_attr(not(test), allow(dead_code))] // wire field; asserted on only in tests
     finish_reason: Option<String>,
 }
 
@@ -136,7 +146,7 @@ impl Response {
 /// keys with [`ToolCall`] but carries partial `delta` fields.
 #[derive(Deserialize)]
 struct StreamChunk {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     choices: Vec<StreamChoice>,
     #[serde(default)]
     error: Option<ApiError>,
@@ -144,7 +154,7 @@ struct StreamChunk {
 
 #[derive(Deserialize)]
 struct StreamChoice {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     delta: Delta,
     #[serde(default)]
     finish_reason: Option<String>,
@@ -154,7 +164,7 @@ struct StreamChoice {
 struct Delta {
     #[serde(default)]
     content: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     tool_calls: Vec<DeltaToolCall>,
 }
 
@@ -166,7 +176,7 @@ struct DeltaToolCall {
     id: Option<String>,
     #[serde(rename = "type", default)]
     kind: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     function: DeltaFunction,
 }
 
@@ -186,7 +196,7 @@ struct Shared {
     key: String,
     model: String,
     tools: Value,
-    /// §10: request SSE responses (`--stream`); default off.
+    /// §12: request SSE responses (`--stream`); default off.
     stream: bool,
 }
 
@@ -274,7 +284,11 @@ fn dispatch(cwd: &Path, name: &str, args_json: &str) -> String {
     match name {
         "bash" => run_bash(cwd, arg("cmd")),
         "read" => match safe_join(cwd, arg("path")) {
-            Ok(p) => fs::read_to_string(p).unwrap_or_else(|e| format!("error: {e}")),
+            // lossy: a binary file is still readable, U+FFFD for bad bytes
+            Ok(p) => fs::read(p).map_or_else(
+                |e| format!("error: {e}"),
+                |b| String::from_utf8_lossy(&b).into_owned(),
+            ),
             Err(e) => e,
         },
         "write" => match safe_join(cwd, arg("path")) {
@@ -292,13 +306,16 @@ fn dispatch(cwd: &Path, name: &str, args_json: &str) -> String {
     }
 }
 
-/// `bash` tool: combined stdout+stderr, prefixed with the exit status on
-/// failure.
+/// `bash` tool: combined stdout+stderr, prefixed with `exit <code>` (or the
+/// signal description) on failure. stdin is /dev/null so a command that
+/// reads it (`cat`, an interactive prompt) hits EOF instead of hanging the
+/// agent on the parent's terminal.
 fn run_bash(cwd: &Path, cmd: &str) -> String {
     match Command::new("bash")
         .arg("-c")
         .arg(cmd)
         .current_dir(cwd)
+        .stdin(Stdio::null())
         .output()
     {
         Ok(o) => {
@@ -307,7 +324,11 @@ fn run_bash(cwd: &Path, cmd: &str) -> String {
             if o.status.success() {
                 s
             } else {
-                format!("exit {}\n{s}", o.status)
+                let status = o
+                    .status
+                    .code()
+                    .map_or_else(|| o.status.to_string(), |c| c.to_string());
+                format!("exit {status}\n{s}")
             }
         }
         Err(e) => format!("error: {e}"),
@@ -412,7 +433,7 @@ fn compact(mut msgs: Vec<Msg>) -> Vec<Msg> {
     msgs
 }
 
-/// §10: accumulate a `text/event-stream` response into the same [`Response`]
+/// §12: accumulate a `text/event-stream` response into the same [`Response`]
 /// a non-streaming call yields, so everything downstream — history,
 /// compaction, tool dispatch, subsequent request bytes — is unchanged.
 ///
@@ -584,14 +605,14 @@ fn one_attempt(shared: &Shared, body: &Request, log: &mut dyn Write) -> Attempt 
 /// seeded from the clock and the thread id; decorrelation, not cryptography.
 fn jittered(base_secs: u64) -> Duration {
     use std::cell::Cell;
-    use std::hash::{Hash, Hasher};
+    use std::hash::{DefaultHasher, Hash, Hasher};
     thread_local! {
         static RNG: Cell<u64> = const { Cell::new(0) };
     }
     let r = RNG.with(|cell| {
         let mut x = cell.get();
         if x == 0 {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
+            let mut h = DefaultHasher::new();
             thread::current().id().hash(&mut h);
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -659,31 +680,38 @@ fn run_agent(
             let _ = writeln!(log, "no choices");
             return 1;
         };
-        let message = choice.message;
+        let mut message = choice.message;
+        message.role = "assistant".into(); // some providers omit it; the echo back must not
 
-        // No tool calls means the model is done: echo the assistant message
-        // back into history (role/content/tool_calls only), print, and stop.
-        let Some(calls) = message.tool_calls.clone() else {
+        // No tool calls (absent, null, or empty) means the model is done: echo
+        // the assistant message back into history (role/content/tool_calls
+        // only), print, and stop.
+        let calls = message.tool_calls.as_deref().unwrap_or_default();
+        if calls.is_empty() {
             let _ = writeln!(out, "{}", message.content.as_deref().unwrap_or(""));
             msgs.push(message);
             return 0;
-        };
-        msgs.push(message);
-        for call in calls {
-            let output = dispatch(cwd, &call.function.name, &call.function.arguments);
-            let _ = writeln!(
-                log,
-                "· {}(...) -> {} bytes",
-                call.function.name,
-                output.len()
-            );
-            msgs.push(Msg {
-                role: "tool".into(),
-                content: Some(cap(output, TOOL_OUTPUT_CAP, "...[truncated]")),
-                tool_call_id: Some(call.id),
-                ..Msg::default()
-            });
         }
+        let results: Vec<Msg> = calls
+            .iter()
+            .map(|call| {
+                let output = dispatch(cwd, &call.function.name, &call.function.arguments);
+                let _ = writeln!(
+                    log,
+                    "· {}(...) -> {} bytes",
+                    call.function.name,
+                    output.len()
+                );
+                Msg {
+                    role: "tool".into(),
+                    content: Some(cap(output, TOOL_OUTPUT_CAP, "...[truncated]")),
+                    tool_call_id: Some(call.id.clone()),
+                    ..Msg::default()
+                }
+            })
+            .collect();
+        msgs.push(message);
+        msgs.extend(results);
     }
     let _ = writeln!(log, "turn limit");
     1
@@ -701,6 +729,7 @@ fn run_fleet(shared: &Shared, n: usize, dir: &Path, prompt: &str) -> i32 {
         // under panic=abort that wrapper cannot fire (any panic still aborts
         // the process) — it provides isolation only in unwinding builds, and
         // no panic reachable from untrusted input is known (see red-team §6).
+        // The collect is deliberate: spawn every agent before joining any.
         let handles: Vec<Result<_, i32>> = (1..=n)
             .map(|i| {
                 let wd = dir.join(format!("a{i}"));
@@ -735,13 +764,16 @@ fn run_fleet(shared: &Shared, n: usize, dir: &Path, prompt: &str) -> i32 {
 /// Fleet wrapper around one agent: set up its workdir and `agent.log` (both
 /// answer and diagnostics go there), then run it.
 fn fleet_agent(shared: &Shared, wd: &Path, prompt: &str) -> i32 {
-    let log = match fs::create_dir_all(wd).and_then(|()| fs::File::create(wd.join("agent.log"))) {
+    let mut log = match fs::create_dir_all(wd).and_then(|()| fs::File::create(wd.join("agent.log")))
+    {
         Ok(f) => f,
         Err(e) => {
             eprintln!("{}: {e}", wd.display());
             return 1;
         }
     };
+    // Same open file (shared offset), so answer and diagnostics interleave in
+    // write order.
     let mut out = match log.try_clone() {
         Ok(f) => f,
         Err(e) => {
@@ -749,7 +781,6 @@ fn fleet_agent(shared: &Shared, wd: &Path, prompt: &str) -> i32 {
             return 1;
         }
     };
-    let mut log = log;
     run_agent(shared, wd, prompt.to_string(), &mut out, &mut log)
 }
 
@@ -765,8 +796,10 @@ struct Cli {
 /// `[-C dir] [-m model] [--fleet N] [--stream] <fleetdir if --fleet>
 /// prompt...` — flags are recognized only before the first non-flag argument;
 /// everything from there on is the prompt (after the fleet dir, in fleet
-/// mode).
-fn parse_cli() -> Cli {
+/// mode). A usage error is returned as the message to print; it must not
+/// panic, which under the release profile's `panic = "abort"` would be a
+/// SIGABRT and a backtrace instead of an exit status.
+fn parse_cli(mut args: impl Iterator<Item = String>) -> Result<Cli, String> {
     let mut cli = Cli {
         cwd: ".".into(),
         model: DEFAULT_MODEL.into(),
@@ -775,16 +808,16 @@ fn parse_cli() -> Cli {
         fleet_dir: String::new(),
         stream: false,
     };
-    let mut args = env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "-C" => cli.cwd = args.next().expect("-C needs a value"),
-            "-m" => cli.model = args.next().expect("-m needs a value"),
+            "-C" => cli.cwd = args.next().ok_or("-C needs a value")?,
+            "-m" => cli.model = args.next().ok_or("-m needs a value")?,
             "--fleet" => {
                 cli.fleet = Some(
                     args.next()
                         .and_then(|v| v.parse().ok())
-                        .expect("--fleet needs a count"),
+                        .filter(|&n| n > 0)
+                        .ok_or("--fleet needs a count of at least 1")?,
                 );
             }
             "--stream" => cli.stream = true,
@@ -799,12 +832,24 @@ fn parse_cli() -> Cli {
             }
         }
     }
-    cli
+    if cli.fleet.is_some() && (cli.fleet_dir.is_empty() || cli.prompt.is_empty()) {
+        return Err("--fleet needs <fleetdir> <prompt>".into());
+    }
+    Ok(cli)
 }
 
 fn main() {
-    let cli = parse_cli();
-    let key = env::var("OPENROUTER_API_KEY").expect("no OPENROUTER_API_KEY");
+    let cli = parse_cli(env::args().skip(1)).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2);
+    });
+    let Some(key) = env::var("OPENROUTER_API_KEY")
+        .ok()
+        .filter(|k| !k.is_empty())
+    else {
+        eprintln!("no OPENROUTER_API_KEY");
+        std::process::exit(1);
+    };
     let url = env::var("OPENROUTER_URL").unwrap_or_else(|_| DEFAULT_URL.into());
     // §9b: one pooled HTTP client for the whole process. h1 keep-alive: idle
     // connections are parked and reused across every agent's turns.
@@ -854,6 +899,67 @@ mod tests {
             .iter()
             .map(|m| (m.role.clone(), m.content.clone()))
             .collect()
+    }
+
+    /// A fresh, empty scratch directory unique to this test and process.
+    fn scratch(tag: &str) -> PathBuf {
+        let d = env::temp_dir().join(format!("minagent-{tag}-{}", std::process::id()));
+        fs::remove_dir_all(&d).ok();
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A local HTTP server that answers one connection per `(status, body)`
+    /// reply, then hands back every request body it received.
+    fn serve(replies: Vec<(u16, &'static str)>) -> (String, thread::JoinHandle<Vec<String>>) {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = thread::spawn(move || {
+            let mut bodies = Vec::new();
+            for (status, body) in replies {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut raw = Vec::new();
+                let mut chunk = [0_u8; 4096];
+                let head_end = loop {
+                    let n = sock.read(&mut chunk).unwrap();
+                    assert!(n > 0, "client closed before sending headers");
+                    raw.extend_from_slice(&chunk[..n]);
+                    if let Some(i) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&raw[..head_end]).to_ascii_lowercase();
+                let len: usize = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .map_or(0, |v| v.trim().parse().unwrap());
+                let mut req = raw.split_off(head_end);
+                let have = req.len();
+                req.resize(len, 0);
+                sock.read_exact(&mut req[have..]).unwrap();
+                bodies.push(String::from_utf8(req).unwrap());
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(reply.as_bytes()).unwrap();
+            }
+            bodies
+        });
+        (url, handle)
+    }
+
+    fn shared(url: &str) -> Shared {
+        Shared {
+            http: ureq::AgentBuilder::new().build(),
+            url: url.into(),
+            key: "k".into(),
+            model: "m".into(),
+            tools: tools(),
+            stream: false,
+        }
     }
 
     #[test]
@@ -1075,7 +1181,7 @@ mod tests {
     fn file_tools_confined_to_workdir() {
         // red-team #1 (R7.1): ../ and absolute paths must be rejected with a
         // tool error before any filesystem access.
-        let base = std::env::temp_dir().join(format!("minagent-confine-{}", std::process::id()));
+        let base = scratch("confine");
         let wd = base.join("w");
         fs::create_dir_all(&wd).unwrap();
         let werr = dispatch(
@@ -1238,8 +1344,7 @@ mod tests {
 
     #[test]
     fn edit_tool_semantics() {
-        let d = std::env::temp_dir().join(format!("minagent-edit-{}", std::process::id()));
-        fs::create_dir_all(&d).unwrap();
+        let d = scratch("edit");
         fs::write(d.join("f.txt"), "aaa bbb aaa").unwrap();
         let args = |o: &str, n: &str| {
             format!(r#"{{"path":"f.txt","old_string":"{o}","new_string":"{n}"}}"#)
@@ -1260,6 +1365,133 @@ mod tests {
             r#"{"path":"nope.txt","old_string":"a","new_string":"b"}"#
         )
         .starts_with("error: "));
+        fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn bash_tool_reports_exit_status_and_reads_no_stdin() {
+        let d = scratch("bash");
+        assert_eq!(
+            dispatch(&d, "bash", r#"{"cmd":"echo out; echo err >&2; exit 7"}"#),
+            "exit 7\nout\nerr\n"
+        );
+        // stdin is /dev/null: a reader sees EOF instead of hanging the agent
+        assert_eq!(dispatch(&d, "bash", r#"{"cmd":"cat"}"#), "");
+        assert!(dispatch(&d, "bash", r#"{"cmd":"kill -9 $$"}"#).starts_with("exit signal: 9"));
+        fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn read_tool_is_lossy_on_invalid_utf8() {
+        let d = scratch("read");
+        fs::write(d.join("bin"), b"ok\xff\xfeend").unwrap();
+        assert_eq!(
+            dispatch(&d, "read", r#"{"path":"bin"}"#),
+            "ok\u{FFFD}\u{FFFD}end"
+        );
+        fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn decoders_tolerate_null_for_absent_arrays() {
+        let sse = "data: {\"choices\":null}\n\n\
+            data: {\"choices\":[{\"delta\":{\"content\":\"x\",\"tool_calls\":null},\"finish_reason\":null}]}\n\n\
+            data: {\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}\n\n\
+            data: [DONE]\n\n";
+        let r = assemble_sse(sse.as_bytes(), Duration::from_secs(60)).unwrap();
+        assert_eq!(r.choices[0].message.content.as_deref(), Some("x"));
+        let r: Response = serde_json::from_str(r#"{"choices":null,"error":{"code":429}}"#).unwrap();
+        assert!(r.choices.is_empty() && r.is_rate_limited());
+    }
+
+    fn cli(args: &[&str]) -> Result<Cli, String> {
+        parse_cli(args.iter().map(ToString::to_string))
+    }
+
+    #[test]
+    fn cli_parses_both_modes_and_rejects_bad_usage() {
+        let c = cli(&["-C", "d", "--stream", "fix", "the", "bug"]).unwrap();
+        assert_eq!(
+            (c.cwd.as_str(), c.stream, c.fleet, c.prompt.as_str()),
+            ("d", true, None, "fix the bug")
+        );
+        // flags after the first non-flag argument are prompt text
+        let c = cli(&["--fleet", "3", "fd", "go", "-C", "x"]).unwrap();
+        assert_eq!(
+            (c.fleet, c.fleet_dir.as_str(), c.prompt.as_str()),
+            (Some(3), "fd", "go -C x")
+        );
+        assert_eq!(cli(&[]).unwrap().prompt, "");
+        let bad: [&[&str]; 6] = [
+            &["-C"],
+            &["-m"],
+            &["--fleet", "0", "fd", "p"],
+            &["--fleet", "two", "fd", "p"],
+            &["--fleet", "2"],
+            &["--fleet", "2", "fd"],
+        ];
+        for args in bad {
+            assert!(cli(args).is_err(), "{args:?} must be a usage error");
+        }
+    }
+
+    #[test]
+    fn request_retries_5xx_and_fails_fast_on_4xx() {
+        let ok = r#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#;
+        let (url, srv) = serve(vec![(500, "{}"), (200, ok)]);
+        let tools = tools();
+        let msgs = vec![m("user", "u")];
+        let body = Request {
+            messages: &msgs,
+            model: "m",
+            stream: None,
+            tools: &tools,
+        };
+        let mut log = Vec::new();
+        let r = request(&shared(&url), &body, &mut log).unwrap();
+        assert_eq!(r.choices[0].message.content.as_deref(), Some("ok"));
+        let bodies = srv.join().unwrap();
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(bodies[0], bodies[1], "the retry resends the identical body");
+
+        let (url, srv) = serve(vec![(400, r#"{"error":{"message":"bad"}}"#)]);
+        let err = request(&shared(&url), &body, &mut log).err().unwrap();
+        assert!(err.starts_with("failed: http 400: "), "{err}");
+        assert_eq!(srv.join().unwrap().len(), 1, "4xx is fatal, not retried");
+    }
+
+    #[test]
+    fn agent_forces_role_and_stops_on_empty_tool_calls() {
+        let d = scratch("agent");
+        let (url, srv) = serve(vec![
+            // role omitted by the provider; the echo back must say assistant
+            (
+                200,
+                r#"{"choices":[{"message":{"content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"bash","arguments":"{\"cmd\":\"echo hi\"}"}}]}}]}"#,
+            ),
+            // an empty tool_calls array is "done", not a turn without results
+            (
+                200,
+                r#"{"choices":[{"message":{"role":"assistant","content":"all done","tool_calls":[]}}]}"#,
+            ),
+        ]);
+        let (mut out, mut log) = (Vec::new(), Vec::new());
+        let code = run_agent(&shared(&url), &d, "task".into(), &mut out, &mut log);
+        assert_eq!(code, 0);
+        assert_eq!(String::from_utf8(out).unwrap(), "all done\n");
+        let bodies = srv.join().unwrap();
+        assert_eq!(bodies.len(), 2);
+        let second: Value = serde_json::from_str(&bodies[1]).unwrap();
+        let msgs = second["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 4);
+        assert_eq!(msgs[2]["role"], "assistant");
+        assert_eq!(msgs[2]["tool_calls"][0]["id"], "c1");
+        assert_eq!(msgs[3]["role"], "tool");
+        assert_eq!(msgs[3]["tool_call_id"], "c1");
+        assert_eq!(msgs[3]["content"], "hi\n");
+        assert!(String::from_utf8(log)
+            .unwrap()
+            .contains("· bash(...) -> 3 bytes"));
         fs::remove_dir_all(&d).ok();
     }
 }

@@ -5,18 +5,22 @@ use "time"
 class val _ResponseHandlerFactory is HandlerFactory
   """
   Creates a `_ResponseHandler` per HTTP session, carrying the request
-  sequence number so the `Agent` can discard stale callbacks.
+  sequence number so the `Agent` can discard stale callbacks, and
+  whether the response is an SSE stream whose progress must be
+  reported.
   """
 
   let _agent: Agent
   let _seq: USize
+  let _stream: Bool
 
-  new val create(agent: Agent, seq: USize) =>
+  new val create(agent: Agent, seq: USize, stream: Bool) =>
     _agent = agent
     _seq = seq
+    _stream = stream
 
   fun apply(session: HTTPSession): HTTPHandler ref^ =>
-    _ResponseHandler(_agent, _seq, session)
+    _ResponseHandler(_agent, _seq, session, _stream)
 
 class _ResponseHandler is HTTPHandler
   """
@@ -24,19 +28,31 @@ class _ResponseHandler is HTTPHandler
   once — as `http_done` on success or `http_failed` on transport
   failure. Delivery is idempotent via `_done` because the library can
   follow a delivered response with a late `failed(ConnectionClosed)`.
+
+  In stream mode every complete SSE line that advances the stream
+  (`Sse.advances`) is reported as `http_progress`, which feeds the
+  agent's R7.5 no-progress guard.
   """
 
   let _agent: Agent
   let _seq: USize
   let _session: HTTPSession
+  let _stream: Bool
   var _status: U16 = 0
   let _buf: String ref = String
+  var _scanned: USize = 0
   var _done: Bool = false
 
-  new create(agent: Agent, seq: USize, session: HTTPSession) =>
+  new create(
+    agent: Agent,
+    seq: USize,
+    session: HTTPSession,
+    stream: Bool)
+  =>
     _agent = agent
     _seq = seq
     _session = session
+    _stream = stream
 
   fun ref apply(response: Payload val) =>
     """
@@ -53,6 +69,22 @@ class _ResponseHandler is HTTPHandler
 
   fun ref chunk(data: ByteSeq val) =>
     _buf.append(data)
+    if _stream then _report_progress() end
+
+  fun ref _report_progress() =>
+    """
+    Scan the lines completed by the latest chunk and report once if any
+    of them advanced the stream.
+    """
+    var advanced = false
+    while true do
+      let nl =
+        try _buf.find("\n", _scanned.isize())?.usize() else break end
+      let line: String = _buf.substring(_scanned.isize(), nl.isize())
+      _scanned = nl + 1
+      if Sse.advances(line) then advanced = true end
+    end
+    if advanced then _agent.http_progress(_seq) end
 
   fun ref finished() =>
     if not _done then
@@ -139,3 +171,22 @@ class _BashNotify is ProcessNotify
       _reported = true
       _agent.tool_result(_id, out)
     end
+
+class _TimeoutNotify is TimerNotify
+  """
+  One-shot request deadline (wall clock, or the R7.5 no-progress guard):
+  tells the agent which request timed out and why.
+  """
+
+  let _agent: Agent
+  let _seq: USize
+  let _reason: String
+
+  new iso create(agent: Agent, seq: USize, reason: String) =>
+    _agent = agent
+    _seq = seq
+    _reason = reason
+
+  fun ref apply(timer: Timer, count: U64): Bool =>
+    _agent.timed_out(_seq, _reason)
+    false

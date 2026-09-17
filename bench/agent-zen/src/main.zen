@@ -1,122 +1,105 @@
-// main.zen — single-agent entry point for agent-zen.
+// main.zen — entry point for agent-zen.
 //
-// Usage: agent-zen <workdir> <prompt>
-//        agent-zen -C <workdir> <prompt>
-//        agent-zen [-C] <workdir>
-// Env:   OPENAI_API_KEY (OPENROUTER_API_KEY and BAI_API_KEY aliases)
-//        OPENAI_URL (OPENROUTER_URL and BAI_URL aliases)
-//        Default URL: https://api.b.ai/v1/chat/completions
-//        MODEL (default glm-5.3-flash)
-//        REASONING_EFFORT (optional provider-specific value)
-//        ZEN_HTTP2 (set to 0 to force HTTP/1.1)
+// Usage: agent-zen [--stream] [--fleet N] [-C] <workdir> [prompt]
+//
+// The options are the fields of `Cli`, filled by `env.args<Cli>()`: a
+// lowercase field is `--flag` and its SCREAMING variable (the flag wins), a
+// one-letter field is `-C`, an all-uppercase field is its variable and
+// nothing else, and the bare words land in the `str` fields nothing else
+// filled. `--stream` is OFF by default (UPGRADE.md §12): the request then
+// carries no "stream" key and the reply is one JSON document. `--fleet N`
+// runs N agents concurrently in this process under <workdir>/a1..aN. With
+// no prompt the agent is an interactive streaming chat over one persistent
+// model transport (HTTP/2 when available, otherwise HTTP/1.1).
+//
+// The single-agent run writes <workdir>/agent.log and <workdir>/exit; its
+// exit status is 0 for a completed task and 1 for an API failure or the
+// turn limit. Fleet mode exits 0 only when every slot did.
 
 str, String = std.text
-Vec = std.collections
-Alloc, AllocError = std.mem
-FsError = std.env
-Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, ArgMissing, ArgBad = agent
+Alloc = std.mem
+ArgError = std.env
+Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, describe_fault = agent
 
-fault_text = (a: Alloc, fault: Fault) Res<String, AllocError> {
-    fault.match({
-        HttpFault(hf) => hf.match({
-            Status(code)      => a.String("http status {}", code),
-            Transport(reason) => a.String("transport: {}", reason),
-            Api(info)         => a.String("api {}: {}", info.code, info.msg),
-        }),
-        _             => a.String("agent error"),
+USAGE: str = "usage: agent-zen [--stream] [--fleet N] [-C] <workdir> [prompt]"
+
+Cli = {
+    stream ::           bool  = false,
+    fleet ::            usize = 0,
+    C:                  str,
+    prompt:             Res<str>,
+    MODEL ::            str   = DEFAULT_MODEL,
+    REASONING_EFFORT :: str   = "",
+    ZEN_HTTP2 ::        str   = "1",
+    OPENROUTER_API_KEY: Res<str>,
+    OPENAI_API_KEY:     Res<str>,
+    BAI_API_KEY:        Res<str>,
+    OPENROUTER_URL:     Res<str>,
+    OPENAI_URL:         Res<str>,
+    BAI_URL:            Res<str>,
+}
+
+// The provider names are aliases; the first one set wins.
+api_key = (cli: Cli) Res<str> {
+    first_of(cli.OPENROUTER_API_KEY, cli.OPENAI_API_KEY, cli.BAI_API_KEY)
+}
+
+endpoint = (cli: Cli) str {
+    first_of(cli.OPENROUTER_URL, cli.OPENAI_URL, cli.BAI_URL).value_or(DEFAULT_URL)
+}
+
+prefers_h2 = (cli: Cli) bool { !cli.ZEN_HTTP2.eq("0") }
+
+first_of = (a: Res<str>, b: Res<str>, c: Res<str>) Res<str> {
+    a.match({
+        Ok(v) => Ok(v),
+        None  => b.match({ Ok(v) => Ok(v), None => c }),
     })
 }
 
-join_args = (a: Alloc, argv: Vec<str>, start: usize) Res<str, AllocError> {
-    out ::= a.String().try();
-    Range(start, argv.len).loop((h, i) {
-        (i > start).then(() { out.add(' ').try(); });
-        arg = ok_or(argv.get(i), AllocError.OutOfMemory).try();
-        out.add(arg).try();
-    });
-    Ok(out.view())
+// A bad command line prints the usage line and then the reason.
+main = (env: Env) Res<i32, Fault> {
+    env.run().match({
+        Err(ArgError(e)) => {
+            env.out.errorln(USAGE).try();
+            Err(e)
+        },
+        other            => other,
+    })
 }
 
-main = (env: Env) Res<i32, Fault> {
-    (env.argv.len < 2).then(() {
-        env.out.errorln("usage: agent-zen [-C] <workdir> [prompt]").try();
-        Err(ArgMissing(field: "arguments")).try();
-    });
+run = (env: Env) Res<i32, Fault> {
+    cli = env.args<Cli>().try();
+    key = cli.api_key().ok_or(ArgError.Missing("OPENROUTER_API_KEY")).try();
 
-    first = ok_or(env.argv.get(1), AllocError.OutOfMemory).try();
-    dir_at ::= 1;
-    first.eq("-C").then(() { dir_at = 2; });
-    (env.argv.len < dir_at + 1).then(() {
-        env.out.errorln("usage: agent-zen [-C] <workdir> [prompt]").try();
-        Err(ArgMissing(field: "arguments")).try();
-    });
-    cwd = ok_or(env.argv.get(dir_at), AllocError.OutOfMemory).try();
-
-    key_opt = env.var("OPENAI_API_KEY").match({
-        Ok(value) => Ok(value),
-        None      => env.var("OPENROUTER_API_KEY").match({
-            Ok(value) => Ok(value),
-            None      => env.var("BAI_API_KEY"),
-        }),
-    });
-    key_opt.match({
-        Ok(key) => key.is_empty().then(() {
-            env.out.errorln("no API key").try();
-            Err(ArgMissing(field: "API key")).try();
-        }),
-        None    => {
-            env.out.errorln("no API key").try();
-            Err(ArgMissing(field: "API key")).try();
-        },
-    });
-    key = ok_or(key_opt, ArgMissing(field: "API key")).try();
-
-    url = env.var("OPENAI_URL").match({
-        Ok(value) => value,
-        None      => env.var("OPENROUTER_URL").match({
-            Ok(value) => value,
-            None      => env.var("BAI_URL").match({
-                Ok(value) => value,
-                None      => DEFAULT_URL,
-            }),
-        }),
-    });
-
-    model = env.var("MODEL").match({
-        None  => DEFAULT_MODEL,
-        Ok(m) => m,
-    });
-
-    // Keep the provider-neutral wire shape unless the caller explicitly asks
-    // for a reasoning level.
-    reasoning_effort = env.var("REASONING_EFFORT").match({
-        Ok(e) => e,
-        None  => "",
-    });
-    prefer_h2        = env.var("ZEN_HTTP2").match({
-        Ok(v) => !v.eq("0"),
-        None  => true,
-    });
-
+    // One arena for the whole run: history, the transport, and the artifacts.
     alloc ::= env.mem.alloc();
     ag    ::= Agent(
         alloc: alloc,
         env: env,
-        cwd: cwd,
-        url: url,
+        cwd: cli.C,
+        url: cli.endpoint(),
         key: key,
-        model: model,
-        reasoning_effort: reasoning_effort,
-        prefer_h2: prefer_h2
+        model: cli.MODEL,
+        reasoning_effort: cli.REASONING_EFFORT,
+        prefer_h2: cli.prefers_h2(),
+        stream: cli.stream
     );
+    (cli.fleet > 0).match({
+        true  => ag.run_fleet_from(cli),
+        false => ag.run_single(env, alloc, cli),
+    })
+}
 
-    (env.argv.len == dir_at + 1).match({
-        true  => {
-            prefer_h2.ensure(ArgBad(field: "ZEN_HTTP2")).try();
-            ag.run_interactive()
-        },
-        false => {
-            prompt = join_args(env.mem.alloc(), env.argv, dir_at + 1).try();
+run_fleet_from = (ag :: Agent, cli: Cli) Res<i32, Fault> {
+    prompt = cli.prompt.ok_or(ArgError.Missing("prompt")).try();
+    ag.run_fleet(cli.fleet, cli.C, prompt)
+}
+
+run_single = (ag :: Agent, env: Env, alloc: Alloc, cli: Cli) Res<i32, Fault> {
+    cli.prompt.match({
+        None       => ag.run_interactive(),
+        Ok(prompt) => {
             out ::= alloc.String().try();
             log ::= alloc.String().try();
             failed: Res<(), Fault> = Ok(());
@@ -125,19 +108,21 @@ main = (env: Env) Res<i32, Fault> {
                 Ok(c)  => { code = c; },
                 Err(e) => {
                     failed = Err(e);
-                    detail = alloc.fault_text(e).try();
+                    detail = e.describe_fault(alloc).try();
                     log.fmt("{}\n", detail.view()).try();
                     env.out.errorln("{}", detail.view()).try();
                 },
             });
 
-            log_path  = join_path(alloc, cwd, "agent.log").try();
-            exit_path = join_path(alloc, cwd, "exit").try();
+            log_path  = join_path(alloc, cli.C, "agent.log").try();
+            exit_path = join_path(alloc, cli.C, "exit").try();
             env.fs.write(log_path.view(), log.view()).try();
             exit_str = alloc.String("{}\n", code).try();
             env.fs.write(exit_path.view(), exit_str.view()).try();
 
-            env.out.println("{}", out.view()).try();
+            (!out.is_empty()).then(() {
+                env.out.println("{}", out.view()).try();
+            });
             failed.try();
             Ok(code)
         },

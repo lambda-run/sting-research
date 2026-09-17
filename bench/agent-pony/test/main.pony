@@ -1,5 +1,6 @@
 use "pony_test"
 use "json"
+use "random"
 use agent = "../minagent-pony"
 
 actor \nodoc\ Main is TestList
@@ -26,6 +27,8 @@ actor \nodoc\ Main is TestList
     test(_TestSseToolCalls)
     test(_TestSseTruncated)
     test(_TestSseError)
+    test(_TestSseAdvances)
+    test(_TestBackoffJitter)
 
 primitive _Fix
   fun marker(): String => "[compacted: earlier turns removed]"
@@ -513,3 +516,76 @@ class iso _TestSseError is UnitTest
         try JSONNav(v)("error")("code").as_i64()? else 0 end)
     | let e: agent.DecodeError => h.fail("unexpected: " + e.message)
     end
+
+class iso _TestSseAdvances is UnitTest
+  fun name(): String => "sse/r75-line-advances-stream"
+
+  fun apply(h: TestHelper) =>
+    // progress: finish_reason, content, a tool-call delta, an error event
+    h.assert_true(
+      agent.Sse.advances(
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"))
+    h.assert_true(
+      agent.Sse.advances(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}," +
+        "\"finish_reason\":null}]}\r"))
+    h.assert_true(
+      agent.Sse.advances(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0," +
+        "\"function\":{\"arguments\":\"{\"}}]},\"finish_reason\":null}]}"))
+    h.assert_true(
+      agent.Sse.advances("data: {\"error\":{\"message\":\"x\",\"code\":500}}"))
+    // no progress: keepalive comment, blank line, [DONE], an empty delta
+    // with a null finish_reason, an empty tool_calls list, garbage
+    h.assert_false(agent.Sse.advances(": keepalive"))
+    h.assert_false(agent.Sse.advances(""))
+    h.assert_false(agent.Sse.advances("data: [DONE]"))
+    h.assert_false(
+      agent.Sse.advances(
+        "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}," +
+        "\"finish_reason\":null}]}"))
+    h.assert_false(
+      agent.Sse.advances(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[]}," +
+        "\"finish_reason\":null}]}"))
+    h.assert_false(agent.Sse.advances("data: {\"choices\":[{\"delta\":"))
+    h.assert_false(agent.Sse.advances("event: ping"))
+
+class iso _TestBackoffJitter is UnitTest
+  fun name(): String => "backoff/r73-full-jitter-bounds"
+
+  fun apply(h: TestHelper) =>
+    // base doubles from 1s and caps at 30s (R7.3); the jittered delay
+    // stays within [base/2, base] and is never zero
+    h.assert_eq[U64](1, agent.Backoff.base_secs(0))
+    h.assert_eq[U64](16, agent.Backoff.base_secs(4))
+    h.assert_eq[U64](30, agent.Backoff.base_secs(5))
+    h.assert_eq[U64](30, agent.Backoff.base_secs(7))
+    h.assert_eq[U64](30, agent.Backoff.base_secs(200))
+    let rand = Rand(42)
+    var attempt: USize = 0
+    while attempt < 9 do
+      let base_ms = agent.Backoff.base_secs(attempt) * 1000
+      var i: USize = 0
+      while i < 50 do
+        let ms = agent.Backoff.delay_ms(attempt, rand)
+        let note: String = "attempt " + attempt.string() + " ms " + ms.string()
+        h.assert_true(ms >= (base_ms / 2), note)
+        h.assert_true(ms <= base_ms, note)
+        h.assert_true(ms > 0)
+        i = i + 1
+      end
+      attempt = attempt + 1
+    end
+    // two differently seeded generators do not retry in lockstep
+    let a = Rand(1, 1)
+    let b = Rand(2, 2)
+    var differs = false
+    var k: USize = 0
+    while k < 20 do
+      if agent.Backoff.delay_ms(5, a) != agent.Backoff.delay_ms(5, b) then
+        differs = true
+      end
+      k = k + 1
+    end
+    h.assert_true(differs, "seeds produce identical jitter")

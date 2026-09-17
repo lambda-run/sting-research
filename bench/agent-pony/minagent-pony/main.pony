@@ -5,7 +5,8 @@ actor Main
   fleet mode), and the remaining words as the prompt; reads
   `OPENROUTER_API_KEY` and the §6 `OPENROUTER_URL` override from the
   environment; then hands off to one `Agent` or a `Fleet`. Exits 1 with
-  a message on stderr when the key or prompt is missing.
+  a message on stderr when the key or prompt is missing, when a flag
+  lacks its value, or when the fleet size is not a positive integer.
   """
 
   new create(env: Env) =>
@@ -13,23 +14,25 @@ actor Main
     var model = "stealth/ox-alpha"
     var stream = false
     var fleet_n: USize = 0
+    var usage_error = false
     let prompt = Array[String]
     var i: USize = 1
     try
       while i < env.args.size() do
         let a = env.args(i)?
-        if (a == "-C") and ((i + 1) < env.args.size()) then
-          cwd = env.args(i + 1)?
-          i = i + 2
-        elseif (a == "-m") and ((i + 1) < env.args.size()) then
-          model = env.args(i + 1)?
+        if (a == "-C") or (a == "-m") or (a == "--fleet") then
+          let value = try env.args(i + 1)? else usage_error = true; "" end
+          match a
+          | "-C" => cwd = value
+          | "-m" => model = value
+          else
+            fleet_n = try value.usize()? else 0 end
+            if fleet_n == 0 then usage_error = true end
+          end
           i = i + 2
         elseif a == "--stream" then
           stream = true
           i = i + 1
-        elseif (a == "--fleet") and ((i + 1) < env.args.size()) then
-          fleet_n = try env.args(i + 1)?.usize()? else 0 end
-          i = i + 2
         else
           prompt.push(a)
           i = i + 1
@@ -47,7 +50,9 @@ actor Main
     if key == "" then
       env.err.print("no OPENROUTER_API_KEY")
       env.exitcode(1)
-    elseif (prompt.size() == 0) or ((fleet_n > 0) and (prompt.size() < 2)) then
+    elseif usage_error or (prompt.size() == 0) or
+      ((fleet_n > 0) and (prompt.size() < 2))
+    then
       env.err.print(
         "usage: minagent-pony [-C dir] [-m model] [--stream] " +
         "[--fleet N <fleetdir>] <prompt...>")

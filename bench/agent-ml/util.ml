@@ -23,5 +23,26 @@ let write_file path content =
 let truncate ~max s =
   if String.length s > max then String.sub s 0 max ^ "...[truncated]" else s
 
+let occurrences ~sub s =
+  let n = String.length s and m = String.length sub in
+  let matches_at i =
+    let rec go k = k = m || (s.[i + k] = sub.[k] && go (k + 1)) in
+    go 0
+  in
+  let rec scan i acc =
+    if m = 0 || i + m > n then List.rev acc
+    else if matches_at i then scan (i + m) (i :: acc)
+    else scan (i + 1) acc
+  in
+  scan 0 []
+
+let member key = function
+  | `Assoc _ as obj -> Yojson.Safe.Util.member key obj
+  | _ -> `Null
+
 let string_member key json =
-  match Yojson.Safe.Util.member key json with `String s -> s | _ -> ""
+  match member key json with `String s -> s | _ -> ""
+
+let backoff_delay rng ~attempt =
+  let base = float_of_int (min (1 lsl min attempt 5) 30) in
+  (base /. 2.) +. Random.State.float rng (base /. 2.)

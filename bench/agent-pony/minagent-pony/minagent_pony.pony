@@ -14,7 +14,8 @@ until the model answers without tool calls or the turn limit is
 reached.
 
 Pure logic lives in primitives so it is testable offline: `Compact`
-(UPGRADE.md F5/§7) and `Edit` (F6). The wire format — tool schemas,
+(UPGRADE.md F5/§7/R7.2), `Edit` (F6), `PathEscapes` (R7.1), `Backoff`
+(R7.3), and `Sse` (R9.STREAM/R7.5). The wire format — tool schemas,
 system prompt, message shapes, compaction profile — is frozen by
 bench/spec/, which defines the contract this package implements.
 
@@ -28,6 +29,8 @@ corral run -- ponyc -Dopenssl_3.0.x minagent-pony -o bin
 Run:
 
 ```sh
-OPENROUTER_API_KEY=... minagent-pony [-C dir] [-m model] <prompt...>
+export OPENROUTER_API_KEY=...
+minagent-pony [-C dir] [-m model] [--stream] <prompt...>
+minagent-pony [-m model] [--stream] --fleet N <fleetdir> <prompt...>
 ```
 """
