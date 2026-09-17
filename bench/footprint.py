@@ -52,19 +52,15 @@ class Agent:
         name: str,
         artifact: str,
         sources: list[str],
-        zen: bool = False,
         stream_flag: bool = True,
     ):
         self.name = name
         self.artifact = BENCH / artifact
         self.sources = [BENCH / source for source in sources]
-        self.zen = zen
         self.stream_flag = stream_flag
 
     def command(self, work: Path) -> list[str]:
         binary = str(self.artifact.resolve())
-        if self.zen:
-            return [binary, str(work), PROMPT]
         flags = ["--stream"] if self.stream_flag else []
         return [binary, "-C", str(work), *flags, PROMPT]
 
@@ -108,6 +104,7 @@ AGENTS = [
             "agent-ex/lib/minagent.ex",
             "agent-ex/lib/minagent/client.ex",
             "agent-ex/lib/minagent/compactor.ex",
+            "agent-ex/lib/minagent/session.ex",
             "agent-ex/lib/minagent/sse.ex",
             "agent-ex/lib/minagent/text.ex",
             "agent-ex/lib/minagent/tools.ex",
@@ -118,7 +115,9 @@ AGENTS = [
         "pony",
         "agent-pony/bin/minagent-pony",
         [
+            "agent-pony/minagent-pony/_completion.pony",
             "agent-pony/minagent-pony/agent.pony",
+            "agent-pony/minagent-pony/backoff.pony",
             "agent-pony/minagent-pony/compact.pony",
             "agent-pony/minagent-pony/edit.pony",
             "agent-pony/minagent-pony/fleet.pony",
@@ -133,7 +132,6 @@ AGENTS = [
         "zen",
         "agent-zen/build/agent-zen",
         ["agent-zen/src/agent.zen", "agent-zen/src/main.zen"],
-        zen=True,
     ),
 ]
 
@@ -412,6 +410,7 @@ def measure(agent: Agent, runs: int) -> dict[str, object]:
         "source_lines": source_lines(agent),
         "peak_rss_kb": max(int(sample["rss_kb"]) for sample in samples),
         "peak_pss_kb": max(int(sample["pss_kb"]) for sample in samples),
+        "samples": samples,
         "error": "; ".join(errors),
     }
 

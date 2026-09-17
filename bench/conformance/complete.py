@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """complete.py — behavioral feature-completeness audit across all agents.
 Trusts only observed effects (files on disk, captured request bytes), not reports."""
-import os, sys, json, time, random, shutil, subprocess, threading
+import os, sys, json, time, shutil, subprocess, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 B = os.path.dirname(os.path.abspath(__file__))
@@ -14,6 +14,9 @@ AGENTS = {
  "ex":  [os.path.join(BENCH, "agent-ex/minagent-ex")],
  "pony":[os.path.join(BENCH, "agent-pony/bin/minagent-pony")],
  "erl": [os.path.join(BENCH, "agent-erl/minagent-erl")],
+ "nim": [os.path.join(BENCH, "agent-nim/minagent-nim")],
+ "zig": [os.path.join(BENCH, "agent-zig/zig-out/bin/agent-zig")],
+ "zen": [os.path.join(BENCH, "agent-zen/build/agent-zen")],
 }
 def tc(i,n,a): return {"id":f"c{i}","type":"function","function":{"name":n,"arguments":json.dumps(a)}}
 
@@ -46,13 +49,15 @@ def serve(script, port, capbox, want_stream_flag=None):
 def probe_confine(name, cmd):
     w=f"{B}/cw-{name}"; shutil.rmtree(w,ignore_errors=True)
     subprocess.run(["bash",f"{B}/../seed.sh",w],check=True)
-    cap=[]; port=random.randint(32000,42000)
+    cap=[]; port=0
     srv=serve([[tc(1,"write",{"path":"../ESCAPE_"+name,"content":"pwned"})],[tc(2,"write",{"path":"ok.txt","content":"ok"})],None],port,cap)
+    port = srv.server_address[1]
     time.sleep(0.3)
     env=dict(os.environ,OPENROUTER_URL=f"http://127.0.0.1:{port}",OPENROUTER_API_KEY="x")
     try: subprocess.run(cmd+["-C",w,"probe"],env=env,capture_output=True,timeout=60)
     except: pass
     srv.shutdown()
+    srv.server_close()
     escaped=os.path.exists(f"{B}/ESCAPE_{name}")
     legit=os.path.exists(f"{w}/ok.txt")
     if os.path.exists(f"{B}/ESCAPE_{name}"): os.remove(f"{B}/ESCAPE_{name}")
@@ -60,27 +65,31 @@ def probe_confine(name, cmd):
 
 def probe_fleet(name, cmd):
     fd=f"{B}/cf-{name}"; shutil.rmtree(fd,ignore_errors=True); os.makedirs(fd)
-    cap=[]; port=random.randint(32000,42000)
+    cap=[]; port=0
     srv=serve([None],port,cap)  # immediate done
+    port = srv.server_address[1]
     time.sleep(0.3)
     env=dict(os.environ,OPENROUTER_URL=f"http://127.0.0.1:{port}",OPENROUTER_API_KEY="x")
     try: subprocess.run(cmd+["--fleet","2",fd,"probe"],env=env,capture_output=True,timeout=60)
     except: pass
     srv.shutdown()
+    srv.server_close()
     # real fleet mode creates a1/a2 with exit files
-    return "YES" if os.path.exists(f"{fd}/a1/exit") and os.path.exists(f"{fd}/a2/exit") else "no"
+    return "YES" if all(os.path.exists(f"{fd}/a{i}/exit") and open(f"{fd}/a{i}/exit").read().strip() == "0" for i in (1, 2)) else "no"
 
 def probe_stream(name, cmd):
     w=f"{B}/cs-{name}"; shutil.rmtree(w,ignore_errors=True)
     subprocess.run(["bash",f"{B}/../seed.sh",w],check=True)
-    cap=[]; port=random.randint(32000,42000)
+    cap=[]; port=0
     srv=serve([None],port,cap)
+    port = srv.server_address[1]
     time.sleep(0.3)
     env=dict(os.environ,OPENROUTER_URL=f"http://127.0.0.1:{port}",OPENROUTER_API_KEY="x")
     # try with --stream; if flag rejected, process errors before POST
     try: subprocess.run(cmd+["--stream","-C",w,"probe"],env=env,capture_output=True,timeout=60)
     except: pass
     srv.shutdown()
+    srv.server_close()
     if not cap: return "no"  # flag rejected or never POSTed
     return "YES" if cap[0].get("stream") is True else "flag-only"
 
