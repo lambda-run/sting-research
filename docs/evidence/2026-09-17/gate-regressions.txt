@@ -1,0 +1,11 @@
+test_agent_failure_propagates (test_gate.GateTests.test_agent_failure_propagates) ... ok
+test_empty_and_incomplete_captures_fail (test_gate.GateTests.test_empty_and_incomplete_captures_fail) ... ok
+test_matching_complete_capture (test_gate.GateTests.test_matching_complete_capture) ... ok
+test_no_requests_is_not_success (test_gate.GateTests.test_no_requests_is_not_success) ... ok
+test_tool_arguments_count_toward_budget (test_gate.GateTests.test_tool_arguments_count_toward_budget) ... ok
+test_utf8_byte_difference_is_visible (test_gate.GateTests.test_utf8_byte_difference_is_visible) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 2.078s
+
+OK

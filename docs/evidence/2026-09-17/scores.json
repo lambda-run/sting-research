@@ -1,0 +1,182 @@
+[
+  {
+    "agent": "rust",
+    "before": 8.9,
+    "after": 8.9,
+    "metrics": [
+      10,
+      10,
+      8,
+      9,
+      8,
+      9,
+      8,
+      9,
+      9,
+      9
+    ],
+    "production_loc": 880
+  },
+  {
+    "agent": "nim",
+    "before": 8.8,
+    "after": 8.7,
+    "metrics": [
+      10,
+      10,
+      8,
+      8,
+      8,
+      8,
+      10,
+      7,
+      8,
+      10
+    ],
+    "production_loc": 621
+  },
+  {
+    "agent": "go",
+    "before": 8.3,
+    "after": 8.3,
+    "metrics": [
+      10,
+      10,
+      8,
+      9,
+      8,
+      8,
+      5,
+      6,
+      10,
+      9
+    ],
+    "production_loc": 752
+  },
+  {
+    "agent": "c",
+    "before": 8.4,
+    "after": 8.3,
+    "metrics": [
+      10,
+      10,
+      7,
+      8,
+      7,
+      8,
+      10,
+      9,
+      9,
+      5
+    ],
+    "production_loc": 1607
+  },
+  {
+    "agent": "zen",
+    "before": 8.3,
+    "after": 8.3,
+    "metrics": [
+      10,
+      9,
+      7,
+      8,
+      8,
+      7,
+      10,
+      10,
+      9,
+      5
+    ],
+    "production_loc": 1758
+  },
+  {
+    "agent": "ocaml",
+    "before": 8.0,
+    "after": 8.0,
+    "metrics": [
+      10,
+      10,
+      8,
+      8,
+      7,
+      8,
+      7,
+      6,
+      8,
+      8
+    ],
+    "production_loc": 919
+  },
+  {
+    "agent": "pony",
+    "before": 7.7,
+    "after": 7.6,
+    "metrics": [
+      10,
+      10,
+      8,
+      8,
+      7,
+      8,
+      9,
+      6,
+      4,
+      6
+    ],
+    "production_loc": 1493
+  },
+  {
+    "agent": "elixir",
+    "before": 7.2,
+    "after": 7.1,
+    "metrics": [
+      10,
+      10,
+      8,
+      8,
+      7,
+      9,
+      3,
+      3,
+      4,
+      9
+    ],
+    "production_loc": 799
+  },
+  {
+    "agent": "erlang",
+    "before": 6.7,
+    "after": 6.7,
+    "metrics": [
+      10,
+      10,
+      8,
+      8,
+      7,
+      7,
+      3,
+      2,
+      3,
+      9
+    ],
+    "production_loc": 864
+  },
+  {
+    "agent": "zig",
+    "before": 6.7,
+    "after": 6.7,
+    "metrics": [
+      7,
+      4,
+      7,
+      7,
+      7,
+      7,
+      10,
+      9,
+      1,
+      8
+    ],
+    "production_loc": 1081
+  }
+]

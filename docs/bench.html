@@ -116,6 +116,42 @@ a{color:var(--brass)}
 </style>
 
 <div class="wrap">
+<!-- current-audit:start -->
+<header>
+  <div class="eyebrow">Current reassessment · 10 implementations · 2026-09-17</div>
+  <h1>Agent fleet: the current results</h1>
+  <p class="sub">Rust, Nim, Go, C, Zen, OCaml, Pony, Elixir and Erlang, plus Zig.
+  All ten pass the behavioral checks. Zig still differs from the default wire contract and has no fleet mode.</p>
+  <p><b>Report quality: 6.0 → 8.4/10.</b> The reviewer rubric and remaining gaps are in
+  <a href="../MEASUREMENTS.md#m21--reassessment-of-the-working-tree-2026-09-17">M21</a>.
+  Rust leads the existing weighted scorecard; Go is fastest in the local fleet sweep;
+  Zen has the lowest fleet process RSS in that sweep.</p>
+</header>
+<section aria-labelledby="current-rankings">
+  <h2 id="current-rankings">All ten implementations</h2>
+  <p>Scores /10 use the existing equal-weight rubric. Gate and resource results are fresh;
+  engineering judgments are carried forward. Tenths are threshold effects, not proven quality margins.</p>
+  <div style="overflow-x:auto"><table style="width:100%">
+  <caption>September 17 evidence · before and current scores · fleet size 50</caption>
+  <thead><tr><th scope="col">Rank</th><th scope="col">Agent</th><th scope="col">Before → now /10</th>
+  <th scope="col">Conformance</th><th scope="col">Solo PSS MiB</th>
+  <th scope="col">Fleet wall s: median (range)</th><th scope="col">Fleet max RSS MiB</th></tr></thead>
+  <tbody><tr><td>1</td><th scope="row">Rust</th><td>8.9 → 8.9</td><td>Pass</td><td>1.435</td><td>2.43 (2.39–2.45)</td><td>37.61</td></tr><tr><td>2</td><th scope="row">Nim</th><td>8.8 → 8.7</td><td>Pass</td><td>3.023</td><td>3.28 (3.25–3.28)</td><td>50.12</td></tr><tr><td>3</td><th scope="row">Go</th><td>8.3 → 8.3</td><td>Pass</td><td>6.307</td><td>0.58 (0.57–0.58)</td><td>33.00</td></tr><tr><td>3</td><th scope="row">C</th><td>8.4 → 8.3</td><td>Pass</td><td>1.084</td><td>2.13 (2.09–2.15)</td><td>24.87</td></tr><tr><td>3</td><th scope="row">Zen</th><td>8.3 → 8.3</td><td>Pass</td><td>0.992</td><td>2.70 (2.70–2.77)</td><td>19.65</td></tr><tr><td>6</td><th scope="row">OCaml</th><td>8.0 → 8.0</td><td>Pass</td><td>7.466</td><td>2.44 (1.68–2.48)</td><td>46.95</td></tr><tr><td>7</td><th scope="row">Pony</th><td>7.7 → 7.6</td><td>Pass</td><td>6.146</td><td>11.23 (11.18–11.37)</td><td>110.99</td></tr><tr><td>8</td><th scope="row">Elixir</th><td>7.2 → 7.1</td><td>Pass</td><td>37.961</td><td>32.16 (3.87–96.44)</td><td>124.86</td></tr><tr><td>9</td><th scope="row">Erlang</th><td>6.7 → 6.7</td><td>Pass</td><td>51.354</td><td>48.92 (4.20–94.49)</td><td>157.88</td></tr><tr><td>9</td><th scope="row">Zig</th><td>6.7 → 6.7</td><td>Default-stream mismatch</td><td>1.408</td><td>No fleet</td><td>—</td></tr></tbody></table></div>
+  <p><b>220/220 behavioral checks; 1,350/1,350 fleet slots.</b> Fleet trials use a local HTTP
+  mock and seeded tool tasks. Solo PSS is the largest of three sampled peaks; fleet wall is
+  the median of three runs, RSS the largest process maximum. RSS and PSS are different measures.</p>
+  <p>BEAM timings vary widely. No live provider, TLS density, large-scale compiling workload
+  or recovery distribution was measured. Shape/length conformance does not prove identical
+  message contents, and performance differences are not purely language effects.</p>
+  <p><a href="codebase-ranking.md">Full scoring rubric and rankings</a> ·
+  <a href="evidence/2026-09-17/README.md">Commands, logs and raw evidence</a> ·
+  <a href="../MEASUREMENTS.md#m21--reassessment-of-the-working-tree-2026-09-17">Remaining gaps and historical corrections</a></p>
+</section>
+<!-- current-audit:end -->
+<details style="margin-top:3rem"><summary>Historical August report — superseded by M21 above</summary>
+<p>The original conclusions below are retained as a record. They omit later implementations;
+current coverage, scores and corrections are above.</p>
+
 <header>
   <div class="eyebrow">Bench Report · 7 languages · feature-complete · 2026-08-26</div>
   <h1>Agent Language Bench</h1>
@@ -332,4 +368,5 @@ a{color:var(--brass)}
   <p><b>Method.</b> Seven agents implement one contract (agent loop · bash/read/write/edit · deterministic compaction · retry). A mock provider captures each agent's real request bytes; a differ confirms tools, system prompt, message shapes, and content + tool-call-argument byte-lengths are identical across all seven. A behavioral validator runs 22 checks (error paths, 429/5xx/body-429 retry, turn cap, on-disk effects). Every difference in this report is therefore a language property, not an implementation artifact.</p>
   <p class="cap">Measured on one 16-core Linux box, 2026-08-26. Full data + methodology in the repo's MEASUREMENTS.md (M1–M15). Ratings 1–5 are judgments grounded in eight observed build rounds; measured columns are instrument readings. A workdir-escape bug was found by the completeness probe in five agents and fixed in all — confinement is now universal and re-verified.</p>
 </footer>
+</details>
 </div>

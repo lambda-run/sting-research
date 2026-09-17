@@ -1,4 +1,9 @@
 # MEASUREMENTS.md — the single source for every measured number
+
+**Latest reassessment: [M21 — 2026-09-17](#m21--reassessment-of-the-working-tree-2026-09-17).**
+Report-quality score, current measurements, ranking and remaining gaps are there.
+M1–M20 are dated historical results; M21 qualifications take precedence.
+
 If a number appears in a document, it should be **cited from here**, not
 restated. Before this file existed, `108.5 KB` lived in five places and a
 correction had to be applied five times by hand — which is how `docs/footprint.md`
@@ -11,7 +16,8 @@ Date of all measurements unless noted: **2026-08-26**.
 Toolchains present: Go 1.27 · rustc 1.92 · CPython 3.11 · gcc 13.3.0 ·
 clang 18.1.3 · OpenSSL 3.0.13 · nghttp2 1.59.0 · curl 8.5.0
 Installed 2026-08-26 for the M10 evals: OCaml 4.14.1 + opam 2.1 · Erlang OTP 25 +
-Elixir 1.14 · ponyc 0.69.1 (via ponyup) · jansson 2.14. Still absent: `nim`.
+Elixir 1.14 · ponyc 0.69.1 (via ponyup) · jansson 2.14. Added later: Nim 1.6.14
+(/usr/bin/nim), Zig 0.16, zenc (~/zenc, unversioned, drifts).
 (Note: OCaml **4.14**, not 5 — the effects/fiber figures in docs/lang/ocaml.md §4
 remain [E].)
 
@@ -419,6 +425,298 @@ dev). Rust wins 2 of 3 live axes; Go wins dev-iteration.
 
 ---
 
+## M19 — Round 13: ten-codebase fix/clean pass, re-verified (2026-09-03)
+
+One reviewer per codebase, same brief: rebuild from clean, run every gate,
+fix defects without changing the wire, score. Then a single final sweep from
+the lead rebuilt all ten from source and re-ran unit tests + `check.sh` +
+`diff.py cap-go-ref` + `validate.py`. Nothing below is self-reported: the
+gate columns are the sweep, the footprint columns are `bench/footprint.py`.
+
+`diff.py` gained a top-level-keys check this round. Before it, agent-c had
+been sending `"stream":true` on every request (default flipped on in cc23b73)
+and still printed CONFORMANCE PASS. agent-zig and agent-zen are streaming-only
+by design and now fail that one check honestly; every other check passes.
+
+| agent | build+unit | check | diff (keys) | validate | unit tests before→after | LOC excl tests | artifact | solo PSS |
+|---|---|---|---|---|---:|---:|---:|---:|
+| rust   | ok | 15 | PASS | 22/22 | 17→23 | 880  | 1.72 MiB | 1.35 MiB |
+| go     | ok | 15 | PASS | 22/22 | 24→29 | 752  | 6.52 MiB (static, stripped) | 8.01 MiB |
+| nim    | ok | 15 | PASS | 22/22 | 34→81 checks | 621 | 0.16 MiB | 2.37 MiB |
+| ocaml  | ok | 15 | PASS | 22/22 | 37→56 | 919  | 2.15 MiB | 7.45 MiB |
+| c      | ok | 15 | PASS | 22/22 | +27 checks, ASan/UBSan clean | 1607 | 0.05 MiB | 0.92 MiB |
+| pony   | ok | 15 | PASS | 22/22 | 16→18 | 1493 | 0.70 MiB | 5.78 MiB |
+| elixir | ok | 15 | PASS | 22/22 | 12→18 | 799  | 1.16 MiB | 38.12 MiB |
+| erlang | ok | 15 | PASS | 22/22 | 4→6 groups | 864 | 0.05 MiB (source) | 51.47 MiB † |
+| zig    | ok | 15 | keys: `stream` | 22/22 | 0→14 | 1068 | 0.21 MiB | 1.26 MiB |
+| zen    | ok | 15 | keys: `stream` | 22/22 | 0→74 checks | 1945 | 0.13 MiB | 0.90 MiB |
+
+† erlang rose from 38.6 MiB because `-mode(compile)` now keeps the compiler
+app loaded. In exchange the 15-request mock run went 11.4 s → 0.8 s and
+`--fleet 50` went 205 s / 1.66 GB → 6.2 s / 143 MB: the escript had been
+running interpreted through `erl_eval` since it was written.
+
+Feature probes (`complete.py`): all ten CONFINED; fleet YES for all except
+zig and zen (no `--fleet`); stream YES for all (zig/zen unconditionally).
+
+Worst defect found per codebase, all fixed unless marked:
+- **zen** — did not build: `Net.http` in ~/zenc lost its allocator parameter;
+  the stale binary kept passing. Also bash inherited stdin (`cat` hangs the
+  run) and invalid UTF-8 in tool output went onto the wire raw (provider 400).
+- **c** — `"stream":true` shipped by default; `fork` failure fell through to
+  `waitpid(-1)` (reaps another fleet thread's child); uninitialised error text
+  on non-object tool args (UB); unbounded `tool_calls[].index` allocation.
+- **erlang** — ran interpreted (above); a crashing fleet member took the whole
+  VM down with a crash dump; `1e5`-style JSON numbers decoded as 0.
+- **nim** — bash pipe not CLOEXEC: a sibling fleet thread's child inherited
+  the write end and the reader never saw EOF; `-C` as last arg indexed past
+  argv under `-d:danger`; `--fleet 0` silently ran single mode.
+- **elixir** — `--fleet 0` ran two agents (`1..0` is a descending range);
+  a non-string tool arg raised and killed the conversation; no crash isolation.
+- **zig** — bash output over 300 KB returned `error: bash: StreamTooLong`
+  instead of the 30014-byte truncated result; an H2 reset after bytes had
+  arrived fell back to HTTP/1.1 and spliced two responses into one decoder.
+- **ocaml** — `Yojson.Safe.Util.member` raises on non-objects: crash on usage
+  chunks, delta-less chunks, non-object tool args; a raised transfer left
+  partial bytes in the buffer, corrupting the next retry; harness binary was a
+  stale hand copy not reproducible from source.
+- **rust** — bash inherited stdin; `null` for choices/delta/tool_calls burned
+  all 9 retries; usage errors SIGABRT'd under `panic=abort`.
+- **pony** — no per-request wall clock and no SSE idle guard: a keepalive-only
+  stream hung forever (now retries at 31 s, silence at 182 s).
+- **go** — no jitter, slept up to 30 s after the final failed attempt, no
+  SSE stall guard. The reference was the cleanest at baseline.
+
+Not fixed anywhere, needs a spec decision: bash tool has no timeout; path
+confinement is lexical (symlinks inside the workdir can point out); non-JSON
+non-429 4xx bodies are retried through the whole budget in most agents
+(agent-c now fails fast); zig/zen default model/URL differ from the pinned
+`stealth/ox-alpha`/openrouter (deliberate since cc23b73, model bytes are not
+diffed); zig/zen have no `--fleet`; zen cannot implement the SSE stall guard
+because zenc's sockets have no timeout API.
+
+## M20 — Round 14: zen onto the spec contract, fleet-50 sweep (2026-09-03)
+
+agent-zen was the last agent besides zig on the cc23b73 contract
+(always-stream, no `--fleet`, b.ai defaults). It now implements UPGRADE.md
+§6/§9/§12 like the other eight: `--stream` default OFF (no `stream` key on
+the wire; the reply is one JSON document decoded into the same accumulator
+the SSE path fills), `--fleet N <dir> <prompt>` on zenc OS threads with one
+arena and one transport per slot, OpenRouter URL and `stealth/ox-alpha`
+defaults with the old env names kept as aliases. The SSE stall guard is still
+impossible (zenc sockets have no timeout API); the fs floor has no mkdir, so
+fleet workdirs are created through the shell.
+
+Gate on the final formatted binary: check 15/15, `diff.py cap-go-ref` PASS
+including top-level keys, validate 22/22, PURE, probes CONFINED / fleet YES /
+stream YES. Offline checks 74 → 89 (plain decoder: positional tool_calls
+index, null content, string and numeric error codes, truncated body, empty
+object, non-JSON 5xx; request shape with and without `--stream`).
+`footprint.py` on the standard flags (`-C`, `--stream`): 0.89 MiB PSS,
+0.14 MiB artifact, 2176 LOC excl. tests (was 1945; the fleet slot and the
+CLI parser are the growth).
+
+Fleet 50 under `conformance/fleetmock.py` (one process, 50 slots, 10 turns
+each, `/usr/bin/time`; wall s / max RSS MB; every agent 50/50 slots exit 0):
+
+| agent | wall s | max RSS MB |
+|---|---:|---:|
+| go | 0.64 | 34 |
+| zen | 1.87 | 25 |
+| c | 2.38 | 25 |
+| rust | 2.43 | 32 |
+| ocaml | 2.45 | 48 |
+| nim | 2.94 | 54 |
+| elixir | 5.45 | 126 |
+| pony | 11.28 | 110 |
+| erlang | 13.43 | 159 |
+| zig | — | no `--fleet` |
+
+zen fleet 8: 0.06 s / 11.5 MB. One run each on one box; use for ranking,
+not as a benchmark.
+
+Round 14b, same day: the parts of agent-zen that were working around the
+std moved into the std (~/zenc, uncommitted there): `Jsons.text_at /
+text_or / whole_or / count`, `Res.ignore / without_err`, `Vec.at` with a
+named `OutOfBounds`, `std.core.Rng`, and an `fs.mkdir` floor (env + cap +
+fs + runtime, corpus test for created / already there / file in the way /
+missing parent). zenc `make verify` is green: 1116 corpus tests, fmt,
+determinism. agent-zen ported onto them and onto field defaults (which the
+language already had, spelled `field :: T = default`): 2176 → 2035 LOC
+(the last 24 from restructuring `call_model` the way agent-nim does: a
+classified `attempt` verdict and a nine-line retry loop, 109 → 33 lines),
+match blocks 120 → 97, closer-only lines 327 → 295, 89 offline checks,
+gate unchanged (15 / PASS / 22 / PURE / probes YES), fleet 50 2.87 s /
+27 MB, PSS 0.90 MiB. The remaining size is the language: every `Res` is a
+`match`, and `Res<T>` and `Res<T, E>` are distinct types so helpers exist
+for one or the other.
+
+Per-metric /10 scores built on M19 + M20 are in `docs/codebase-ranking.md`.
+Still open for a spec decision: bash timeout, lexical path confinement,
+non-JSON non-429 4xx retry policy, and zig's contract.
+
+---
+
+## M21 — Reassessment of the working tree (2026-09-17)
+
+**Report quality: 6.0/10 before → 8.4/10 after this audit.** These are reviewer
+judgments about the report, not agent correctness probabilities. Equal-weight
+rubric, applied to the pre-audit document and this revision:
+
+| Report criterion | Before /10 | After /10 | Reason |
+|---|---:|---:|---|
+| Traceable evidence | 5 | 9 | Added source/artifact hashes, actual toolchains, retained command logs and reference captures |
+| Measurement method | 6 | 8 | Three runs, explicit aggregation/units, seeded fleet tasks and on-disk checks; still one host and a mock |
+| Validity of verification | 5 | 8 | Fixed false-green exit/count gates and UTF-8/budget accounting; broader semantic coverage remains incomplete |
+| Currency and consistency | 6 | 9 | Rebuilt current sources, reran gates, refreshed measurements and ranking; old rounds retained as history |
+| Separation of fact and inference | 8 | 8 | Corrected unsupported transport/runtime claims and marked reused subjective scores; live/scale uncertainty remains |
+
+This audit covers the **dirty working tree**, not just commit
+`cc23b730d3b59528c69901d239a23e29b25c11c4`. Existing user changes were preserved.
+The [evidence directory](docs/evidence/2026-09-17/README.md) contains input source
+hashes, compiler versions, build/test logs, reference requests, individual
+memory samples and fleet repeats. Reproduce with `bench/reassess.py`; commands
+and methodological limits are in that README. Builds used existing caches;
+this is not a clean-room reproducibility claim. No live API calls were made.
+
+Environment: AMD EPYC-Milan, 16 logical CPUs, Linux 6.8.0-138. Actual Go compiler
+is **1.23.4**, not the historical header's 1.27. Rust 1.92.0, GCC 13.3.0, Nim
+1.6.14, OCaml 4.14.1, Pony 0.69.1 and Zig 0.16.0; full versions in
+`toolchains.json`. zenc builds successfully at recorded HEAD `937132fd`, with
+local changes: the dependency is still not reproducibly pinned.
+
+### Fresh verification and measurement repairs
+
+- All ten rebuilt successfully and passed their offline unit suites, including
+  Zen's separately executed test binary. These are rebuilds with installed
+  dependencies, not evidence that installation from scratch succeeds.
+- All ten produced the expected capture count and passed **22/22 behavioral
+  checks each (220 total)**. Nine pass the conformance comparison; Zig still
+  sends `stream` by default and fails that comparison. Purity scan passes.
+- `check.sh` previously printed the agent's exit code but returned the status
+  of `echo`. It now fails on agent failure or an incomplete scripted capture.
+- `diff.py` now rejects incomplete captures, counts UTF-8 bytes rather than
+  characters, includes tool names/arguments in the final budget, and fails if
+  this fixture exceeds its budget. Previously `under-budget=FAIL` was only
+  printed. Six regression tests pass, including false-success and non-ASCII
+  cases. This does **not** establish all-agent Unicode correctness.
+- The feature probe initially failed because a randomly selected port was
+  occupied. It now asks the kernel for a free port and closes each server;
+  fleet detection also requires successful slot exit files. The initial
+  failure log is retained separately from the rerun. The rerun observes lexical
+  confinement and streaming for all ten, with fleet support for nine (not Zig).
+- `footprint.py` now retains all three untraced samples instead of only their
+  maximum. Its raw source-line count includes embedded tests; production LOC
+  below excludes the trailing test sections in C, Rust, Erlang and Zig.
+
+### Current measurements
+
+Solo PSS is the **maximum of three sampled process-tree peaks**, with min–max
+shown. Artifact MiB is file size, not deployment closure. Fleet figures are
+three sequential runs of **50 seeded slots**, plain local HTTP, scripted
+read/edit/bash/write calls, no TLS or compiler workload. Wall is median
+(min–max); RSS is the maximum `/usr/bin/time` process RSS across repeats,
+converted from KiB to MiB. It is not fleet PSS or simultaneous process-tree RSS.
+
+| Agent | Artifact MiB | Solo PSS MiB, min–max | Fleet wall s, median (range) | Fleet max RSS MiB | Production LOC |
+|---|---:|---:|---:|---:|---:|
+| rust | 1.719 | 1.298–1.435 | 2.43 (2.39–2.45) | 37.61 | 880 |
+| nim | 0.162 | 2.988–3.023 | 3.28 (3.25–3.28) | 50.12 | 621 |
+| go | 5.375 | 5.920–6.307 | 0.58 (0.57–0.58) | 33.00 | 752 |
+| c | 0.042 | 1.080–1.084 | 2.13 (2.09–2.15) | 24.87 | 1607 |
+| zen | 0.131 | 0.992–0.992 | 2.70 (2.70–2.77) | 19.65 | 1758 |
+| ocaml | 2.153 | 7.410–7.466 | 2.44 (1.68–2.48) | 46.95 | 919 |
+| pony | 0.702 | 6.076–6.146 | 11.23 (11.18–11.37) | 110.99 | 1493 |
+| elixir | 1.160 | 37.832–37.961 | 32.16 (3.87–96.44) | 124.86 | 799 |
+| erlang | 0.046 | 50.240–51.354 | 48.92 (4.20–94.49) | 157.88 | 864 |
+| zig | 0.210 | 1.402–1.408 | no fleet | — | 1081 |
+
+Every measured fleet run passed all exit-file, marker-content and source-edit
+checks: **27 runs, 1,350 successful slots**. These are scripted task executions,
+not 1,350 independently solved coding problems. All solo probes succeeded.
+
+Go has the lowest wall time; Zen has the lowest process RSS at fleet 50 in this
+sweep. Elixir and Erlang show large timing ranges despite successful slots.
+The cause was not isolated; mock-server capacity, connection/retry behavior
+and scheduling are possible contributors. These timings cannot establish
+intrinsic language speed. This is a sequential, fixed-order, single-host
+experiment with three repeats, not randomized benchmarking or a tail-latency
+study. OCaml also crosses a scoring threshold between repeats.
+
+### Updated codebase ranking /10
+
+Use the existing ten equal-weight metrics in `docs/codebase-ranking.md`.
+M1 was rechecked; M7–M10 were recomputed using the table above. M2–M6 are
+**carried-forward review judgments**, with the observed feature surface
+rechecked; they are not a new exhaustive security/code-quality review.
+The ranking is therefore provisional. M9 uses median wall time and maximum
+RSS, with the single highest applicable time penalty and memory penalty
+(non-cumulative within each category); RSS thresholds here are MiB. M10 uses
+production LOC. M8 uses maximum PSS. The complete metric vectors and arithmetic
+are in `scores.json`. Before scores are the recorded round-14 scorecard, not
+measurements taken at the start of this session.
+
+| Rank (ties share rank) | Agent | Before /10 | Now /10 | Interpretation |
+|---|---|---:|---:|---|
+| 1 | rust | 8.9 | **8.9** | Still leads this weighting; complete shared contract and modest footprint |
+| 2 | nim | 8.8 | **8.7** | PSS crosses the previous memory band; compact source remains a strength |
+| 3 | go | 8.3 | **8.3** | Fastest local fleet; larger artifact and solo PSS |
+| 3 | c | 8.4 | **8.3** | Solo PSS crosses the one-MiB band; low fleet RSS |
+| 3 | zen | 8.3 | **8.3** | Smaller source improves concision; repeated wall time reduces fleet score |
+| 6 | ocaml | 8.0 | **8.0** | Overall unchanged; timing range crosses a fleet threshold |
+| 7 | pony | 7.7 | **7.6** | PSS crosses the six-MiB band; actor model is not itself a speed guarantee |
+| 8 | elixir | 7.2 | **7.1** | Median fleet timing worsens; very wide observed range |
+| 9 | erlang | 6.7 | **6.7** | Overall unchanged; very wide observed range |
+| 9 | zig | 6.7 | **6.7** | Default-wire mismatch and absent fleet remain limiting |
+
+Differences of a tenth are threshold effects, not demonstrated quality margins.
+Zen's PSS is particularly close to the one-MiB threshold. Keep Rust and Nim as
+the leading tier under this rubric, and Go/C/Zen as a tied group with different
+tradeoffs. This does not replace the fleet-layer language decision or prove
+that rewriting the production system is worthwhile.
+
+### Corrections to historical interpretations
+
+M1–M20 remain historical records; these qualifications take precedence when
+using them to make current decisions:
+
+1. **“Byte-identical” is too strong for the shared differ.** It checks tools,
+   system text, message shape, top-level keys and the final compaction byte-length
+   profile. Equal-length different content can pass, and model values are not
+   compared. M11's “pure language/runtime cost” conclusion also exceeds the
+   evidence: transport, allocation, compiler and tuning still differ.
+2. **M17 did not establish the fleet memory figure under real TLS.** Its table
+   is an offline mock measurement. Small live checks elsewhere establish
+   feasibility, not a TLS fleet density result at that scale. Pooling is a
+   plausible advantage, not a substitute for that measurement.
+3. **M8/M9 are dated assumptions, not today's provider capacity.** The
+   resident-agent target remains conditional on the recorded request rate,
+   task duration and requests per task. No current quota/co-tenancy or provider
+   settings were revalidated here. The same applies to the README's recommendation.
+4. **Source lines and artifact size are limited proxies.** `footprint.py`'s
+   raw LOC includes embedded tests, and dynamic artifacts omit their runtime
+   dependencies. The observed file closure is workload dependent too.
+5. **The old Zen score mixed revisions.** M20's final refactor recorded a
+   slower fleet result, while its ranking reused the earlier faster result.
+   The current score uses the current source and repeated runs together.
+
+### Remaining gap to a defensible 10/10 report
+
+| Gap | Next evidence needed | Status after this audit |
+|---|---|---|
+| Live transport and capacity | Matched local TLS/H2 runs, then dated provider quota/throughput observations | Not measured; do not extrapolate HTTP memory to TLS |
+| General semantic conformance | Full normalized message comparisons, Unicode and malformed-input fixtures across every agent | Shape/profile checks improved; semantic gap remains |
+| Operational robustness | Bounded bash execution, symlink-aware file policy, permanent-4xx tests, stall recovery distributions | Existing spec/runtime gaps remain; not resolved by this report |
+| Zig contract | Default-off streaming, fleet implementation, pinned defaults and gates | Still fails the shared default-wire contract; no fleet |
+| Reproducible deployment | Locked compiler/dependency builds from clean environments, including zenc | Source/artifact hashes captured; external toolchain remains dirty |
+| Scale and tail behavior | Repeated compiling workloads at large N, controlled server load, p95/p99 latency and retry telemetry | Fleet-50 repeats only; observed variance needs explanation |
+
+This change closes reporting gaps in provenance, repeated sampling and gate
+reliability. The remaining experiments and runtime work are listed explicitly;
+giving the report or any implementation 10/10 would conceal those limits.
+
+---
+
 ## Explicitly NOT measured (do not cite these as facts)
 
 - In-process footprint at n > 2,000 **with real compiling tasks** (the n=2,000
@@ -430,7 +728,6 @@ dev). Rust wins 2 of 3 live axes; Go wins dev-iteration.
 - OpenSSL established-conn cost after a full handshake + first record read
   (48.2 KB is pre-first-read; ~64 KB is an estimate)
 - Effect of `SSL_MODE_RELEASE_BUFFERS` on idle-connection RSS
-- Anything about Nim — no toolchain installed. (OCaml/Pony/BEAM agent-level
-  figures now measured: M10. OCaml-5 effects and Pony-at-10k remain unmeasured.)
+- OCaml-5 effects and Pony-at-10k remain unmeasured. (Nim is now measured: M18, M19.)
 - Whether the scoring suite distinguishes good solutions from lucky ones
   (57/60 measures reliability, not discrimination)

@@ -1,0 +1,2 @@
+# Preserve whitespace in captured tool output; these files are audit evidence.
+docs/evidence/**/*.txt -whitespace

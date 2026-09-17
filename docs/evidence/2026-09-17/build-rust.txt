@@ -1,0 +1,31 @@
+
+running 23 tests
+test tests::cap_appends_marker_after_n_bytes ... ok
+test tests::jitter_within_full_jitter_bounds ... ok
+test tests::read_tool_is_lossy_on_invalid_utf8 ... ok
+test tests::compact_noop_under_budget ... ok
+test tests::compact_step1_is_unconditional ... ok
+test tests::request_key_order_matches_frozen_wire ... ok
+test tests::decoders_tolerate_null_for_absent_arrays ... ok
+test tests::compact_counts_and_truncates_tool_call_arguments ... ok
+test tests::compact_step1_truncates_old_tool_output ... ok
+test tests::compact_never_removes_protected_messages ... ok
+test tests::sse_assembles_content_stream ... ok
+test tests::sse_assembles_split_tool_call ... ok
+test tests::sse_error_event_classified_like_error_body ... ok
+test tests::edit_tool_semantics ... ok
+test tests::sse_truncated_stream_is_retryable ... ok
+test tests::file_tools_confined_to_workdir ... ok
+test tests::compact_step2_drops_oldest_groups ... ok
+test tests::cli_parses_both_modes_and_rejects_bad_usage ... ok
+test tests::compact_step2_fires_on_argument_bloat ... ok
+test tests::agent_forces_role_and_stops_on_empty_tool_calls ... ok
+test tests::bash_tool_reports_exit_status_and_reads_no_stdin ... ok
+test tests::sse_idle_guard_trips_without_progress ... ok
+test tests::request_retries_5xx_and_fails_fast_on_4xx ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running unittests src/main.rs (target/debug/deps/minagent_rs-a758469f78d594cd)
+    Finished `release` profile [optimized] target(s) in 0.06s

@@ -1,0 +1,20 @@
+lang  confine   fleet  stream    
+rs    CONFINED  YES    YES       
+go    CONFINED  YES    YES       
+Traceback (most recent call last):
+  File "/home/ubuntu/agentfleet/bench/conformance/complete.py", line 92, in <module>
+    print(f"{name:<6}{probe_confine(name,cmd):<10}{probe_fleet(name,cmd):<7}{probe_stream(name,cmd):<10}")
+                                                                             ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/agentfleet/bench/conformance/complete.py", line 80, in probe_stream
+    srv=serve([None],port,cap)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/agentfleet/bench/conformance/complete.py", line 45, in serve
+    srv=ThreadingHTTPServer(("127.0.0.1",port),H)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socketserver.py", line 457, in __init__
+    self.server_bind()
+  File "/usr/lib/python3.12/http/server.py", line 136, in server_bind
+    socketserver.TCPServer.server_bind(self)
+  File "/usr/lib/python3.12/socketserver.py", line 473, in server_bind
+    self.socket.bind(self.server_address)
+OSError: [Errno 98] Address already in use

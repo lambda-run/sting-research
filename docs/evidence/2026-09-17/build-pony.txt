@@ -1,0 +1,142 @@
+  exit: Exited(0)
+  out: 
+  err: Building builtin -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/builtin
+Building test -> /home/ubuntu/agentfleet/bench/agent-pony/test
+Building pony_test -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/pony_test
+Building random -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/random
+Building collections -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/collections
+Building time -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/time
+Building json -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/json
+Building collections/persistent -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/collections/persistent
+Building pony_check -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/pony_check
+Building debug -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/debug
+Building assert -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/assert
+Building itertools -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/itertools
+Building iregex -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/iregex
+Building ../minagent-pony -> /home/ubuntu/agentfleet/bench/agent-pony/minagent-pony
+Building http -> /home/ubuntu/agentfleet/bench/agent-pony/_corral/github_com_ponylang_http/http
+Building net -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/net
+Building files -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/files
+Building buffered -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/buffered
+Building term -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/term
+Building promises -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/promises
+Building strings -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/strings
+Building constrained_types -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/constrained_types
+Building signals -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/signals
+Building capsicum -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/capsicum
+Building format -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/format
+Building encode/base64 -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/encode/base64
+Building ssl/net -> /home/ubuntu/agentfleet/bench/agent-pony/_corral/github_com_ponylang_ssl/ssl/net
+Building process -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/process
+Building backpressure -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/backpressure
+Generating
+ Reachability
+ Selector painting
+ Data prototypes
+ Data types
+ Function prototypes
+ Functions
+ Descriptors
+Verifying
+Writing bin/test.o
+Linking bin/test
+
+1 test started, 0 complete: compact/under-budget-unchanged started
+2 tests started, 0 complete: compact/step1-unconditional-under-budget started
+3 tests started, 0 complete: sse/r75-line-advances-stream started
+4 tests started, 0 complete: compact/marker-reused-not-duplicated started
+5 tests started, 0 complete: edit/exact-single-occurrence started
+5 tests started, 1 complete: edit/exact-single-occurrence complete
+6 tests started, 1 complete: compact/step1-truncates-old-tools started
+6 tests started, 2 complete: sse/r75-line-advances-stream complete
+7 tests started, 2 complete: compact/step2-drops-old-groups started
+7 tests started, 3 complete: compact/under-budget-unchanged complete
+8 tests started, 3 complete: compact/r72-step1-truncates-old-call-args started
+9 tests started, 3 complete: compact/protected-tail-never-removed started
+9 tests started, 4 complete: compact/step1-truncates-old-tools complete
+10 tests started, 4 complete: sse/r9-content-stream started
+10 tests started, 5 complete: sse/r9-content-stream complete
+11 tests started, 5 complete: compact/idempotent started
+12 tests started, 5 complete: sse/r9-error-event-passthrough started
+12 tests started, 6 complete: compact/step2-drops-old-groups complete
+13 tests started, 6 complete: backoff/r73-full-jitter-bounds started
+14 tests started, 6 complete: compact/r72-args-counted-in-budget started
+14 tests started, 7 complete: compact/marker-reused-not-duplicated complete
+14 tests started, 8 complete: sse/r9-error-event-passthrough complete
+15 tests started, 8 complete: compact/r72-idempotent-with-args started
+16 tests started, 8 complete: confine/r71-path-escapes started
+17 tests started, 8 complete: sse/r9-tool-call-deltas started
+18 tests started, 8 complete: sse/r9-truncated-stream-is-retryable started
+18 tests started, 9 complete: compact/step1-unconditional-under-budget complete
+18 tests started, 10 complete: compact/protected-tail-never-removed complete
+18 tests started, 11 complete: compact/r72-args-counted-in-budget complete
+18 tests started, 12 complete: confine/r71-path-escapes complete
+18 tests started, 13 complete: sse/r9-tool-call-deltas complete
+18 tests started, 14 complete: sse/r9-truncated-stream-is-retryable complete
+18 tests started, 15 complete: compact/idempotent complete
+18 tests started, 16 complete: compact/r72-idempotent-with-args complete
+18 tests started, 17 complete: backoff/r73-full-jitter-bounds complete
+18 tests started, 18 complete: compact/r72-step1-truncates-old-call-args complete
+[92m---- Passed: compact/under-budget-unchanged[0m
+[92m---- Passed: compact/step1-unconditional-under-budget[0m
+[92m---- Passed: compact/step1-truncates-old-tools[0m
+[92m---- Passed: compact/step2-drops-old-groups[0m
+[92m---- Passed: compact/protected-tail-never-removed[0m
+[92m---- Passed: compact/idempotent[0m
+[92m---- Passed: compact/marker-reused-not-duplicated[0m
+[92m---- Passed: compact/r72-args-counted-in-budget[0m
+[92m---- Passed: compact/r72-step1-truncates-old-call-args[0m
+[92m---- Passed: compact/r72-idempotent-with-args[0m
+[92m---- Passed: edit/exact-single-occurrence[0m
+[92m---- Passed: confine/r71-path-escapes[0m
+[92m---- Passed: sse/r9-content-stream[0m
+[92m---- Passed: sse/r9-tool-call-deltas[0m
+[92m---- Passed: sse/r9-truncated-stream-is-retryable[0m
+[92m---- Passed: sse/r9-error-event-passthrough[0m
+[92m---- Passed: sse/r75-line-advances-stream[0m
+[92m---- Passed: backoff/r73-full-jitter-bounds[0m
+----
+---- 18 tests ran.
+[92m---- Passed: 18[0m
+  exit: Exited(0)
+  out: 
+  err: Building builtin -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/builtin
+Building minagent-pony -> /home/ubuntu/agentfleet/bench/agent-pony/minagent-pony
+Building json -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/json
+Building collections/persistent -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/collections/persistent
+Building collections -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/collections
+Building pony_test -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/pony_test
+Building random -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/random
+Building time -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/time
+Building pony_check -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/pony_check
+Building debug -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/debug
+Building assert -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/assert
+Building itertools -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/itertools
+Building iregex -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/iregex
+Building http -> /home/ubuntu/agentfleet/bench/agent-pony/_corral/github_com_ponylang_http/http
+Building net -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/net
+Building files -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/files
+Building buffered -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/buffered
+Building term -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/term
+Building promises -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/promises
+Building strings -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/strings
+Building constrained_types -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/constrained_types
+Building signals -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/signals
+Building capsicum -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/capsicum
+Building format -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/format
+Building encode/base64 -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/encode/base64
+Building ssl/net -> /home/ubuntu/agentfleet/bench/agent-pony/_corral/github_com_ponylang_ssl/ssl/net
+Building process -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/process
+Building backpressure -> /home/ubuntu/.local/share/ponyup/ponyc-release-0.69.1-x86_64-linux-ubuntu24.04/packages/backpressure
+Generating
+ Reachability
+ Selector painting
+ Data prototypes
+ Data types
+ Function prototypes
+ Functions
+ Descriptors
+Verifying
+Writing bin/minagent-pony.o
+Linking bin/minagent-pony
+

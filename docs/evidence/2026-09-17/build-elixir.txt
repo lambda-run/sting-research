@@ -1,0 +1,6 @@
+..................
+Finished in 0.3 seconds (0.00s async, 0.3s sync)
+18 tests, 0 failures
+
+Randomized with seed 707527
+Generated escript minagent-ex with MIX_ENV=dev

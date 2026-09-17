@@ -1,4 +1,10 @@
 # Ranking — six candidates, scored
+
+Historical fleet-layer language comparison (August 26). For the current
+ten implementations, including Nim, Zig and Zen, see the
+[September codebase ranking](../codebase-ranking.md) and
+[M21 measurements](../../MEASUREMENTS.md#m21--reassessment-of-the-working-tree-2026-09-17).
+
 Scored against the axes ../structures.md and ../features.md identified as
 load-bearing, weighted by what the measurements in ../../MEASUREMENTS.md
 actually showed. Detail per language: go.md · rust.md · beam.md · c.md ·

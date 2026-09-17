@@ -1,0 +1,11 @@
+PURE   go
+PURE   rs
+PURE   c
+PURE   ml
+PURE   ex
+PURE   pony
+PURE   erl
+PURE   nim
+PURE   zig
+PURE   zen
+ALL PURE

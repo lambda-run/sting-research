@@ -1,0 +1,8 @@
+{
+  "bench/reassess.py": "7429005ddc8e946e9f2d0d33b79c69dd8c9e6cf4d389a020c657b5ec91c68108",
+  "bench/footprint.py": "95dd6f9f9cacce897b9d464948292275be7370f179b4193af43da228cbaafd8d",
+  "bench/conformance/check.sh": "17ba70a143d0aacab45259f7d80646cb873f33af3c66fccec075ac14915e5649",
+  "bench/conformance/diff.py": "4b74c58ae4c751de1f8e3e70d2717a28833ff43cd020111c1d532f298ae773a6",
+  "bench/conformance/complete.py": "ce2953505933e8a899722b882323ad9b7062c6eef556c992f76d7722365aff14",
+  "bench/conformance/test_gate.py": "8b200b8628eb0f9426898d875a600a1d617519b4f598836108f37778886e875d"
+}

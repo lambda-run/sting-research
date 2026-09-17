@@ -1,0 +1,4 @@
+gcc -DTEST -O2 -std=gnu17 -pthread -Wall -Wextra -Wconversion -Wshadow  -o test-c main.c -lssl -lcrypto -ljansson -lnghttp2 
+./test-c
+PASS (all offline tests)
+gcc -O2 -std=gnu17 -pthread -Wall -Wextra -Wconversion -Wshadow  -Oz -flto -ffunction-sections -fdata-sections -Wl,--gc-sections -s -o minagent-c main.c -lssl -lcrypto -ljansson -lnghttp2 

@@ -1,0 +1,84 @@
+ok: wire: system prompt is the spec bytes
+ok: wire: tools array canonically equals spec/tools.json
+ok: wire: top-level keys exact
+ok: wire: model id
+ok: wire: every message echoed
+ok: wire: assistant tool call without content
+ok: wire: tool message carries id and content
+ok: wire: --stream adds only stream:true
+ok: trunc: at limit unchanged
+ok: trunc: tool output -> 30014
+ok: edit: unique match
+ok: edit: content after edit
+ok: edit: not found
+ok: edit: not unique
+ok: edit: missing file
+ok: confine: ../ write rejected
+ok: confine: nothing written outside
+ok: confine: absolute read rejected
+ok: confine: interior .. rejected
+ok: confine: bare .. rejected for edit
+ok: confine: normal relative path works
+ok: confine: .. inside a longer path rejected
+ok: confine: a '...' name is a plain file, not an escape
+ok: bash: stdout and stderr captured in order
+ok: bash: runs in the working directory
+ok: bash: nonzero exit reported in-band
+ok: bash: signal death reported as 128+signal
+ok: bash: large output fully read
+ok: bash: missing workdir is an error, not a spawn in the parent's cwd
+ok: dispatch: unknown tool
+ok: dispatch: malformed arguments reported
+ok: dispatch: missing file reported
+ok: classify: plain reply
+ok: classify: tool call parsed
+ok: classify: body 429 retries
+ok: classify: other api error is permanent
+ok: classify: no choices fails
+ok: classify: undecodable body retries
+ok: backoff: attempt 0 in [base/2, base]
+ok: backoff: attempt 1 in [base/2, base]
+ok: backoff: attempt 2 in [base/2, base]
+ok: backoff: attempt 3 in [base/2, base]
+ok: backoff: attempt 4 in [base/2, base]
+ok: backoff: attempt 5 in [base/2, base]
+ok: backoff: attempt 6 in [base/2, base]
+ok: backoff: attempt 7 in [base/2, base]
+ok: backoff: attempt 8 in [base/2, base]
+ok: backoff: capped at 30s
+ok: step1: no messages dropped
+ok: step1: arg -> 514 bytes
+ok: step1: arg marker
+ok: step1: tool result -> 514 bytes
+ok: step1: result marker
+ok: step1: tail preserved
+ok: step1: input not mutated
+ok: step1: idempotent
+ok: step1: truncates under budget too
+ok: R7.2: fat arguments are compacted (not ignored)
+ok: R7.2: budget respected after compaction
+ok: step2: system preserved
+ok: step2: first user preserved
+ok: step2: tail preserved
+ok: step2: groups dropped
+ok: step2: exactly one marker
+ok: step2: marker at index 2
+ok: step2: whole groups removed, never a split
+ok: step2: under budget
+ok: step2: marker not duplicated on re-compaction
+ok: small history: unchanged
+ok: sse: ok outcome
+ok: sse: one tool call
+ok: sse: id and type kept
+ok: sse: name concatenated
+ok: sse: arguments concatenated
+ok: sse: content assembled
+ok: sse: CRLF tolerated, out-of-order indexes placed
+ok: sse: error 429 event retries
+ok: sse: other error event is permanent
+ok: sse: absurd tool_call index rejected
+ok: sse: truncated stream -> retry
+ok: sse: [DONE] without finish_reason -> retry
+ALL TESTS PASSED
+lto-wrapper: warning: using serial compilation of 3 LTRANS jobs
+lto-wrapper: note: see the ‘-flto’ option documentation for more information

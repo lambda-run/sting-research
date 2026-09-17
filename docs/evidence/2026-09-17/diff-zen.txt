@@ -1,0 +1,3 @@
+bench/conformance/cap-go-ref: final-req content+tool-calls=4167B step2-marker=no under-budget=OK
+bench/conformance/cap-audit-zen: final-req content+tool-calls=4167B step2-marker=no under-budget=OK
+CONFORMANCE PASS (tools/system/shape identical)

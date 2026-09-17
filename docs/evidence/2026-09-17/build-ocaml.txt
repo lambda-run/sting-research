@@ -1,0 +1,57 @@
+ok   f5 under-budget unchanged
+ok   f5 §7 step1 unconditional
+ok   f5 step1 budget respected
+ok   f5 step1 nothing removed
+ok   f5 step1 system+first-user intact
+ok   f5 step1 last 6 intact
+ok   f5 step1 old tools compacted
+ok   f5 step2 budget respected
+ok   f5 step2 system+first-user intact
+ok   f5 step2 last 6 intact
+ok   f5 step2 exactly one marker
+ok   f5 step2 marker right after first user
+ok   f5 step2 groups removed
+ok   f5 step2 ordering preserved
+ok   f5 pure (same input, same output)
+ok   r7.2 measure counts name+arguments per call
+ok   r7.2 step1 stubs old fat arguments per call
+ok   r7.2 step1 leaves the rest of the list alone
+ok   r7.2 tail arguments untouched
+ok   r7.2 step2 fires on args-only weight
+ok   sse content assembled
+ok   sse split tool call assembled
+ok   sse truncated stream is a decode error
+ok   sse [DONE] without finish_reason is a decode error
+ok   sse error event returned as error body
+ok   f6 unique replace
+ok   f6 file rewritten
+ok   f6 not unique
+ok   f6 not found
+ok   f6 file unchanged on error
+ok   r7.1 write ../ rejected
+ok   r7.1 no file outside the workdir
+ok   r7.1 write /abs rejected
+ok   r7.1 no absolute file created
+ok   r7.1 read ../ rejected
+ok   r7.1 edit inner .. rejected
+ok   f6 missing file
+ok   tools non-object arguments reported
+ok   tools unparsable arguments reported
+ok   tools unknown tool reported
+ok   tools read of a directory is an error string
+ok   tools write into a missing directory is an error string
+ok   tools write then read round-trips
+ok   tools bash reports a nonzero exit
+ok   tools bash runs in the workdir
+ok   f6 unwritable file is an error string
+ok   util member of a non-object is null
+ok   util string_member of a non-string is empty
+ok   util occurrences are non-overlapping, leftmost first
+ok   util backoff attempt 0 in [0.5, 1]
+ok   util backoff attempt 3 in [4, 8]
+ok   util backoff attempt 5 capped at 30
+ok   util backoff attempt 100 capped at 30
+ok   util backoff varies
+ok   sse odd-shaped chunks tolerated
+ok   sse non-object payload is a decode error, not a crash
+all tests passed

@@ -1,5 +1,10 @@
 # agentfleet
 
+Latest evidence: [September 17 reassessment](MEASUREMENTS.md#m21--reassessment-of-the-working-tree-2026-09-17)
+and [current codebase scores](docs/codebase-ranking.md). Historical capacity
+and scale assumptions below have not been remeasured against the live provider.
+
+
 Design work for a harness that runs many coding agents against one metered
 provider pool. Started as "port pi.dev and make it fast"; the measurements
 turned it into something else.
@@ -30,7 +35,8 @@ no harness we have looked at, versus ~500–800 for the agent itself. Two rounds
 of debate went into comparing agent implementations, which is the smaller half.
 
 Start with `docs/plan.md`. Item 1 is a one-line change and is still the highest
--ROI thing available.
+-ROI thing available. For how good each agent *codebase* is (as opposed to
+each language), see `docs/codebase-ranking.md`.
 
 ## Layout
 
@@ -58,16 +64,18 @@ Start with `docs/plan.md`. Item 1 is a one-line change and is still the highest
       round2/            4 panelists
                          (run-round*.sh drivers deleted; prompts in git history)
     bench/
-      agent-go/        235-line agent, 60/60 on the real suite
-      agent-rs/        152-line agent, 58/60
-      agent-c/         434-line C agent      — 12/12 live, 2.10 MB/agent  [M10]
-      agent-ml/        294-line OCaml agent  — 12/12 live, 4.52 MB/agent  [M10]
-      agent-ex/        300-line Elixir agent — 12/12 live; 1 VM x 12 procs
-                         = 9.0 MB/agent vs 12 VMs = 61.2 MB/agent (6.8x)    [M10]
-      agent-pony/      450-line Pony agent   — 12/12 live, 7.81 MB/agent;
-                         feasibility prediction falsified                    [M10]
-      agent-zen/       Zen implementation
-      agent-zig/       Zig implementation
+      agent-go/        752-line Go agent     — the reference; wire frozen   [M19]
+      agent-rs/        880-line Rust agent   — 1.35 MB/agent solo, fleet mode [M19]
+      agent-c/         C agent               — 44 KB binary, 0.92 MB PSS     [M19]
+      agent-ml/        OCaml agent           — typed wire via ppx_yojson_conv [M19]
+      agent-ex/        Elixir agent          — 1 VM x N procs fleet          [M19]
+      agent-erl/       Erlang escript        — single file, zero deps        [M19]
+      agent-pony/      Pony agent            — actor state machine           [M19]
+      agent-nim/       621-line Nim agent    — smallest source               [M19]
+      agent-zig/       Zig agent             — streaming-only, no fleet      [M19]
+      agent-zen/       Zen agent             — full contract since M20 (--stream
+                         default OFF, --fleet); builds against ~/zenc, which drifts [M20]
+      conformance/     the gate: check.sh → diff.py → validate.py (22 checks)
       footprint.py     external peak-RSS/PSS and runtime-closure profiler
 
 Run `python3 bench/footprint.py --agent <name>` after building an agent. The

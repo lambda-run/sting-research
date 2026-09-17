@@ -1,0 +1,46 @@
+{
+  "go": {
+    "exit": 0,
+    "output": "go version go1.23.4 linux/amd64\n"
+  },
+  "rust": {
+    "exit": 0,
+    "output": "rustc 1.92.0 (ded5c06cf 2025-12-08)\n"
+  },
+  "gcc": {
+    "exit": 0,
+    "output": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+  },
+  "nim": {
+    "exit": 0,
+    "output": "Nim Compiler Version 1.6.14 [Linux: amd64]\nCompiled at 2024-04-01\nCopyright (c) 2006-2023 by Andreas Rumpf\n\nactive boot switches: -d:release\n"
+  },
+  "ocaml": {
+    "exit": 0,
+    "output": "The OCaml toplevel, version 4.14.1\n"
+  },
+  "dune": {
+    "exit": 0,
+    "output": "3.24.2\n"
+  },
+  "elixir": {
+    "exit": 0,
+    "output": "Erlang/OTP 25 [erts-13.2.2.5] [source] [64-bit] [smp:16:16] [ds:16:16:10] [async-threads:1] [jit:ns]\n\nElixir 1.14.0 (compiled with Erlang/OTP 24)\n"
+  },
+  "pony": {
+    "exit": 0,
+    "output": "0.69.1-38f9f11 [release]\nCompiled with: LLVM 22.1.6 -- Clang-18.1.3-x86_64\nDefaults: pic=true\n"
+  },
+  "zig": {
+    "exit": 0,
+    "output": "0.16.0\n"
+  },
+  "zenc-head": {
+    "exit": 0,
+    "output": "937132fd5471bdec9ad6daa9e079023e9ce5e8da\n"
+  },
+  "zenc-status": {
+    "exit": 0,
+    "output": " M docs/BACKENDS.md\nM  seed/zen.c\n M src/gen/gen.zen\n M src/gen/gen_asm.zen\n M tests/corpus/backends/c_ir_pilot/main.zen\n M tests/corpus/gen/asm_renderer/main.zen\n?? src/gen/gen_asm_x86.zen\n"
+  }
+}

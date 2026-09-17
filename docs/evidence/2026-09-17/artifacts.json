@@ -1,0 +1,46 @@
+{
+  "c": {
+    "artifact": "bench/agent-c/minagent-c",
+    "sha256": "5084d4f113e647986a0d4ff56cc9e70e79ec9192a6aac48def3446e74d6a112a"
+  },
+  "zig": {
+    "artifact": "bench/agent-zig/zig-out/bin/agent-zig",
+    "sha256": "ee57ac1bcbfc7cad2175fb74afbd1a0ecf64c637aa5d3aec9198a89712e633cc"
+  },
+  "rust": {
+    "artifact": "bench/agent-rs/target/release/minagent-rs",
+    "sha256": "683131b3529a67f3949afc3f922da9299b99e346855b3ee6883d2ca3fb19bbfb"
+  },
+  "go": {
+    "artifact": "bench/agent-go/minagent2",
+    "sha256": "126196831301bbf4fd8fe2baf970428d2455203b84694bd53cfaa706ee8dbcee"
+  },
+  "nim": {
+    "artifact": "bench/agent-nim/minagent-nim",
+    "sha256": "26dd94c414b4f4f1b44d12242adde5b6a2d3a585286269923c2c5dd92eefcdba"
+  },
+  "ocaml": {
+    "artifact": "bench/agent-ml/minagent-ml",
+    "sha256": "31ca969cfce36d3946c341dbcb10165a99fd5661dcc9bfa4ceb125e0d0939e07"
+  },
+  "elixir": {
+    "artifact": "bench/agent-ex/minagent-ex",
+    "sha256": "834439c30dd0f79ea7ccc65f1e01c555eee550bfffde07ed41ab463c04b96217"
+  },
+  "erlang": {
+    "artifact": "bench/agent-erl/minagent-erl",
+    "sha256": "4bb98529896308414f5158b1710f467c4deb50314d74a4664e5e57f8b296ab5c"
+  },
+  "pony": {
+    "artifact": "bench/agent-pony/bin/minagent-pony",
+    "sha256": "05b13e16dac6566d37cecbb61a26d9dfa68dece220062ece98c1feced99e49bf"
+  },
+  "zen": {
+    "artifact": "bench/agent-zen/build/agent-zen",
+    "sha256": "418def84a3e7c90f22004a29ff3f86b088ad41ce6b8e5fc866a06ad4ff745dcd"
+  },
+  "zenc": {
+    "artifact": "/home/ubuntu/zenc/zen",
+    "sha256": "31045de5f2ff7ed7acb24146a43fe5b3efd839943a2325b550ef8b353599a622"
+  }
+}

@@ -1,0 +1,18 @@
+MISMATCH top-level-keys req-00: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-01: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-02: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-03: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-04: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-05: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-06: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-07: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-08: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-09: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-10: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-11: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-12: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-13: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+MISMATCH top-level-keys req-14: bench/conformance/cap-go-ref vs bench/conformance/cap-audit-zig
+bench/conformance/cap-go-ref: final-req content+tool-calls=4167B step2-marker=no under-budget=OK
+bench/conformance/cap-audit-zig: final-req content+tool-calls=4167B step2-marker=no under-budget=OK
+CONFORMANCE FAIL
