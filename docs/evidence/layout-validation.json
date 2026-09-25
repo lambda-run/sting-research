@@ -1,0 +1,14 @@
+{
+  "one_html_report": true,
+  "report_deterministic": true,
+  "local_report_links_valid": true,
+  "unique_report_anchors": 5,
+  "removed_generated_files": 42,
+  "seed_fixture_valid": true,
+  "relocated_cli_help_pass": true,
+  "relocated_roots_and_artifacts_valid": true,
+  "behavioral_recheck": "2026-09-24-refresh/layout-checks/gates.json",
+  "diff_whitespace_check": true,
+  "measurements_stub_removed": true,
+  "current_results_only": true
+}

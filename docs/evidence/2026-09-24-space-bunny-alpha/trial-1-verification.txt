@@ -1,0 +1,10 @@
+=== RUN   TestMedianOdd
+--- PASS: TestMedianOdd (0.00s)
+=== RUN   TestMedianEven
+--- PASS: TestMedianEven (0.00s)
+=== RUN   TestMedianEmpty
+--- PASS: TestMedianEmpty (0.00s)
+=== RUN   TestMedianDoesNotMutate
+--- PASS: TestMedianDoesNotMutate (0.00s)
+PASS
+ok  	task	0.002s

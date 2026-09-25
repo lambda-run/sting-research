@@ -1,0 +1,13 @@
+| Criterion | Before | After |
+|---|---:|---:|
+| Discoverability | 6/10 | 9/10 |
+| Separation of concerns | 4/10 | 9/10 |
+| Source/artifact hygiene | 4/10 | 8/10 |
+| Reproducibility* | 5/10 | 7/10 |
+| Report clarity | 4/10 | 9/10 |
+
+The current structure has useful organization within `bench` and date-grouped evidence, but mixed root scripts, 42 tracked generated fixtures, and 19 heterogeneous documentation files weaken navigation. The proposal makes entry points clearer: `README` maps commands and paths, one generated `docs/report.html` presents results, and machine-readable history receives a rendered appendix. Relocating tools, design documents, guides, and historical notes separates their purposes; ignoring `bench/runs/conformance` prevents generated work from being mistaken for source.
+
+\*Reproducibility is provisional: toolchains and absolute paths remain unpinned, so builds are not yet environment- or location-independent.
+
+One concrete remaining improvement: add a pinned build manifest specifying tool versions, dependencies, input evidence, and path configuration.

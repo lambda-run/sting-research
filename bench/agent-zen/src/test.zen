@@ -11,7 +11,7 @@
 str, String = std.text
 Vec = std.collections
 Alloc, AllocError = std.mem
-Range = std.core
+Range, Sink = std.core
 JsonFault, obj, arr = std.json
 Msg, ToolCall, Role, compact, total_size, MAX_SSE_CALLS = agent
 BUDGET, KEEP_TAIL, TOOL_KEEP, COMPACT_MARK, COMPACT_SUFFIX = agent
@@ -750,6 +750,22 @@ test_sse = (t :: Tally) Res<(), Fault> {
             t.check(
                 "assistant role, empty content",
                 msg.role.is_assistant_role() && msg.content.is_empty()
+            ).try();
+        },
+    });
+
+    // The Sink byte path must retain tool arguments after event scratch drops.
+    byte_decoder ::= openai_decoder(t.env, t.alloc, false).try();
+    f.stream(parts).try().loop((byte) {
+        byte_decoder.write_byte(byte).try();
+    });
+    byte_decoder.result(200).match({
+        Err(_)  => t.check("byte sink tool stream decodes", false).try(),
+        Ok(msg) => {
+            call = msg.first_call().try();
+            t.check(
+                "byte sink retains fragmented arguments",
+                call.args.eq("{\"cmd\":\"echo sse-ok\"}")
             ).try();
         },
     });

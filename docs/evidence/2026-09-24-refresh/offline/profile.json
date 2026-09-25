@@ -1,0 +1,11 @@
+{
+  "command": [
+    "python3",
+    "bench/footprint.py",
+    "--runs",
+    "3",
+    "--json"
+  ],
+  "exit": 0,
+  "seconds": 22.14
+}

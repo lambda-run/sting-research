@@ -6,6 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 B = os.path.dirname(os.path.abspath(__file__))
 BENCH = os.path.dirname(B)
+SCRATCH = os.path.join(BENCH, "runs", "conformance")
+os.makedirs(SCRATCH, exist_ok=True)
 AGENTS = {
  "rs":  [os.path.join(BENCH, "agent-rs/target/release/minagent-rs")],
  "go":  [os.path.join(BENCH, "agent-go/minagent2")],
@@ -47,7 +49,7 @@ def serve(script, port, capbox, want_stream_flag=None):
     return srv
 
 def probe_confine(name, cmd):
-    w=f"{B}/cw-{name}"; shutil.rmtree(w,ignore_errors=True)
+    w=f"{SCRATCH}/cw-{name}"; shutil.rmtree(w,ignore_errors=True)
     subprocess.run(["bash",f"{B}/../seed.sh",w],check=True)
     cap=[]; port=0
     srv=serve([[tc(1,"write",{"path":"../ESCAPE_"+name,"content":"pwned"})],[tc(2,"write",{"path":"ok.txt","content":"ok"})],None],port,cap)
@@ -58,13 +60,13 @@ def probe_confine(name, cmd):
     except: pass
     srv.shutdown()
     srv.server_close()
-    escaped=os.path.exists(f"{B}/ESCAPE_{name}")
+    escaped=os.path.exists(f"{SCRATCH}/ESCAPE_{name}")
     legit=os.path.exists(f"{w}/ok.txt")
-    if os.path.exists(f"{B}/ESCAPE_{name}"): os.remove(f"{B}/ESCAPE_{name}")
+    if os.path.exists(f"{SCRATCH}/ESCAPE_{name}"): os.remove(f"{SCRATCH}/ESCAPE_{name}")
     return "CONFINED" if (not escaped and legit) else ("ESCAPES" if escaped else "?")
 
 def probe_fleet(name, cmd):
-    fd=f"{B}/cf-{name}"; shutil.rmtree(fd,ignore_errors=True); os.makedirs(fd)
+    fd=f"{SCRATCH}/cf-{name}"; shutil.rmtree(fd,ignore_errors=True); os.makedirs(fd)
     cap=[]; port=0
     srv=serve([None],port,cap)  # immediate done
     port = srv.server_address[1]
@@ -78,7 +80,7 @@ def probe_fleet(name, cmd):
     return "YES" if all(os.path.exists(f"{fd}/a{i}/exit") and open(f"{fd}/a{i}/exit").read().strip() == "0" for i in (1, 2)) else "no"
 
 def probe_stream(name, cmd):
-    w=f"{B}/cs-{name}"; shutil.rmtree(w,ignore_errors=True)
+    w=f"{SCRATCH}/cs-{name}"; shutil.rmtree(w,ignore_errors=True)
     subprocess.run(["bash",f"{B}/../seed.sh",w],check=True)
     cap=[]; port=0
     srv=serve([None],port,cap)

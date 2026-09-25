@@ -1,0 +1,14 @@
+diff --git a/src/std/net/http2/http2_client.zen b/src/std/net/http2/http2_client.zen
+index bf4e37bf0..580a1e0b2 100644
+--- a/src/std/net/http2/http2_client.zen
++++ b/src/std/net/http2/http2_client.zen
+@@ -88,6 +88,9 @@ H2Client* = {
+             c.open.ensure(H2Error.Closed).try();
+         });
+ 
++        // The local stream owns cleanup while the handshake can still fail.
++        // Transfer that ownership only after the client is ready to return.
++        c.stream = consume stream;
+         Ok(c);
+     }
+ 

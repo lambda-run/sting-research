@@ -13,5 +13,5 @@ the other languages. PASS is defined there, not in review.
 A builder owns exactly:
   bench/agent-<lang>/     its source (nothing but that language + build files)
   bench/runs/<lang>/        all its scratch: seeded workdirs, fleets, logs
-It never writes anywhere else: not docs/, not MEASUREMENTS.md, not other
+It never writes anywhere else: not docs/, not other
 languages' dirs, not bench/spec/, not the harness scripts.

@@ -1,0 +1,52 @@
+{
+  "kind": "Primary-reviewer judgment; not a measured performance score",
+  "before": 6.0,
+  "after": 8.4,
+  "criteria": [
+    {
+      "criterion": "Discoverability",
+      "before": 5,
+      "after": 9,
+      "evidence": "Root, bench and docs navigation now point to one report and explicit commands."
+    },
+    {
+      "criterion": "Separation of concerns",
+      "before": 7,
+      "after": 9,
+      "evidence": "Agent code, tools, contracts, fixtures, design, guides and historical notes have distinct locations."
+    },
+    {
+      "criterion": "Source/artifact hygiene",
+      "before": 5,
+      "after": 8,
+      "evidence": "Removed 42 tracked generated fixture files; the feature probe now writes to ignored bench/runs/conformance. Dated evidence remains intentionally retained."
+    },
+    {
+      "criterion": "Reproducibility",
+      "before": 7,
+      "after": 7,
+      "evidence": "Commands and evidence provenance are explicit; toolchains and some absolute paths are still machine-specific. The report dependency is pinned."
+    },
+    {
+      "criterion": "Report clarity",
+      "before": 6,
+      "after": 9,
+      "evidence": "One generated docs/report.html includes measurements, completeness, limitations, this review and history; duplicated report entrypoints removed."
+    }
+  ],
+  "changes": [
+    "Consolidated two HTML reports and separate measurements/ranking writeups into docs/report.html; preserved historical source in evidence.",
+    "Grouped Python benchmark/report tools under bench/tools and canonical tests under bench/fixtures/median.",
+    "Separated docs/design, docs/guides and docs/archive; moved panel transcripts into the archive.",
+    "Removed generated cs-/cw- fixture source files and redirected future probe output to ignored scratch.",
+    "Added root, benchmark and documentation maps; updated paths and checked relocated commands.",
+    "Removed the obsolete MEASUREMENTS.md compatibility stub and routed remaining documentation references directly to the consolidated report."
+  ],
+  "remaining": [
+    "Pin all language toolchains and remove machine-specific absolute paths before claiming portable clean-room builds.",
+    "Define an evidence-retention/compression policy as dated raw runs grow.",
+    "Add CI to regenerate the report and validate local links automatically."
+  ],
+  "tree": "agentfleet/\n├── README.md\n├── bench/\n│   ├── agent-*/             # ten implementations\n│   ├── tools/               # benchmark/report programs\n│   ├── conformance/         # mocks and gates\n│   ├── spec/                # contract\n│   ├── fixtures/median/     # canonical task tests\n│   └── runs/                # ignored scratch\n└── docs/\n    ├── report.html          # the only maintained report\n    ├── design/\n    ├── guides/\n    ├── archive/\n    └── evidence/",
+  "independent_review": "docs/evidence/2026-09-24-refresh/review/file-tree-space-bunny.txt; assessed the supplied layout proposal, not an independent verification of implemented changes."
+}

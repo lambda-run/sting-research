@@ -1,0 +1,8 @@
+Implemented `Median` in `stats.go` with:
+- Odd-length median support
+- Even-length median as the average of the two middle values
+- Empty input returning `0`
+- Input preservation by sorting a copy
+
+Verified with `go test ./...` — all tests pass.
+

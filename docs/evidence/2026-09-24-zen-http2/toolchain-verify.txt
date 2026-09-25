@@ -1,0 +1,224 @@
+python3 scripts/build.py --root "src" --cc "cc" --cache "/usr/bin/ccache" \
+  --cflags="-O2 -std=c99" --jobs "16" 
+build: up to date (0.07s)
+python3 tests/lint.py
+
+corpus/stdin  (1)
+  WARN  corpus-no-trailing-newline tests/corpus/stdin/no_trailing_newline_is_still_whole_bytes/main.expected
+        no final newline
+        fix: add one, or confirm the program's last write has none
+
+lint.py: 1339 test(s) (468 directory form), 0 error(s), 1 warning(s)
+
+Total parses: 1346; successful parses: 1346; failed parses: 0; success percentage: 100.00%; average speed: 12390 bytes/ms
+
+../tests/parse/errors/struct_as_enum.zen                          	Parse:    0.07 ms	  5043 bytes/ms	(ERROR [6, 5] - [7, 10])
+../tests/parse/errors/where_clause.zen                            	Parse:    0.05 ms	  7970 bytes/ms	(ERROR [5, 35] - [7, 1])
+../tests/parse/errors/deref_star.zen                              	Parse:    0.03 ms	 15077 bytes/ms	(ERROR [7, 4] - [7, 5])
+../tests/parse/errors/match_arm_semicolons.zen                    	Parse:    0.06 ms	  6300 bytes/ms	(ERROR [6, 22] - [6, 23])
+../tests/parse/errors/from_import.zen                             	Parse:    0.03 ms	 10738 bytes/ms	(ERROR [5, 0] - [5, 41])
+../tests/parse/errors/async_await.zen                             	Parse:    0.05 ms	  9470 bytes/ms	(ERROR [7, 14] - [7, 17])
+../tests/parse/errors/member_value_without_type_in_struct_body.zen	Parse:    0.02 ms	  6748 bytes/ms	(ERROR [2, 4] - [2, 10])
+../tests/parse/errors/fn_keyword.zen                              	Parse:    0.03 ms	  8780 bytes/ms	(ERROR [4, 0] - [6, 1])
+../tests/parse/errors/export_keyword.zen                          	Parse:    0.02 ms	 12237 bytes/ms	(ERROR [6, 0] - [6, 20])
+../tests/parse/errors/tuple_struct_fields.zen                     	Parse:    0.01 ms	 24615 bytes/ms	(ERROR [6, 0] - [9, 1])
+../tests/parse/errors/at_lowercase_self.zen                       	Parse:    0.01 ms	 18451 bytes/ms	(ERROR [4, 14] - [4, 16])
+../tests/parse/errors/impl_block_keyword.zen                      	Parse:    0.05 ms	  7861 bytes/ms	(ERROR [5, 0] - [5, 25])
+../tests/parse/errors/trait_keyword.zen                           	Parse:    0.04 ms	 10893 bytes/ms	(ERROR [5, 0] - [5, 16])
+../tests/parse/errors/as_cast.zen                                 	Parse:    0.03 ms	 15181 bytes/ms	(ERROR [7, 8] - [7, 12])
+../tests/parse/errors/match_leading_bar.zen                       	Parse:    0.04 ms	  7841 bytes/ms	(ERROR [6, 8] - [6, 9])
+../tests/parse/errors/question_mark_operator.zen                  	Parse:    0.03 ms	  8991 bytes/ms	(ERROR [5, 15] - [5, 16])
+../tests/parse/errors/while_loop.zen                              	Parse:    0.05 ms	  5671 bytes/ms	(ERROR [5, 10] - [5, 11])
+../tests/parse/errors/ternary.zen                                 	Parse:    0.04 ms	  7959 bytes/ms	(ERROR [5, 12] - [5, 31])
+../tests/parse/errors/at_unknown_name.zen                         	Parse:    0.03 ms	 12758 bytes/ms	(ERROR [6, 8] - [6, 9])
+../tests/parse/errors/if_statement.zen                            	Parse:    0.06 ms	  5976 bytes/ms	(MISSING ";" [5, 15] - [5, 15])
+../tests/parse/errors/enum_as_struct.zen                          	Parse:    0.07 ms	  4856 bytes/ms	(ERROR [5, 9] - [6, 10])
+../tests/parse/errors/raw_pointer_star.zen                        	Parse:    0.02 ms	 14260 bytes/ms	(ERROR [6, 10] - [6, 11])
+../tests/parse/errors/let_keyword.zen                             	Parse:    0.05 ms	  6033 bytes/ms	(ERROR [5, 8] - [5, 9])
+../tests/parse/errors/dyn_keyword.zen                             	Parse:    0.04 ms	  8098 bytes/ms	(ERROR [5, 31] - [5, 34])
+
+Total parses: 24; successful parses: 0; failed parses: 24; success percentage: 0.00%; average speed: 8618 bytes/ms
+note: src/fmt/fmt_break.zen: 580 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_args.zen: 589 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_bound.zen: 674 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_fat.zen: 721 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_flow.zen: 770 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_fs.zen: 693 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_inline.zen: 709 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_loop.zen: 743 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_op.zen: 707 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_own.zen: 517 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_read.zen: 568 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_scope.zen: 553 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_settle.zen: 578 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_stmt.zen: 524 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_threads.zen: 631 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_try.zen: 785 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_type.zen: 683 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_lower.zen: 728 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/lsp/lsp_compl.zen: 605 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/lsp/lsp_serve.zen: 782 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_decl.zen: 669 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_def.zen: 795 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_diag.zen: 531 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_meta.zen: 711 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_ty.zen: 503 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_usage.zen: 698 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/std/ast/ast_node.zen: 546 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/std/net/http/http_decode.zen: 503 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/std/net/http2/http2_client.zen: 591 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/std/net/http2/http2_hpack.zen: 552 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/std/parse/parse_expr.zen: 685 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/zen/zen_build.zen: 659 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/zen/zen_build_plan.zen: 740 lines, over 500 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_actor.zen: 1197 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_call.zen: 1174 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_decl.zen: 938 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_expr.zen: 1015 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_layout.zen: 816 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_member.zen: 1085 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_runtime.zen: 944 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_sink.zen: 883 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/gen/gen_c/gen_c_state.zen: 959 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_apply.zen: 845 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_call.zen: 1816 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_check.zen: 887 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_match.zen: 954 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_member.zen: 828 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_own.zen: 1742 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/sema/sema_store.zen: 966 lines, over 800 — check subjects, dependency edges, and parameter bundles
+note: src/std/cli/cli_command.zen: 1486 lines, over 800 — check subjects, dependency edges, and parameter bundles
+line_cap: 33 over 500, 17 over 800 (review notes only)
+dup_comments: 246 files, no repeated comment blocks
+faults: 81 declared, 80 constructed, 1 owed and written down
+lextiling: 1350 file(s) tile, and every position agrees
+python3 tests/run.py --zen ./zen --cc "cc" --cc-cache "/usr/bin/ccache" --jobs "4" --result-cache "build/test-results" --refresh-result-cache
+run.py: 1341 test(s) via zen [/home/ubuntu/zenc/zen], 4 job(s)
+
+deferred -- ahead of stage 4, so red is expected and is not counted:
+    stage 6  corpus/own/send_consumed_buffer
+
+run.py: 1340 passed, 0 failed, 1 deferred, 0 uncollected, 0 deselected, 0 cached, 0 executable(s) reused
+ZEN=./zen tests/determinism/check.sh
+determinism: /home/ubuntu/zenc/zen
+determinism: fixture /home/ubuntu/zenc/tests/determinism/fixture (5 modules)
+     baseline: 25188 bytes
+ok   1. same input twice in one process
+ok   2. two processes, differing TZ / locale / TMPDIR / cwd
+ok   3. permuted module walk (reverse, rotate, interleave)
+ok   4. two copies of the tree at different absolute paths
+ok   5. no timestamp, path, or pointer in the emitted C
+     split: 5 units beside zen.h
+ok   6. one file per module, over a permuted walk
+determinism: 6 passed, 0 failed
+python3 -m unittest discover -s tests/determinism -p 'test_*.py'
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.208s
+
+OK
+python3 tests/determinism/fixpoint.py --zen ./zen --source "src" \
+  --cc "cc" --cflags="-O2 -std=c99" --cache "/usr/bin/ccache" --jobs "16"
+fixpoint: 192 C units and zen.h are byte-identical
+fixpoint: checked-in seed matches the rebuilt compiler
+python3 tests/differential/run.py --zen ./zen
+ZEN_REJECTED wrong_argument_is_rejected_by_zen
+CC_WARNING   generated_c_warning_is_visible
+RAN_OK       accepted_program_runs_to_zero
+NONZERO_EXIT accepted_program_preserves_nonzero_exit
+RAN_OK       generic_call_agrees_through_native_execution
+ZEN_REJECTED impl_member_generic_arguments_agree_before_c
+ZEN_REJECTED bound_call_wrong_arity_is_rejected_by_zen
+ZEN_REJECTED indirect_call_wrong_type_is_rejected_by_zen
+ZEN_REJECTED local_call_wrong_arity_is_rejected_by_zen
+ZEN_REJECTED lambda_body_is_checked_before_codegen
+ZEN_REJECTED negative_array_count_is_rejected_by_zen
+RAN_OK       union_member_set_survives_c_lowering
+RAN_OK       generic_union_payloads_round_trip
+RAN_OK       named_same_set_widening_wraps_its_carrier
+differential: 14 fixture(s), accepted-to-C-rejected = 0
+python3 tests/differential/randomized.py --zen ./zen --cc "cc"
+randomized: 96 modeled cases, 18 native runs, original/format fixedpoint, effect mutation refused
+python3 tests/differential/generic_literals.py --zen ./zen --cc "cc"
+generic literals: 224 values preserved in 3 native runs, 112 inputs rejected by check and build without publication, widened control detected
+python3 tests/bench/runtime/run.py --zen ./zen --cc "cc" \
+  --out build/source_health/runtime-check --quick --enforce-map-budget
+{"case": "integer", "n": 64, "checksum": 454182, "allocator_calls": 0, "generated_c_bytes": 35382, "executable_bytes": 16840, "c_executable_bytes": 15976, "compiler_emit_seconds": 0.13000370998634025, "c_compile_seconds": 0.08676716200716328, "samples_seconds": {"zen": [0.0006849950004834682], "c": [0.000639896999928169]}, "median_seconds": {"zen": 0.0006849950004834682, "c": 0.000639896999928169}}
+{"case": "integer", "n": 256, "checksum": 428852, "allocator_calls": 0, "generated_c_bytes": 35383, "executable_bytes": 16840, "c_executable_bytes": 15976, "compiler_emit_seconds": 0.12775205400248524, "c_compile_seconds": 0.0696014209970599, "samples_seconds": {"zen": [0.0006546660006279126], "c": [0.0008803359960438684]}, "median_seconds": {"zen": 0.0006546660006279126, "c": 0.0008803359960438684}}
+{"case": "map_vec", "n": 64, "checksum": 6496, "allocator_calls": 18, "generated_c_bytes": 99755, "executable_bytes": 23008, "c_executable_bytes": 16096, "compiler_emit_seconds": 0.14123618901066948, "c_compile_seconds": 0.16723989500314929, "samples_seconds": {"zen": [0.00068008599919267], "c": [0.0008796940091997385]}, "median_seconds": {"zen": 0.00068008599919267, "c": 0.0008796940091997385}}
+{"case": "map_vec", "n": 256, "checksum": 99712, "allocator_calls": 24, "generated_c_bytes": 99756, "executable_bytes": 23008, "c_executable_bytes": 16096, "compiler_emit_seconds": 0.14000149600906298, "c_compile_seconds": 0.1605324669944821, "samples_seconds": {"zen": [0.000743796001188457], "c": [0.000763524993089959]}, "median_seconds": {"zen": 0.000743796001188457, "c": 0.000763524993089959}}
+{"case": "string", "n": 64, "checksum": 9826, "allocator_calls": 9, "generated_c_bytes": 50003, "executable_bytes": 17672, "c_executable_bytes": 16248, "compiler_emit_seconds": 0.1365141889982624, "c_compile_seconds": 0.09874573699198663, "samples_seconds": {"zen": [0.0006258560024434701], "c": [0.0008000459929462522]}, "median_seconds": {"zen": 0.0006258560024434701, "c": 0.0008000459929462522}}
+{"case": "string", "n": 256, "checksum": 48814, "allocator_calls": 11, "generated_c_bytes": 50004, "executable_bytes": 17672, "c_executable_bytes": 16248, "compiler_emit_seconds": 0.1339474949927535, "c_compile_seconds": 0.1034038780053379, "samples_seconds": {"zen": [0.0006712949980283156], "c": [0.0006784260040149093]}, "median_seconds": {"zen": 0.0006712949980283156, "c": 0.0006784260040149093}}
+{"case": "stable_sort", "n": 64, "checksum": 133120, "allocator_calls": 8, "generated_c_bytes": 57695, "executable_bytes": 17584, "c_executable_bytes": 16128, "compiler_emit_seconds": 0.13378179600113072, "c_compile_seconds": 0.11881317099323496, "samples_seconds": {"zen": [0.0006778259994462132], "c": [0.0006839260022388771]}, "median_seconds": {"zen": 0.0006778259994462132, "c": 0.0006839260022388771}}
+{"case": "stable_sort", "n": 256, "checksum": 2933504, "allocator_calls": 10, "generated_c_bytes": 57696, "executable_bytes": 17584, "c_executable_bytes": 16128, "compiler_emit_seconds": 0.1343186220037751, "c_compile_seconds": 0.11753501900238916, "samples_seconds": {"zen": [0.0006278359942371026], "c": [0.0008304549992317334]}, "median_seconds": {"zen": 0.0006278359942371026, "c": 0.0008304549992317334}}
+{"case": "callback", "n": 64, "checksum": 454182, "allocator_calls": 0, "generated_c_bytes": 35566, "executable_bytes": 16840, "c_executable_bytes": 15976, "compiler_emit_seconds": 0.1327242830011528, "c_compile_seconds": 0.07113601200398989, "samples_seconds": {"zen": [0.0008814539905870333], "c": [0.0006926060013938695]}, "median_seconds": {"zen": 0.0008814539905870333, "c": 0.0006926060013938695}}
+{"case": "callback", "n": 256, "checksum": 428852, "allocator_calls": 0, "generated_c_bytes": 35567, "executable_bytes": 16840, "c_executable_bytes": 15976, "compiler_emit_seconds": 0.1322628650086699, "c_compile_seconds": 0.06729155499488115, "samples_seconds": {"zen": [0.0007091959996614605], "c": [0.0006255460029933602]}, "median_seconds": {"zen": 0.0007091959996614605, "c": 0.0006255460029933602}}
+python3 tests/quality/ownership_sanitizers.py --zen ./zen --cc "cc"
+ownership-sanitizers: real LSP protocol suite passed under ASan
+ownership-sanitizers: 10 generated programs passed; UAF control detected
+tests/quality/generated_c_warnings.sh
+generated-c-warnings: gcc seed: 315 warnings
+generated-c-warnings: clang seed: 344 warnings
+generated-c-warnings: gcc emitted: 1 warnings
+generated-c-warnings: clang emitted: 8 warnings
+/usr/bin/ccache cc -std=c99 -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined -c seed/zen.c -o build/obj/seed-ubsan.o
+/usr/bin/ccache cc -std=c99 -O1 -g -fno-omit-frame-pointer -fsanitize=undefined -fno-sanitize-recover=undefined -c src/std/proc/proc.c -o build/obj/proc-ubsan.o
+cc -fsanitize=undefined -fno-sanitize-recover=undefined build/obj/seed-ubsan.o build/obj/proc-ubsan.o -o zen-ubsan
+tests/bench/ubsan.sh ./zen-ubsan
+ubsan.sh: signed-overflow canary reported; the detector is live
+ubsan.sh: compiling corpus/std/vec_grows_past_eight under ./zen-ubsan
+ubsan.sh: compiler run clean; instrumentation and positive control verified
+CC="cc" python3 tests/quality/build_incremental.py
+buildcheck: 57 cache, dependency, publication, and lock checks passed; 16 header-search scenarios passed with native and ccache
+python3 tests/quality/test_runner_parallel.py
+...........................
+----------------------------------------------------------------------
+Ran 27 tests in 8.285s
+
+OK
+python3 tests/quality/editor_check.py
+
+> zen-lsp@0.0.6 compile
+> tsc -p ./
+
+TAP version 13
+# Subtest: source roots reach initialization, and configuration restarts stay serialized
+ok 1 - source roots reach initialization, and configuration restarts stay serialized
+  ---
+  duration_ms: 6.37265
+  type: 'test'
+  ...
+# Subtest: unconfigured roots leave initialization unchanged; invalid entries reach server validation
+ok 2 - unconfigured roots leave initialization unchanged; invalid entries reach server validation
+  ---
+  duration_ms: 3.17931
+  type: 'test'
+  ...
+# Subtest: configuration changes wait for initial startup to complete
+ok 3 - configuration changes wait for initial startup to complete
+  ---
+  duration_ms: 1.753929
+  type: 'test'
+  ...
+# Subtest: deactivation drains restarts without launching another server
+ok 4 - deactivation drains restarts without launching another server
+  ---
+  duration_ms: 1.494971
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 61.272562
+editorcheck: 1 nonempty editor suite(s) passed
+python3 tests/quality/lsp_protocol.py --zen ./zen
+.............
+----------------------------------------------------------------------
+Ran 13 tests in 0.965s
+
+OK

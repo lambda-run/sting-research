@@ -1,0 +1,26 @@
+{
+  "toolchain_base": "937132fd5471bdec9ad6daa9e079023e9ce5e8da",
+  "patch_sha256": "599e9bbd0a5d2f5d2ca97b336dbdb9320b3eb5c19fb4ba747a9dde3e30d6a561",
+  "tasks": 18,
+  "verified": 18,
+  "h1": {
+    "passes": 3,
+    "trials": 3,
+    "median_s": 9.720842516006087,
+    "min_s": 9.019225494994316,
+    "max_s": 10.53157691200613
+  },
+  "h2": {
+    "passes": 3,
+    "trials": 3,
+    "median_s": 8.716954474002705,
+    "min_s": 7.445990457999869,
+    "max_s": 9.36693106299208
+  },
+  "fleet": {
+    "passes": 12,
+    "tasks": 12,
+    "wall_s": 11.827295535011217
+  },
+  "native_transport_logs_verified": true
+}

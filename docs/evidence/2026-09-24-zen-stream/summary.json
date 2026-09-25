@@ -1,0 +1,57 @@
+{
+  "model": "stealth/space-bunny-alpha",
+  "synthetic": {
+    "zen-before": {
+      "peak_agent_pss_mib": 49.6884765625,
+      "median_cpu_s": 0.7000000000000001,
+      "trials": 3,
+      "passed": 3,
+      "artifact_sha256": "27d0377428e6f0db87a98b1e3c3b03b0884f2160fe896380262818f77f90b729"
+    },
+    "zen": {
+      "peak_agent_pss_mib": 1.8720703125,
+      "median_cpu_s": 0.17,
+      "trials": 3,
+      "passed": 3,
+      "artifact_sha256": "575506c06d3dbbbc1847736523f317fc9fdbfd90491b9c5f2aa5a6f476517901"
+    },
+    "c": {
+      "peak_agent_pss_mib": 1.7958984375,
+      "median_cpu_s": 0.18,
+      "trials": 3,
+      "passed": 3,
+      "artifact_sha256": "5084d4f113e647986a0d4ff56cc9e70e79ec9192a6aac48def3446e74d6a112a"
+    }
+  },
+  "live": {
+    "zen": {
+      "solo_median_s": 9.621993826993275,
+      "solo_agent_peak_pss_mib": 2.6533203125,
+      "solo_tools_peak_pss_mib": 105.7138671875,
+      "solo_passes": 3,
+      "fleet_passes": 12,
+      "fleet_wall_s": 10.209321743997862,
+      "fleet_agent_peak_pss_mib": 12.7373046875,
+      "fleet_tools_peak_pss_mib": 119.35546875,
+      "artifact_bytes": 190600,
+      "artifact_sha256": "575506c06d3dbbbc1847736523f317fc9fdbfd90491b9c5f2aa5a6f476517901"
+    },
+    "c": {
+      "solo_median_s": 9.430093090995797,
+      "solo_agent_peak_pss_mib": 2.69140625,
+      "solo_tools_peak_pss_mib": 111.55078125,
+      "solo_passes": 3,
+      "fleet_passes": 12,
+      "fleet_wall_s": 20.939022795006167,
+      "fleet_agent_peak_pss_mib": 5.021484375,
+      "fleet_tools_peak_pss_mib": 119.0546875,
+      "artifact_bytes": 43992,
+      "artifact_sha256": "5084d4f113e647986a0d4ff56cc9e70e79ec9192a6aac48def3446e74d6a112a"
+    }
+  },
+  "live_tasks": 30,
+  "live_verified": 30,
+  "events": 100000,
+  "response_bytes": 9200098,
+  "toolchain_base": "8fcb21cdb93b9736f78c6d464475848734db8e5a"
+}

@@ -1,0 +1,45 @@
+F
+======================================================================
+FAIL: test_tls_connection_survives_connect_and_two_turns (test_zen_http2.Http2LifetimeTest.test_tls_connection_survives_connect_and_two_turns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ubuntu/agentfleet/bench/tools/test_zen_http2.py", line 96, in test_tls_connection_survives_connect_and_two_turns
+    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+AssertionError: 1 != 0 : AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==218167==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000dfc (pc 0x79fb65a44688 bp 0x7fffe1847800 sp 0x7fffe18477c0 T0)
+==218167==The signal is caused by a WRITE memory access.
+==218167==Hint: address points to the zero page.
+    #0 0x79fb65a44688 in bool __sanitizer::atomic_compare_exchange_strong<__sanitizer::atomic_uint8_t>(__sanitizer::atomic_uint8_t volatile*, __sanitizer::atomic_uint8_t::Type*, __sanitizer::atomic_uint8_t::Type, __sanitizer::memory_order) ../../../../src/libsanitizer/sanitizer_common/sanitizer_atomic_clang.h:81
+    #1 0x79fb65a44688 in __asan::Allocator::AtomicallySetQuarantineFlagIfAllocated(__asan::AsanChunk*, void*, __sanitizer::BufferedStackTrace*) ../../../../src/libsanitizer/asan/asan_allocator.cpp:668
+    #2 0x79fb65a44688 in __asan::Allocator::Deallocate(void*, unsigned long, unsigned long, __sanitizer::BufferedStackTrace*, __asan::AllocType) ../../../../src/libsanitizer/asan/asan_allocator.cpp:724
+    #3 0x79fb65afc49b in free ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:53
+    #4 0x79fb6574d728 in OPENSSL_sk_pop_free (/lib/x86_64-linux-gnu/libcrypto.so.3+0x34d728) (BuildId: 9990eedfbc65eb5cf5d8f3953cd8b8c4f704be71)
+    #5 0x79fb65786029 in X509_VERIFY_PARAM_free (/lib/x86_64-linux-gnu/libcrypto.so.3+0x386029) (BuildId: 9990eedfbc65eb5cf5d8f3953cd8b8c4f704be71)
+    #6 0x79fb66193973 in SSL_free (/lib/x86_64-linux-gnu/libssl.so.3+0x3c973) (BuildId: d5e00cd4a7768089989a97a0df725da20782fc8f)
+    #7 0x567fe4cbe5e7 in zu_f5_3std3net3tls9TlsStream5closeO1_t4_3std3net3tls9TlsStream bench/agent-zen/build/agent-zen.c:14877
+    #8 0x567fe4cbe5e7 in zu_f4_3std3net3tls5closeO1_t4_3std3net3tls6Stream bench/agent-zen/build/agent-zen.c:10500
+    #9 0x567fe4ce9480 in zu_f6_3std3net5http212http2_client8H2Client5closeO2_t5_3std3net5http212http2_client8H2Clientt4_3std3mem9mem_alloc5Alloc bench/agent-zen/build/agent-zen.c:21112
+    #10 0x567fe4cfb82d in zu_f3_5agent14ModelTransport9post_intoO6_t2_5agent14ModelTransportt2_5agent5Agentt4_3std3mem9mem_alloc5Alloct4_3std11collections15collections_vec3VecI1_b3strb3strt4_3std4core2io4Sink bench/agent-zen/build/agent-zen.c:7072
+    #11 0x567fe4d1163f in zu_f3_5agent5Agent7receiveO6_t2_5agent5Agentt2_5agent14ModelTransportt4_3std3mem9mem_alloc5Alloct4_3std11collections15collections_vec3VecI1_b3strb3strt2_5agent13OpenAiDecoder bench/agent-zen/build/agent-zen.c:8395
+    #12 0x567fe4d1163f in zu_f3_5agent5Agent7attemptO6_t2_5agent5Agentt2_5agent14ModelTransportt4_3std3mem9mem_alloc5Alloct4_3std11collections15collections_vec3VecI1_b3strb3strb4bool bench/agent-zen/build/agent-zen.c:8352
+    #13 0x567fe4d1163f in zu_f3_5agent5Agent15call_model_withO5_t2_5agent5Agentt2_5agent14ModelTransportt2_5agent7Backofft4_3std11collections15collections_vec3VecI1_t2_5agent3Msgb4bool bench/agent-zen/build/agent-zen.c:8144
+    #14 0x567fe4d1163f in zu_f3_5agent5Agent8run_turnO7_t2_5agent5Agentt2_5agent14ModelTransportt2_5agent7Backofft4_3std11collections15collections_vec3VecI1_t2_5agent3Msgt4_3std4text11text_string6Stringt4_3std4text11text_string6Stringb4bool bench/agent-zen/build/agent-zen.c:8645
+    #15 0x567fe4d17f7e in zu_f3_5agent5Agent9run_agentO4_t2_5agent5Agentb3strt4_3std4text11text_string6Stringt4_3std4text11text_string6String bench/agent-zen/build/agent-zen.c:9593
+    #16 0x567fe4d1f328 in zu_f2_4main10run_singleO4_t2_5agent5Agentt4_3std3env3env3Envt4_3std3mem9mem_alloc5Alloct2_4main3Cli bench/agent-zen/build/agent-zen.c:4018
+    #17 0x567fe4d1f328 in zu_f2_4main3runO1_t4_3std3env3env3Env bench/agent-zen/build/agent-zen.c:4361
+    #18 0x567fe4d1f328 in zu_f2_4main4mainO1_t4_3std3env3env3Env bench/agent-zen/build/agent-zen.c:4373
+    #19 0x567fe4d1f328 in main bench/agent-zen/build/agent-zen.c:21801
+    #20 0x79fb6482a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
+    #21 0x79fb6482a28a in __libc_start_main_impl ../csu/libc-start.c:360
+    #22 0x567fe4cb5e04 in _start (/home/ubuntu/agentfleet/bench/runs/zen/h2-fix/agent-asan+0x28e04) (BuildId: 32f93ddf36cf4b0d184004bfb08851a2fcbba3a9)
+
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: SEGV ../../../../src/libsanitizer/sanitizer_common/sanitizer_atomic_clang.h:81 in bool __sanitizer::atomic_compare_exchange_strong<__sanitizer::atomic_uint8_t>(__sanitizer::atomic_uint8_t volatile*, __sanitizer::atomic_uint8_t::Type*, __sanitizer::atomic_uint8_t::Type, __sanitizer::memory_order)
+==218167==ABORTING
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.295s
+
+FAILED (failures=1)

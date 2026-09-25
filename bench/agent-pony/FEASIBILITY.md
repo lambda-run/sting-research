@@ -297,7 +297,7 @@ diff vs the shared captures PASS, offline tests 16/16, pony-lint clean.
 
 Accuracy notes on the sections above versus the code as it stands now:
 the `[mem]` stderr report and `mem_line.pony` are gone (memory is
-profiled externally by bench/footprint.py); the test binary is
+profiled externally by bench/tools/footprint.py); the test binary is
 `bin/test`, not `bin/test-offline`; the package is 11 source files
 (1493 lines) plus 2 test files (602 lines). The live-run numbers and
 friction logs remain historical records of their rounds.

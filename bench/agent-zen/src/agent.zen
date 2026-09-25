@@ -363,16 +363,26 @@ OpenAiDecoder* = {
         self.consume_events(events)
     }
 
-    // The byte door is the buffered HTTP/2 path, which delivers one byte at a
-    // time; the events land in the decoder's own arena rather than in a
-    // fresh one per byte.
+    // HTTP/2 also uses the byte door. Framing can emit events only at a line
+    // ending; release their copied payloads immediately after consuming them.
+    // Ordinary bytes need no temporary allocator or event storage.
     feed_byte = (self :: @Self, byte: u8) Res<(), AllocError> {
         (!self.saw_data && self.raw.len() < 4096).then(() {
             self.raw.add(byte).try();
         });
-        events ::= self.alloc.Vec<SseEvent>();
-        self.sse.feed_byte(byte, self.alloc, events).try();
-        self.consume_events(events)
+        (byte == '\r' || byte == '\n').match({
+            true  => {
+                event_a ::= self.env.mem.alloc();
+                events  ::= event_a.Vec<SseEvent>();
+                self.sse.feed_byte(byte, event_a, events).try();
+                self.consume_events(events)
+            },
+            false => {
+                events ::= self.alloc.Vec<SseEvent>();
+                self.sse.feed_byte(byte, self.alloc, events).try();
+                Ok(())
+            },
+        })
     }
 
     consume_events = (self :: @Self, events: Vec<SseEvent>)
@@ -1370,7 +1380,10 @@ Agent* = {
             scratch ::= self.env.mem.alloc();
             sag = self.with_alloc(scratch);
 
-            msgs          = self.alloc.compact(msgs).try();
+            msgs = self.alloc.compact(msgs).try();
+            live.then(() {
+                self.env.out.errorln("[model] turn {}", turn + 1).try();
+            });
             model_started = sag.env.clock.since_start().ns;
             model_reply   = sag.call_model_with(
                 transport,
@@ -1398,12 +1411,26 @@ Agent* = {
             });
 
             reply.tool_calls.loop((each, tc) {
-                result  = sag.dispatch(tc.name, tc.args).try();
                 display = tc.args.truncate_with(
                     scratch,
                     LOG_ARG_CAP,
                     TRUNC_SUFFIX
                 ).try();
+                live.then(() {
+                    self.env.out.errorln(
+                        "[tool] {} {}",
+                        tc.name,
+                        display
+                    ).try();
+                });
+                result = sag.dispatch(tc.name, tc.args).try();
+                live.then(() {
+                    self.env.out.errorln(
+                        "[tool] {} returned {} bytes",
+                        tc.name,
+                        result.len()
+                    ).try();
+                });
                 log.fmt(
                     "· {}({}) -> {} bytes\n",
                     tc.name,
@@ -1425,7 +1452,15 @@ Agent* = {
             });
         });
 
-        (code == 1).then(() { log.add("turn limit\n").try(); });
+        (code == 1).then(() {
+            log.add("turn limit\n").try();
+            live.then(() {
+                self.env.out.errorln(
+                    "[agent] turn limit reached ({})",
+                    MAX_TURNS
+                ).try();
+            });
+        });
         Ok(code)
     }
 
@@ -1563,7 +1598,11 @@ Agent* = {
         log       :: String
     ) Res<i32, Fault> {
         msgs ::= self.alloc.Vec<Msg>();
-        msgs.add(Msg.plain(self.alloc, Role.system, SYSTEM_PROMPT)).try();
+        system = self.alloc.String(
+            "{}\nClient mode: interactive terminal. Your assistant text is streamed to stdout as response chunks arrive; tool activity is displayed separately. The provider controls chunk sizes, so a short answer may appear at once.",
+            SYSTEM_PROMPT
+        ).try();
+        msgs.add(Msg.plain(self.alloc, Role.system, system.view())).try();
         backoff ::= Backoff.seeded(
             self.env.clock.unix().ns +% self.env.clock.since_start().ns
         );
@@ -1621,6 +1660,7 @@ Agent* = {
         );
         log       ::= self.alloc.String().try();
         transport ::= ag.open_transport(log).try();
+        self.env.out.errorln("{}", log.view()).try();
         result = ag.interactive_loop(transport, log);
         transport.close(self.alloc);
         result

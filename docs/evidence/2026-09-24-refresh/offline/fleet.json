@@ -1,0 +1,231 @@
+{
+  "c": [
+    {
+      "exit": 0,
+      "wall_s": 2.76,
+      "max_rss_kib": 26008,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 2.3,
+      "max_rss_kib": 26476,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 2.76,
+      "max_rss_kib": 24420,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "rust": [
+    {
+      "exit": 0,
+      "wall_s": 2.43,
+      "max_rss_kib": 38488,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 2.42,
+      "max_rss_kib": 36668,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 2.41,
+      "max_rss_kib": 37444,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "go": [
+    {
+      "exit": 0,
+      "wall_s": 0.77,
+      "max_rss_kib": 33384,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.59,
+      "max_rss_kib": 33096,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 0.67,
+      "max_rss_kib": 33300,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "nim": [
+    {
+      "exit": 0,
+      "wall_s": 3.27,
+      "max_rss_kib": 51692,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 3.3,
+      "max_rss_kib": 52528,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 3.34,
+      "max_rss_kib": 52012,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "ocaml": [
+    {
+      "exit": 0,
+      "wall_s": 2.46,
+      "max_rss_kib": 46268,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 1.66,
+      "max_rss_kib": 48748,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 1.84,
+      "max_rss_kib": 47124,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "elixir": [
+    {
+      "exit": 0,
+      "wall_s": 6.07,
+      "max_rss_kib": 123340,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 24.53,
+      "max_rss_kib": 123488,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 144.52,
+      "max_rss_kib": 128140,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "erlang": [
+    {
+      "exit": 124
+    },
+    {
+      "exit": 0,
+      "wall_s": 125.88,
+      "max_rss_kib": 149200,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 6.13,
+      "max_rss_kib": 152060,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "pony": [
+    {
+      "exit": 0,
+      "wall_s": 11.85,
+      "max_rss_kib": 109896,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 11.47,
+      "max_rss_kib": 107688,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 11.24,
+      "max_rss_kib": 117732,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ],
+  "zen": [
+    {
+      "exit": 0,
+      "wall_s": 2.73,
+      "max_rss_kib": 21348,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 3.12,
+      "max_rss_kib": 19876,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    },
+    {
+      "exit": 0,
+      "wall_s": 2.53,
+      "max_rss_kib": 21232,
+      "slots_ok": 50,
+      "markers_ok": 50,
+      "edits_ok": 50
+    }
+  ]
+}

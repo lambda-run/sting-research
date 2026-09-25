@@ -17,4 +17,4 @@ func Median(xs []float64) float64 {
 	panic("not implemented")
 }
 S
-cp /home/ubuntu/agentfleet/bench/task/stats_test.go "$D/stats_test.go"
+cp "$(dirname "$0")/fixtures/median/stats_test.go" "$D/stats_test.go"

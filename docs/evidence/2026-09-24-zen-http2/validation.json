@@ -1,0 +1,30 @@
+{
+  "agent_unit": "passed",
+  "agent_behavioral": {
+    "passed": 22,
+    "total": 22
+  },
+  "http2_regression": {
+    "unpatched_sanitizer_binary": "failed as expected",
+    "patched_sanitizer_binary": "passed",
+    "patched_release_binary": "passed"
+  },
+  "toolchain_http2": {
+    "passed": 6,
+    "failed": 0
+  },
+  "toolchain_verify": {
+    "exit": 0,
+    "corpus_passed": 1340,
+    "corpus_failed": 0,
+    "corpus_deferred": 1,
+    "deferred_test": "corpus/own/send_consumed_buffer"
+  },
+  "benchmark_tool_tests": {
+    "passed": 3
+  },
+  "live_tasks": {
+    "passed": 18,
+    "total": 18
+  }
+}

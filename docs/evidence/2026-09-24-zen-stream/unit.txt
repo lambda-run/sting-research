@@ -1,0 +1,102 @@
+== compaction step 1: unconditional truncation ==
+  ok   under budget before
+  ok   message count kept
+  ok   history shrank
+  ok   old tool output and arguments capped to 514
+  ok   last 6 messages untouched
+  ok   no marker while under budget
+  ok   idempotent
+  ok   input list not mutated
+== compaction step 2: drop oldest groups, one marker ==
+  ok   over budget before
+  ok   within budget after
+  ok   exactly five groups dropped
+  ok   marker is a user message at index 2
+  ok   marker appears once
+  ok   system message intact
+  ok   first user message intact
+  ok   survivors keep their order
+  ok   tail untouched
+  ok   second pass keeps one marker
+  ok   all droppable groups removed
+  ok   tail never removed
+  ok   marker once at the floor
+== path confinement (R7.1) ==
+  ok   '..' rejected
+  ok   'a/../b' rejected
+  ok   'sub/..' rejected
+  ok   '../escape' rejected
+  ok   absolute path rejected
+  ok   empty path rejected
+  ok   embedded NUL rejected
+  ok   './x' joins
+  ok   '..a' joins
+  ok   'a..b/c' joins
+  ok   'sub/file.txt' joins
+== tools in a scratch workdir ==
+  ok   edit reports 'edited f.txt'
+  ok   edit applied on disk
+  ok   edit refuses a non-unique match
+  ok   edit reports a missing match
+  ok   edit of a missing file is an in-band error
+  ok   failed edits leave the file alone
+  ok   write reports 'wrote w.txt'
+  ok   read returns the bytes written
+  ok   read outside the workdir is refused in-band
+  ok   absolute write is refused in-band
+  ok   read of a missing file is an in-band error
+  ok   wrong argument type is an in-band error
+  ok   missing argument is an in-band error
+  ok   malformed arguments are an in-band error
+  ok   unknown tool is an in-band error
+  ok   bash reports exit status and both streams
+  ok   bash does not inherit stdin
+== tool output that is not UTF-8 ==
+  ok   valid text unchanged
+  ok   each invalid byte becomes U+FFFD
+  ok   a split multibyte character becomes U+FFFD
+  ok   request never carries the raw byte
+  ok   request carries the replacement
+  ok   budget still counts the raw bytes
+== jittered backoff (R7.3) ==
+  ok   base doubles from 1s
+  ok   base caps at MAX_BACKOFF
+  ok   delay stays within [base/2, base]
+  ok   different seeds do not retry in lockstep
+== SSE response decoder (R9.STREAM) ==
+  ok   tool-call stream decodes
+  ok   name concatenated across chunks
+  ok   arguments concatenated across chunks
+  ok   id and type kept
+  ok   assistant role, empty content
+  ok   byte sink retains fragmented arguments
+  ok   content stream decodes
+  ok   content deltas appended
+  ok   no tool calls
+  ok   [DONE] without finish_reason is a decode failure
+  ok   mid-JSON cut is a decode failure
+  ok   unparseable event is a decode failure
+  ok   huge tool-call index is a decode failure
+  ok   negative tool-call index is a decode failure
+  ok   error event carries the API code
+  ok   plain JSON error body carries a string code
+  ok   non-2xx without a body is a status fault
+== plain response decoder (--stream OFF) ==
+  ok   two-call reply decodes
+  ok   null content is empty
+  ok   calls keep array order (no index field)
+  ok   first call id
+  ok   second call id
+  ok   arguments verbatim
+  ok   finish_reason is optional on the plain path
+  ok   content kept
+  ok   body-level 429 on http 200 is api 429
+  ok   string error code parses
+  ok   truncated body is a decode failure
+  ok   no choices is a decode failure
+  ok   non-JSON 5xx is a status fault
+== request shape (R9: stream key only with --stream) ==
+  ok   no stream key by default
+  ok   model and tools present
+  ok   stream:true with --stream
+all checks passed

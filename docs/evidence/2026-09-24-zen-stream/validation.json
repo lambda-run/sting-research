@@ -1,0 +1,35 @@
+{
+  "agent_unit": "passed",
+  "c_unit": "passed",
+  "agent_behavioral": {
+    "passed": 22,
+    "total": 22
+  },
+  "python_regressions": {
+    "passed": 5
+  },
+  "memory_budget": {
+    "kib": 4096,
+    "old_binary": "failed as expected",
+    "final_binary": "passed"
+  },
+  "asan_ubsan": "fragmented streaming and plain two-turn TLS tests passed; leak detection disabled",
+  "toolchain_http2": {
+    "passed": 6,
+    "failed": 0
+  },
+  "toolchain_tls": {
+    "passed": 1,
+    "failed": 0
+  },
+  "toolchain_verify": {
+    "exit": 0,
+    "corpus_passed": 1340,
+    "corpus_failed": 0,
+    "corpus_deferred": 1
+  },
+  "final_live_tasks": {
+    "passed": 30,
+    "total": 30
+  }
+}

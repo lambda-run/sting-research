@@ -1,0 +1,6 @@
+{
+  "source_exploration_exit": 124,
+  "bounded_review_exit": 124,
+  "model": "stealth/space-bunny-alpha",
+  "agent": "rust"
+}

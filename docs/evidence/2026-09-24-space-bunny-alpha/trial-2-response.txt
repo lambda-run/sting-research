@@ -1,0 +1,8 @@
+Implemented `Median` in `stats.go` with:
+
+- Correct odd- and even-sized slice handling
+- Empty input returning `0`
+- Input preservation by sorting a copy
+
+Verified with `go test ./...`; all tests pass.
+

@@ -63,5 +63,22 @@ bench/conformance/vc
 bench/conformance/out-*
 bench/conformance/vout.txt
 
+# Per-task benchmark output. Keep aggregate metrics, request telemetry,
+# provenance, reproduction scripts, and curated validation logs trackable.
+docs/evidence/**/work/
+docs/evidence/**/verification/
+docs/evidence/**/out.txt
+docs/evidence/**/time.txt
+docs/evidence/**/cpu.txt
+docs/evidence/**/result.json
+docs/evidence/**/agent-*.txt
+docs/evidence/**/exit
+# Provider account limits are local configuration, not benchmark evidence.
+docs/evidence/**/provider-key-limits.json
+docs/evidence/**/offline/*.txt
+!docs/evidence/**/offline/footprint.txt
+docs/evidence/**/layout-checks/*.txt
+docs/evidence/**/relay-framing-attempt/
+
 # Tool-created worktrees
 .claude/worktrees/

@@ -1,0 +1,8 @@
+python3 scripts/build.py --root "src" --cc "cc" --cache "/usr/bin/ccache" \
+  --cflags="-O2 -std=c99" --jobs "16" 
+build: compiled 194 C units (9.80s)
+python3 tests/run.py --zen ./zen --cc "cc" --cc-cache "/usr/bin/ccache" --jobs "8" \
+  --result-cache "build/test-results" --filter "tls" 
+run.py: 1 test(s) via zen [/home/ubuntu/zenc/zen], 8 job(s)
+
+run.py: 1 passed, 0 failed, 0 deferred, 0 uncollected, 1340 deselected, 0 cached, 0 executable(s) reused

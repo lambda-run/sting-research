@@ -52,7 +52,7 @@ defmodule Minagent.Session do
 
   defp request(history, stream?) do
     request = %{
-      "model" => @model,
+      "model" => System.get_env("MODEL", @model),
       "messages" => Compactor.compact(history),
       "tools" => Tools.specs()
     }

@@ -1,0 +1,72 @@
+{
+  "model": "stealth/space-bunny-alpha",
+  "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+  "stream": true,
+  "reasoning_effort": "unspecified",
+  "prompt": "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish.",
+  "agent_sha256": "418def84a3e7c90f22004a29ff3f86b088ad41ce6b8e5fc866a06ad4ff745dcd",
+  "repo_commit": "142572d558cd5a271d9ab4c2e0729c22cf520114",
+  "compiler_commit": "937132fd5471bdec9ad6daa9e079023e9ce5e8da",
+  "trials": [
+    {
+      "trial": 1,
+      "exit_code": 0,
+      "wall_seconds": 13.447,
+      "test_exit_code": 0,
+      "tests_unchanged": true,
+      "pass": true,
+      "model_turns": 7,
+      "model_wall_ms": [
+        2156,
+        1202,
+        930,
+        1479,
+        3299,
+        3067,
+        1046
+      ],
+      "tool_calls": 6
+    },
+    {
+      "trial": 2,
+      "exit_code": 0,
+      "wall_seconds": 9.986,
+      "test_exit_code": 0,
+      "tests_unchanged": true,
+      "pass": true,
+      "model_turns": 5,
+      "model_wall_ms": [
+        2625,
+        1211,
+        2276,
+        1277,
+        2359
+      ],
+      "tool_calls": 5
+    },
+    {
+      "trial": 3,
+      "exit_code": 0,
+      "wall_seconds": 11.59,
+      "test_exit_code": 0,
+      "tests_unchanged": true,
+      "pass": true,
+      "model_turns": 6,
+      "model_wall_ms": [
+        1497,
+        1267,
+        965,
+        3372,
+        2928,
+        1316
+      ],
+      "tool_calls": 6
+    }
+  ],
+  "http2": false,
+  "summary": {
+    "passes": 3,
+    "mean_wall_seconds": 11.674,
+    "median_wall_seconds": 11.59
+  }
+}

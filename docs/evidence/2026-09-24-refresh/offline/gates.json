@@ -1,0 +1,346 @@
+{
+  "zen-unit": {
+    "command": [
+      "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen-test",
+      "/tmp/tmpcr867p75"
+    ],
+    "exit": 0,
+    "seconds": 0.01
+  },
+  "c": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-c",
+        "/home/ubuntu/agentfleet/bench/agent-c/minagent-c"
+      ],
+      "exit": 0,
+      "seconds": 0.56
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-c"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-c",
+        "/home/ubuntu/agentfleet/bench/agent-c/minagent-c"
+      ],
+      "exit": 0,
+      "seconds": 5.83
+    }
+  },
+  "zig": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-zig",
+        "/home/ubuntu/agentfleet/bench/agent-zig/zig-out/bin/agent-zig"
+      ],
+      "exit": 0,
+      "seconds": 0.56
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-zig"
+      ],
+      "exit": 1,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-zig",
+        "/home/ubuntu/agentfleet/bench/agent-zig/zig-out/bin/agent-zig"
+      ],
+      "exit": 0,
+      "seconds": 3.79
+    }
+  },
+  "rust": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-rust",
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs"
+      ],
+      "exit": 0,
+      "seconds": 0.57
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-rust"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-rust",
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs"
+      ],
+      "exit": 0,
+      "seconds": 5.77
+    }
+  },
+  "go": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-go",
+        "/home/ubuntu/agentfleet/bench/agent-go/minagent2"
+      ],
+      "exit": 0,
+      "seconds": 0.61
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-go"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-go",
+        "/home/ubuntu/agentfleet/bench/agent-go/minagent2"
+      ],
+      "exit": 0,
+      "seconds": 5.84
+    }
+  },
+  "nim": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-nim",
+        "/home/ubuntu/agentfleet/bench/agent-nim/minagent-nim"
+      ],
+      "exit": 0,
+      "seconds": 0.58
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-nim"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-nim",
+        "/home/ubuntu/agentfleet/bench/agent-nim/minagent-nim"
+      ],
+      "exit": 0,
+      "seconds": 5.58
+    }
+  },
+  "ocaml": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-ocaml",
+        "/home/ubuntu/agentfleet/bench/agent-ml/minagent-ml"
+      ],
+      "exit": 0,
+      "seconds": 0.57
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-ocaml"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-ocaml",
+        "/home/ubuntu/agentfleet/bench/agent-ml/minagent-ml"
+      ],
+      "exit": 0,
+      "seconds": 5.93
+    }
+  },
+  "elixir": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-elixir",
+        "/home/ubuntu/agentfleet/bench/agent-ex/minagent-ex"
+      ],
+      "exit": 0,
+      "seconds": 0.95
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-elixir"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-elixir",
+        "/home/ubuntu/agentfleet/bench/agent-ex/minagent-ex"
+      ],
+      "exit": 0,
+      "seconds": 8.23
+    }
+  },
+  "erlang": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-erlang",
+        "/home/ubuntu/agentfleet/bench/agent-erl/minagent-erl"
+      ],
+      "exit": 0,
+      "seconds": 1.28
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-erlang"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-erlang",
+        "/home/ubuntu/agentfleet/bench/agent-erl/minagent-erl"
+      ],
+      "exit": 0,
+      "seconds": 10.53
+    }
+  },
+  "pony": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-pony",
+        "/home/ubuntu/agentfleet/bench/agent-pony/bin/minagent-pony"
+      ],
+      "exit": 0,
+      "seconds": 1.36
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-pony"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-pony",
+        "/home/ubuntu/agentfleet/bench/agent-pony/bin/minagent-pony"
+      ],
+      "exit": 0,
+      "seconds": 10.07
+    }
+  },
+  "zen": {
+    "check": {
+      "command": [
+        "bash",
+        "bench/conformance/check.sh",
+        "audit-zen",
+        "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen"
+      ],
+      "exit": 0,
+      "seconds": 0.56
+    },
+    "diff": {
+      "command": [
+        "python3",
+        "bench/conformance/diff.py",
+        "/home/ubuntu/agentfleet/bench/conformance/cap-audit-reference",
+        "bench/conformance/cap-audit-zen"
+      ],
+      "exit": 0,
+      "seconds": 0.03
+    },
+    "validate": {
+      "command": [
+        "python3",
+        "bench/conformance/validate.py",
+        "audit-zen",
+        "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen"
+      ],
+      "exit": 0,
+      "seconds": 5.9
+    }
+  },
+  "purity": {
+    "command": [
+      "bash",
+      "bench/conformance/purity.sh"
+    ],
+    "exit": 0,
+    "seconds": 0.04
+  },
+  "features": {
+    "command": [
+      "python3",
+      "bench/conformance/complete.py"
+    ],
+    "exit": 0,
+    "seconds": 27.7
+  }
+}
