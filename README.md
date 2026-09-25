@@ -26,8 +26,8 @@ commands; select a working tree you intend it to work on.
 
 ## Results and development
 
-- **[Consolidated report](docs/report.html):** real task results, memory and CPU,
-  streaming comparisons, feature support, and limitations.
+- **[Consolidated report](docs/report.html):** why we built ten agents, what we
+  measured and learned, feature support, and remaining gaps.
 - [Benchmark commands](bench/README.md): run measurements and regenerate the report.
 - [Build guide](docs/guides/build-flags.md): native build and test commands.
 - [Agent contract](bench/spec/GOAL.md): shared behavior and tool specifications.
