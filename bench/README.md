@@ -31,7 +31,7 @@ Live runs require `OPENROUTER_API_KEY` in the environment. The current model is
 `stealth/space-bunny-alpha`. `live.py` uses streaming and forces HTTP/1.1 for Zen
 and Zig in the standardized sweep. New live runs separate agent PSS from descendant tool PSS; the
 whole-tree metric remains available. The report separately records direct HTTP/2 checks. Zen requires the
-[toolchain ownership fix](agent-zen/README.md) for HTTP/2.
+[required upstream toolchain](agent-zen/README.md) for HTTP/2 and live terminal support.
 
 `--stream` requests incremental network responses; it does not guarantee live
 terminal output for every agent. Zen’s interactive launcher displays response

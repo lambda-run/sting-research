@@ -43,7 +43,13 @@ class Http2LifetimeTest(unittest.TestCase):
     def test_content_reaches_stdout_before_response_finishes(self):
         self.exercise(True, interactive=True, incremental=True)
 
-    def exercise(self, stream, interactive=False, incremental=False):
+    def test_progress_appears_while_model_response_is_blocked(self):
+        self.exercise(True, interactive=True, heartbeat=True)
+
+    def test_shell_output_appears_before_command_finishes(self):
+        self.exercise(True, interactive=True, tool_stream=True)
+
+    def exercise(self, stream, interactive=False, incremental=False, heartbeat=False, tool_stream=False):
         self.assertTrue(BINARY.is_file(), 'build agent-zen first')
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -57,6 +63,7 @@ class Http2LifetimeTest(unittest.TestCase):
             ctx.set_alpn_protocols(['h2'])
             errors, requests, streams = [], [], []
             first_delta_seen = threading.Event()
+            progress_seen = threading.Event()
             with socket.socket() as listener:
                 listener.bind(('127.0.0.1', 0))
                 listener.listen(1)
@@ -87,6 +94,9 @@ class Http2LifetimeTest(unittest.TestCase):
                                         message = {'role': 'assistant', 'content': None, 'tool_calls': [
                                             {'id': 'call_write', 'type': 'function', 'function': {
                                                 'name': 'write', 'arguments': json.dumps({'path': 'marker.txt', 'content': 'persisted'})}}]}
+                                    if tool_stream and len(requests) == 1:
+                                        message['tool_calls'][0]['function'] = {'name': 'bash', 'arguments': json.dumps({
+                                            'cmd': "printf tool-early; i=0; while [ ! -f release-tool ] && [ $i -lt 200 ]; do sleep 0.01; i=$((i+1)); done; [ -f release-tool ] || exit 99; printf persisted > marker.txt"})}
                                     finish = 'tool_calls' if len(requests) == 1 else 'stop'
                                     if stream:
                                         if 'tool_calls' in message:
@@ -96,6 +106,14 @@ class Http2LifetimeTest(unittest.TestCase):
                                         payload = json.dumps({'choices': [{'message': message, 'finish_reason': finish}]}).encode()
                                     # HPACK indexed :status=200, followed by response body.
                                     conn.sendall(frame(1, 4, sid, b'\x88'))
+                                    if heartbeat and len(requests) == 2:
+                                        # Empty content is not visible progress and must not reset the timer.
+                                        for _ in range(32):
+                                            conn.sendall(frame(0, 0, sid, b'data: {"choices":[{"delta":{"content":""}}]}\n\n'))
+                                            if progress_seen.wait(.25):
+                                                break
+                                        if not progress_seen.is_set():
+                                            errors.append('empty deltas suppressed progress status')
                                     if incremental and len(requests) == 2:
                                         first = b'data: {"choices":[{"delta":{"content":"first-chunk "},"finish_reason":null}]}\n\n'
                                         conn.sendall(frame(0, 0, sid, first))
@@ -121,8 +139,8 @@ class Http2LifetimeTest(unittest.TestCase):
                 command = [str(BINARY.resolve()), *(['--stream'] if stream else []), '-C', tmp]
                 if not interactive:
                     command.append('write a marker')
-                if incremental:
-                    chunks = []
+                if incremental or heartbeat or tool_stream:
+                    chunks, diagnostics = [], []
                     proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                             stderr=subprocess.PIPE, env=env)
                     def observe_stdout():
@@ -133,6 +151,21 @@ class Http2LifetimeTest(unittest.TestCase):
                             chunks.append(chunk)
                             if b'first-chunk' in b''.join(chunks):
                                 first_delta_seen.set()
+                    def observe_stderr():
+                        while True:
+                            chunk = os.read(proc.stderr.fileno(), 4096)
+                            if not chunk:
+                                break
+                            diagnostics.append(chunk)
+                            combined = b''.join(diagnostics)
+                            if b'[progress] waiting for model' in combined:
+                                progress_seen.set()
+                            if b'tool-early' in combined and b'[tool] bash returned' not in combined:
+                                # Match actual output after the tool-start diagnostic, not its JSON argument.
+                                if b'\ntool-early' in combined:
+                                    (root / 'release-tool').write_text('seen')
+                    stderr_reader = threading.Thread(target=observe_stderr)
+                    stderr_reader.start()
                     reader = threading.Thread(target=observe_stdout)
                     reader.start()
                     try:
@@ -143,10 +176,16 @@ class Http2LifetimeTest(unittest.TestCase):
                         if proc.poll() is None:
                             proc.kill(); proc.wait()
                         reader.join(5)
+                        stderr_reader.join(5)
                     result = subprocess.CompletedProcess(command, proc.returncode,
-                        b''.join(chunks).decode(), proc.stderr.read().decode())
+                        b''.join(chunks).decode(), b''.join(diagnostics).decode())
                     proc.stdout.close(); proc.stderr.close()
-                    self.assertTrue(first_delta_seen.is_set())
+                    if incremental:
+                        self.assertTrue(first_delta_seen.is_set())
+                    if heartbeat:
+                        self.assertTrue(progress_seen.is_set())
+                    if tool_stream:
+                        self.assertTrue((root / "release-tool").exists())
                 else:
                     result = subprocess.run(command, input='write a marker\n/quit\n' if interactive else None,
                                             env=env, capture_output=True, text=True, timeout=20)
@@ -162,8 +201,9 @@ class Http2LifetimeTest(unittest.TestCase):
                     self.assertIn('streamed to stdout', requests[0]['messages'][0]['content'])
                     self.assertIn('[transport] h2', result.stderr)
                     self.assertIn('[model] turn 1', result.stderr)
-                    self.assertIn('[tool] write {', result.stderr)
-                    self.assertIn('[tool] write returned', result.stderr)
+                    tool = 'bash' if tool_stream else 'write'
+                    self.assertIn(f'[tool] {tool} {{', result.stderr)
+                    self.assertIn(f'[tool] {tool} returned', result.stderr)
                     self.assertIn('done', result.stdout)
                 else:
                     self.assertIn('[transport] h2', (root / 'agent.log').read_text())

@@ -10,7 +10,9 @@ H2Client = std.net.http2
 SseDecoder, SseEvent = std.net.sse
 Jsons, JsonId, Json, Nest, write_text, obj, arr = std.json.json_write
 read, JsonFault = std.json.json_read
-ProcError = std.proc
+ProcError, ProcStreamError = std.proc
+Ref, ActorStartError = std.actor
+Progress, ProgressClock, ToolOutput, PROGRESS_INTERVAL_MS = terminal_progress
 
 // ------------------------------------------------------------------
 // Wire messages and tool schemas
@@ -283,28 +285,30 @@ Fault* = AllocError
     | ProcError
     | HttpError
     | ThreadError
+    | ActorStartError
     | OutOfBounds
     | ArgError
 
 // One line for agent.log and stderr.
 describe_fault* = (fault: Fault, a: Alloc) Res<String, AllocError> {
     fault.match({
-        HttpFault(hf)  => hf.match({
+        HttpFault(hf)      => hf.match({
             Status(code)      => a.String("http status {}", code),
             Transport(reason) => a.String("transport: {}", reason),
             Api(info)         => a.String("api {}: {}", info.code, info.msg),
         }),
-        FsError(e)     => a.String("filesystem: {}", e.fs_message()),
-        JsonFault(_)   => a.String("response is not valid JSON"),
-        ArgMissing(m)  => a.String("missing {}", m.field),
-        ArgBad(b)      => a.String("invalid {}", b.field),
-        ProcError(_)   => a.String("subprocess failed"),
-        HttpError(_)   => a.String("http/1.1 transport failed"),
-        AllocError(_)  => a.String("out of memory"),
-        IoError(_)     => a.String("console write failed"),
-        ThreadError(_) => a.String("fleet thread failed"),
-        OutOfBounds(b) => a.String("index {} of {}", b.index, b.len),
-        ArgError(e)    => e.match({
+        FsError(e)         => a.String("filesystem: {}", e.fs_message()),
+        JsonFault(_)       => a.String("response is not valid JSON"),
+        ArgMissing(m)      => a.String("missing {}", m.field),
+        ArgBad(b)          => a.String("invalid {}", b.field),
+        ProcError(_)       => a.String("subprocess failed"),
+        HttpError(_)       => a.String("http/1.1 transport failed"),
+        AllocError(_)      => a.String("out of memory"),
+        IoError(_)         => a.String("console write failed"),
+        ThreadError(_)     => a.String("worker thread failed"),
+        ActorStartError(_) => a.String("progress actor failed"),
+        OutOfBounds(b)     => a.String("index {} of {}", b.index, b.len),
+        ArgError(e)        => e.match({
             Missing(field) => a.String("missing {}", field),
             Parse(field)   => a.String("invalid {}", field),
         }),
@@ -342,6 +346,7 @@ OpenAiDecoder* = {
     malformed :: bool,
     done :: bool,
     live :: bool,
+    progress :: Res<Ref<Progress>> = None,
     plain :: bool,
 
     remember_raw = <B: Range<u8>>(self :: @Self, bytes: B)
@@ -511,7 +516,15 @@ OpenAiDecoder* = {
             self.live.then(() {
                 print(value);
                 self.env.out.flush().ignore();
+                (value.len > 0).then(() {
+                    self.progress.when_ok(
+                        (p) { p.received(2, value.len).ignore(); }
+                    );
+                });
             });
+        });
+        tree.text_at(delta, "reasoning").when_ok((text) {
+            self.progress.when_ok((p) { p.received(5, text.len).ignore(); });
         });
         tree.field(delta, "tool_calls").match({
             None      => Ok(()),
@@ -574,7 +587,9 @@ OpenAiDecoder* = {
         });
         tree.field(node, "function").when_ok((function) {
             call.name.add(tree.text_or(function, "name", "")).try();
-            call.args.add(tree.text_or(function, "arguments", "")).try();
+            args = tree.text_or(function, "arguments", "");
+            call.args.add(args).try();
+            self.progress.when_ok((p) { p.received(3, args.len).ignore(); });
         });
         self.calls.set(index, call).match({ Ok(_) => Ok(()), None => Ok(()) })
     }
@@ -693,6 +708,19 @@ compact* = (a: Alloc, msgs: Vec<Msg>) Res<Vec<Msg>, Fault> {
     (out.total_size() <= BUDGET).match({
         true  => Ok(out),
         false => a.compact_drop(out),
+    })
+}
+
+// Interactive work needs complete observations while they fit. Truncating every
+// old read to 500 bytes made the model repeatedly request the same evidence.
+compact_interactive* = (a: Alloc, msgs: Vec<Msg>) Res<Vec<Msg>, Fault> {
+    (msgs.total_size() <= BUDGET).match({
+        true  => Ok(msgs),
+        false => {
+            out ::= a.Vec<Msg>();
+            msgs.loop((h, m) { out.add(m).try(); });
+            a.compact_drop(out)
+        },
     })
 }
 
@@ -974,6 +1002,7 @@ Agent* = {
     // R9.STREAM: `--stream` asks for text/event-stream; OFF keeps the
     // frozen non-streaming request bytes.
     stream*:           bool,
+    progress :: Res<Ref<Progress>> = None,
 
     open_transport = (self: @Self, log :: String)
                      Res<ModelTransport, Fault> {
@@ -1004,7 +1033,8 @@ Agent* = {
             model: self.model,
             reasoning_effort: self.reasoning_effort,
             prefer_h2: self.prefer_h2,
-            stream: self.stream
+            stream: self.stream,
+            progress: self.progress
         )
     }
 
@@ -1094,6 +1124,7 @@ Agent* = {
         live      : bool
     ) Res<Outcome, Fault> {
         decoder ::= openai_decoder(self.env, a, live).try();
+        decoder.progress = self.progress;
         self.receive(transport, a, headers, body, decoder).match({
             Err(fault) => Ok(Outcome.Retry(fault)),
             Ok(status) => (status == 429 || status >= 500).match({
@@ -1206,6 +1237,47 @@ Agent* = {
     // that reads it (`cat`, an interactive prompt) would block the turn, so
     // the shell detaches stdin before the model's command runs.
     run_bash_tool = (self: @Self, a: ToolArgs) Res<String, Fault> {
+        self.progress.match({
+            Ok(_) => self.run_bash_live(a),
+            None  => self.run_bash_buffered(a),
+        })
+    }
+
+    run_bash_live = (self: @Self, a: ToolArgs) Res<String, Fault> {
+        script = self.alloc.String("exec </dev/null; {}", a.cmd).try();
+        argv ::= self.alloc.Vec<str>();
+        argv.add("/bin/sh").try();
+        argv.add("-c").try();
+        argv.add(script.view()).try();
+        out ::= ToolOutput(
+            env: self.env,
+            text: self.alloc.String().try(),
+            limit: TOOL_CAP
+        );
+        err ::= ToolOutput(
+            env: self.env,
+            text: self.alloc.String().try(),
+            limit: TOOL_CAP
+        );
+        code = self.env.proc.run_argv_into(
+            self.alloc,
+            self.cwd,
+            argv,
+            out,
+            err
+        ).try();
+        self.env.out.errorln("").try();
+        out.text.add(err.text.view()).try();
+        (out.truncated || err.truncated).then(
+            () { out.text.add(TRUNC_SUFFIX).try(); }
+        );
+        (code != 0).match({
+            true  => { tagged = self.alloc.String("exit {}\n{}", code, out.text.view()).try(); Ok(tagged) },
+            false => Ok(out.text),
+        })
+    }
+
+    run_bash_buffered = (self: @Self, a: ToolArgs) Res<String, Fault> {
         script = self.alloc.String("exec </dev/null; {}", a.cmd).try();
         r      = self.env.proc.run(self.alloc, self.cwd, script.view()).try();
         out ::= r.out;
@@ -1380,7 +1452,11 @@ Agent* = {
             scratch ::= self.env.mem.alloc();
             sag = self.with_alloc(scratch);
 
-            msgs = self.alloc.compact(msgs).try();
+            msgs = live.match({
+                true  => self.alloc.compact_interactive(msgs),
+                false => self.alloc.compact(msgs),
+            }).try();
+            self.progress.when_ok((p) { p.begin(1).ignore(); });
             live.then(() {
                 self.env.out.errorln("[model] turn {}", turn + 1).try();
             });
@@ -1423,7 +1499,9 @@ Agent* = {
                         display
                     ).try();
                 });
+                self.progress.when_ok((p) { p.begin(4).ignore(); });
                 result = sag.dispatch(tc.name, tc.args).try();
+                self.progress.when_ok((p) { p.begin(0).ignore(); });
                 live.then(() {
                     self.env.out.errorln(
                         "[tool] {} returned {} bytes",
@@ -1599,7 +1677,7 @@ Agent* = {
     ) Res<i32, Fault> {
         msgs ::= self.alloc.Vec<Msg>();
         system = self.alloc.String(
-            "{}\nClient mode: interactive terminal. Your assistant text is streamed to stdout as response chunks arrive; tool activity is displayed separately. The provider controls chunk sizes, so a short answer may appear at once.",
+            "{}\nClient mode: interactive terminal. Your assistant text is streamed to stdout as response chunks arrive; tool activity is displayed separately. The provider controls chunk sizes, so a short answer may appear at once. Work in focused steps: read only relevant file ranges, keep tool output small, and record concise findings in assistant text before further tool calls. Reuse evidence already in the conversation; do not repeatedly reread unchanged files for final wording. Once you have enough evidence, finish. State limitations instead of repeating inspection indefinitely.",
             SYSTEM_PROMPT
         ).try();
         msgs.add(Msg.plain(self.alloc, Role.system, system.view())).try();
@@ -1634,6 +1712,7 @@ Agent* = {
                                 log,
                                 true
                             ).try();
+                            self.progress.when_ok((p) { p.begin(0).ignore(); });
                             (code != 0).then(() { done = true; });
                         },
                     });
@@ -1647,7 +1726,7 @@ Agent* = {
         // Interactive replies are always SSE so content can be printed as it
         // arrives. Transport selection and fallback are otherwise identical
         // to batch and fleet runs.
-        ag        ::= Agent(
+        ag ::= Agent(
             alloc: self.alloc,
             env: self.env,
             cwd: self.cwd,
@@ -1658,6 +1737,16 @@ Agent* = {
             prefer_h2: self.prefer_h2,
             stream: true
         );
+        progress = self.env.spawn(Progress()).try();
+        @scope.defer(() { progress.stop(); progress.join(); });
+        env   = self.env;
+        timer = env.threads.every(
+            self.alloc,
+            PROGRESS_INTERVAL_MS,
+            ProgressClock(progress: progress)
+        ).try();
+        @scope.defer(() { progress.stop(); timer.join<i32>().ignore(); });
+        ag.progress = Ok(progress);
         log       ::= self.alloc.String().try();
         transport ::= ag.open_transport(log).try();
         self.env.out.errorln("{}", log.view()).try();

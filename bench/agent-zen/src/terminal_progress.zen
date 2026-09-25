@@ -1,0 +1,90 @@
+// A mailbox owns all progress state. A sleeping timer thread only sends ticks;
+// it never borrows the model/tool worker's arena or mutable state.
+Actor, Context, Ref = std.actor
+Tick, Threads = std.env
+Sink, WriteError = std.core
+
+PROGRESS_INTERVAL_MS*: u64 = 250
+
+Progress* = {
+    phase :: usize = 0,
+    bytes :: usize = 0,
+    started :: u64 = 0,
+    visible :: u64 = 0,
+}
+
+Progress.impl(Actor, {
+    begin* = (self :: @Self, ctx: Context, phase: usize) {
+        self.phase   = phase;
+        self.bytes   = 0;
+        self.started = ctx.env.clock.since_start().ns;
+        self.visible = self.started;
+    }
+
+    received* = (self :: @Self, ctx: Context, phase: usize, bytes: usize) {
+        self.phase = phase;
+        self.bytes = self.bytes + bytes;
+        // Content is already printed by the decoder; don't interrupt it.
+        (phase == 2).then(
+            () { self.visible = ctx.env.clock.since_start().ns; }
+        );
+    }
+
+    tick* = (self :: @Self, ctx: Context) {
+        now = ctx.env.clock.since_start().ns;
+        (self.phase != 0 && now - self.visible >= 5000000000).then(() {
+            label = self.phase.match({
+                1 => "waiting for model",
+                2 => "waiting for more text",
+                3 => "receiving tool arguments",
+                4 => "running tool",
+                _ => "receiving model metadata",
+            });
+            ctx.env.out.errorln(
+                "[progress] {} — {}s, {} bytes received",
+                label,
+                (now - self.started) / 1000000000,
+                self.bytes
+            );
+            self.visible = now;
+        });
+    }
+})
+
+ProgressClock* = { progress: Ref<Progress> }
+
+ProgressClock.impl(Tick, {
+    tick* = (self: @Self) bool {
+        self.progress.tick().match({
+            Ok(_)      => true,
+            Err(error) => error.match({ Closed => false, Full => true }),
+        })
+    }
+})
+
+// Preserve a capped copy for the model while showing the command immediately.
+// Both child streams go to terminal stderr, separate from assistant stdout.
+ToolOutput* = {
+    env: Env,
+    text* :: String,
+    limit: usize,
+    truncated* :: bool = false,
+}
+
+ToolOutput.impl(Sink, {
+    write* = (self :: @Self, bytes: str) Res<(), WriteError> {
+        self.env.out.error("{}", bytes).try();
+        left = self.limit - self.text.len();
+        take = (bytes.len > left).match({ true => left, false => bytes.len });
+        self.text.add(bytes.slice(0, take)).try();
+        (take < bytes.len).then(() { self.truncated = true; });
+        Ok(())
+    }
+
+    write_byte* = (self :: @Self, byte: u8) Res<(), WriteError> {
+        one  ::= self.env.mem.alloc();
+        text ::= one.String().try();
+        text.add(byte).try();
+        self.write(text.view())
+    }
+})

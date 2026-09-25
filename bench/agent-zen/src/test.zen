@@ -13,7 +13,7 @@ Vec = std.collections
 Alloc, AllocError = std.mem
 Range, Sink = std.core
 JsonFault, obj, arr = std.json
-Msg, ToolCall, Role, compact, total_size, MAX_SSE_CALLS = agent
+Msg, ToolCall, Role, compact, compact_interactive, total_size, MAX_SSE_CALLS = agent
 BUDGET, KEEP_TAIL, TOOL_KEEP, COMPACT_MARK, COMPACT_SUFFIX = agent
 Agent, Fault, HttpFault, ArgMissing, DEFAULT_URL, DEFAULT_MODEL, ToolArgs = agent
 to_json = std.json
@@ -161,8 +161,14 @@ test_compaction = (t :: Tally) Res<(), Fault> {
     small.add(a.text_msg(Role.system, "system prompt")).try();
     small.add(a.text_msg(Role.user, "first prompt")).try();
     Range(0, 5).loop((h, i) { a.add_group(small, i, 600, 1000).try(); });
-    before = small.total_size();
-    out    = a.compact(small).try();
+    before      = small.total_size();
+    interactive = a.compact_interactive(small).try();
+    t.check(
+        "interactive retains complete observations under budget",
+        interactive.total_size() == before
+    ).try();
+
+    out = a.compact(small).try();
     t.check("under budget before", before < BUDGET).try();
     t.check("message count kept", out.len == small.len).try();
     t.check("history shrank", out.total_size() < before).try();
@@ -256,6 +262,18 @@ test_compaction = (t :: Tally) Res<(), Fault> {
         floor.nth(floor.len - 1).try().content.len == 60000
     ).try();
     t.check("marker once at the floor", floor.marker_count() == 1).try();
+    interactive_large = a.compact_interactive(huge).try();
+    t.check(
+        "interactive drops complete groups under pressure",
+        interactive_large.marker_count() == 1
+    ).try();
+    t.check(
+        "interactive recent observations remain complete",
+        interactive_large.nth(
+            interactive_large.len - 1
+        ).try().content.len == 60000
+    ).try();
+
     Ok(())
 }
 

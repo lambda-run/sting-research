@@ -11,6 +11,11 @@ fi
 export OPENROUTER_API_KEY
 export OPENROUTER_URL="${OPENROUTER_URL:-https://openrouter.ai/api/v1/chat/completions}"
 export MODEL="${ZEN_MODEL:-${MODEL:-stealth/space-bunny-alpha}}"
+# This model currently defaults to max reasoning, which can leave a turn
+# generating metadata for minutes. Let users opt back into deeper reasoning.
+if [[ "$MODEL" == 'stealth/space-bunny-alpha' ]]; then
+  export REASONING_EFFORT="${REASONING_EFFORT:-low}"
+fi
 export ZEN_HTTP2="${ZEN_HTTP2:-1}"
 # Keep OpenRouter selection consistent with the credentials loaded above.
 unset OPENAI_API_KEY OPENAI_URL BAI_API_KEY BAI_URL
