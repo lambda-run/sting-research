@@ -1002,6 +1002,7 @@ Agent* = {
     // R9.STREAM: `--stream` asks for text/event-stream; OFF keeps the
     // frozen non-streaming request bytes.
     stream*:           bool,
+    max_turns* :: usize = MAX_TURNS,
     progress :: Res<Ref<Progress>> = None,
 
     open_transport = (self: @Self, log :: String)
@@ -1031,6 +1032,7 @@ Agent* = {
             url: self.url,
             key: self.key,
             model: self.model,
+            max_turns: self.max_turns,
             reasoning_effort: self.reasoning_effort,
             prefer_h2: self.prefer_h2,
             stream: self.stream,
@@ -1445,7 +1447,7 @@ Agent* = {
     ) Res<i32, Fault> {
         code ::= 1;
         loop((h, turn) {
-            (turn >= MAX_TURNS).then(() { h.break(); });
+            (turn >= self.max_turns).then(() { h.break(); });
 
             // Request, response, and tool buffers die with scratch. Only
             // history retained across turns is duplicated into self.alloc.
@@ -1534,8 +1536,8 @@ Agent* = {
             log.add("turn limit\n").try();
             live.then(() {
                 self.env.out.errorln(
-                    "[agent] turn limit reached ({})",
-                    MAX_TURNS
+                    "[agent] turn limit reached ({}); raise it with --turns N",
+                    self.max_turns
                 ).try();
             });
         });
@@ -1616,6 +1618,7 @@ Agent* = {
             url: self.url,
             key: self.key,
             model: self.model,
+            max_turns: self.max_turns,
             reasoning_effort: self.reasoning_effort,
             prefer_h2: self.prefer_h2,
             stream: self.stream
@@ -1713,7 +1716,11 @@ Agent* = {
                                 true
                             ).try();
                             self.progress.when_ok((p) { p.begin(0).ignore(); });
-                            (code != 0).then(() { done = true; });
+                            (code != 0).then(() {
+                                self.env.out.errorln(
+                                    "[agent] conversation retained; enter continue or another prompt, or /quit to exit"
+                                ).try();
+                            });
                         },
                     });
                 },
@@ -1733,6 +1740,7 @@ Agent* = {
             url: self.url,
             key: self.key,
             model: self.model,
+            max_turns: self.max_turns,
             reasoning_effort: self.reasoning_effort,
             prefer_h2: self.prefer_h2,
             stream: true

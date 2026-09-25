@@ -1,6 +1,6 @@
 // main.zen — entry point for agent-zen.
 //
-// Usage: agent-zen [--stream] [--fleet N] [-C] <workdir> [prompt]
+// Usage: agent-zen [--stream] [--turns N] [--fleet N] [-C] <workdir> [prompt]
 //
 // The options are the fields of `Cli`, filled by `env.args<Cli>()`: a
 // lowercase field is `--flag` and its SCREAMING variable (the flag wins), a
@@ -19,13 +19,14 @@
 str, String = std.text
 Alloc = std.mem
 ArgError = std.env
-Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, describe_fault = agent
+Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, MAX_TURNS, describe_fault = agent
 
-USAGE: str = "usage: agent-zen [--stream] [--fleet N] [-C] <workdir> [prompt]"
+USAGE: str = "usage: agent-zen [--stream] [--turns N] [--fleet N] [-C] <workdir> [prompt]"
 
 Cli = {
     stream ::           bool  = false,
     fleet ::            usize = 0,
+    turns ::            usize = MAX_TURNS,
     C:                  str,
     prompt:             Res<str>,
     MODEL ::            str   = DEFAULT_MODEL,
@@ -62,6 +63,10 @@ main = (env: Env) Res<i32, Fault> {
     env.run().match({
         Err(ArgError(e)) => {
             env.out.errorln(USAGE).try();
+            e.match({
+                Missing(field) => env.out.errorln("missing argument: {}", field),
+                Parse(field)   => env.out.errorln("invalid argument: {}", field),
+            }).try();
             Err(e)
         },
         other            => other,
@@ -70,6 +75,10 @@ main = (env: Env) Res<i32, Fault> {
 
 run = (env: Env) Res<i32, Fault> {
     cli = env.args<Cli>().try();
+    (cli.turns > 0).match({
+        true  => Ok(()),
+        false => Err(ArgError.Parse("--turns must be greater than zero")),
+    }).try();
     key = cli.api_key().ok_or(ArgError.Missing("OPENROUTER_API_KEY")).try();
 
     // One arena for the whole run: history, the transport, and the artifacts.
@@ -81,6 +90,7 @@ run = (env: Env) Res<i32, Fault> {
         url: cli.endpoint(),
         key: key,
         model: cli.MODEL,
+        max_turns: cli.turns,
         reasoning_effort: cli.REASONING_EFFORT,
         prefer_h2: cli.prefers_h2(),
         stream: cli.stream

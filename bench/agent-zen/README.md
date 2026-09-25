@@ -43,8 +43,21 @@ text depends on the provider.
 Interactive history retains complete observations while within the 120,000-byte
 budget, then removes old complete tool-call groups. Batch and fleet modes retain
 the benchmark's fixed compaction policy. There is no semantic summarization.
-Each task has a 20-model-turn limit; reaching it prints a diagnostic and exits
-with status 1.
+The default budget is 20 model turns per prompt. One turn can run multiple tools.
+Increase it when launching a longer task:
+
+```sh
+./zen-agent --turns 100 -C /path/to/your/repository
+# Equivalent default through the environment:
+TURNS=100 ./zen-agent -C /path/to/your/repository
+```
+
+`--turns` overrides `TURNS` and must be positive. At the limit, interactive mode
+returns to `agent-zen>` with its conversation retained; enter `continue` or a
+new instruction for another turn budget. Batch/fleet tasks still return status 1
+when they exhaust their budget. Quitting immediately after an unfinished prompt
+also returns 1; completing a subsequent prompt returns 0. Conversation state is
+in memory only: an already exited process cannot resume it.
 The launcher reads `.env.openrouter` from agentfleet, so it also works when
 invoked by absolute path from another repository. This file is ignored by Git;
 use `.env.example` as the template on another machine. Keep its permissions at

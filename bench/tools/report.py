@@ -92,7 +92,7 @@ def render_report(s, evidence):
       ['Capability','Status','Practical limit'],[
       ['Read, write, edit, shell commands','All ten pass','Editing requires a unique exact string; no fuzzy patches.'],
       ['Streaming','All ten pass in the tested HTTP/1.1 configuration','Zen HTTP/2 also passes with the required toolchain patch; unpatched toolchains need ZEN_HTTP2=0.' if zen else 'Zen crashes with HTTP/2 enabled (exit 139). Use ZEN_HTTP2=0.'],
-      ['Interactive terminal','Zen streams answers and shell output, with periodic wait status','Twenty model turns per task; reaching the limit exits with a visible diagnostic.'],
+      ['Interactive terminal','Zen streams answers and shell output, with periodic wait status','Default 20 model turns; --turns N raises the limit. Interactive sessions retain context and accept another prompt at the limit; batch tasks return failure.'],
       ['Retry/backoff','Injected HTTP 429, 500 and body-429 recovery pass','No sustained live-overload or recovery-time study.'],
       ['Context management','Deterministic trimming passes','No semantic summarization; long coding tasks were not evaluated.'],
       ['File path restrictions','Tested escape attempts rejected','Shell commands are unrestricted. This is not a sandbox.'],

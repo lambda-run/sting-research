@@ -15,7 +15,9 @@ From this repository, launch an interactive session against your codebase:
 
 Enter a task such as “Read the tests, fix the failing behavior, and run the
 relevant tests.” Answers stream live, with model turns and tool activity shown.
-Use `/quit` to exit. Without `-C`, Zen uses your current directory.
+Use `/quit` to exit. Without `-C`, Zen uses your current directory. For longer
+work, use `./zen-agent --turns 100`. The default is 20 model turns per prompt;
+reaching the limit returns to the prompt so you can enter `continue`.
 
 For a new installation, follow the **[Zen setup guide](bench/agent-zen/README.md)**
 to build the agent and configure your local OpenRouter key. Credentials stay in
