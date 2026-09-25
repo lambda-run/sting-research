@@ -67,8 +67,7 @@ defmodule Minagent.Tools do
   end
 
   defp run("bash", cwd, %{"cmd" => cmd}) when is_binary(cmd) do
-    {output, exit_status} =
-      System.cmd(System.get_env("AGENT_SHELL", "bash"), ["-c", cmd], cd: cwd, stderr_to_stdout: true)
+    {output, exit_status} = System.cmd("bash", ["-c", cmd], cd: cwd, stderr_to_stdout: true)
 
     case exit_status do
       0 -> output

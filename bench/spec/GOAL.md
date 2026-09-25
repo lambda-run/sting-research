@@ -9,6 +9,15 @@ Conformance is checked mechanically: bench/conformance/check.sh + diff.py
 capture your agent's real request bytes against a mock and diff them against
 the other languages. PASS is defined there, not in review.
 
+## Implementation boundary
+
+Each language implements its own agent: provider transport, tool loop, context
+handling, and any interactive features. Launchers may load configuration and
+exec the native program. Do not add a shared runtime that supplies agent behavior
+for the implementations under comparison. Python is benchmark/test/report tooling,
+not an agent implementation. Missing features remain visible in the report until
+they are implemented and tested in the corresponding language.
+
 ## Builder isolation rules
 A builder owns exactly:
   bench/agent-<lang>/     its source (nothing but that language + build files)

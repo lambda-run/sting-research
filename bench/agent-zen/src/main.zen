@@ -30,8 +30,6 @@ Cli = {
     prompt:             Res<str>,
     MODEL ::            str   = DEFAULT_MODEL,
     REASONING_EFFORT :: str   = "",
-    AGENT_MANAGED ::   bool  = false,
-    AGENT_SHELL ::     str   = "/bin/sh",
     ZEN_HTTP2 ::        str   = "1",
     OPENROUTER_API_KEY: Res<str>,
     OPENAI_API_KEY:     Res<str>,
@@ -83,7 +81,6 @@ run = (env: Env) Res<i32, Fault> {
         url: cli.endpoint(),
         key: key,
         model: cli.MODEL,
-        shell: cli.AGENT_SHELL,
         reasoning_effort: cli.REASONING_EFFORT,
         prefer_h2: cli.prefers_h2(),
         stream: cli.stream
@@ -117,13 +114,11 @@ run_single = (ag :: Agent, env: Env, alloc: Alloc, cli: Cli) Res<i32, Fault> {
                 },
             });
 
-            (!cli.AGENT_MANAGED).then(() {
-                log_path  = join_path(alloc, cli.C, "agent.log").try();
-                exit_path = join_path(alloc, cli.C, "exit").try();
-                env.fs.write(log_path.view(), log.view()).try();
-                exit_str = alloc.String("{}\n", code).try();
-                env.fs.write(exit_path.view(), exit_str.view()).try();
-            });
+            log_path  = join_path(alloc, cli.C, "agent.log").try();
+            exit_path = join_path(alloc, cli.C, "exit").try();
+            env.fs.write(log_path.view(), log.view()).try();
+            exit_str = alloc.String("{}\n", code).try();
+            env.fs.write(exit_path.view(), exit_str.view()).try();
 
             (!out.is_empty()).then(() {
                 env.out.println("{}", out.view()).try();

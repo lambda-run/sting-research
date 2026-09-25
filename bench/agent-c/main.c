@@ -957,9 +957,7 @@ static char *tool_bash(const char *cwd, const char *cmd) {
 		if (devnull >= 0) dup2(devnull, 0);
 		dup2(fds[1], 1);
 		dup2(fds[1], 2);
-		const char *shell = getenv("AGENT_SHELL");
-		if (!shell || !*shell) shell = "bash";
-		execlp(shell, shell, "-c", cmd, (char *)NULL);
+		execlp("bash", "bash", "-c", cmd, (char *)NULL);
 		_exit(127);
 	}
 	close(fds[1]);

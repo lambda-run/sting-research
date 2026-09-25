@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-# Compatibility shortcut; the public launcher lives in bin/.
-exec "$(dirname -- "${BASH_SOURCE[0]}")/bin/agent" "$@"

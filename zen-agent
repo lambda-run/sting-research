@@ -1,3 +1,34 @@
 #!/usr/bin/env bash
-# Compatibility shortcut for the shared interface with the Zen engine.
-exec "$(dirname -- "${BASH_SOURCE[0]}")/bin/agent" --agent zen "$@"
+# Launch the local agent against any working directory, using repository-local credentials.
+set -euo pipefail
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if [[ -f "$repo_dir/.env.openrouter" ]]; then
+  set -a
+  source "$repo_dir/.env.openrouter"
+  set +a
+fi
+: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY or configure .env.openrouter}"
+export OPENROUTER_API_KEY
+export OPENROUTER_URL="${OPENROUTER_URL:-https://openrouter.ai/api/v1/chat/completions}"
+export MODEL="${ZEN_MODEL:-${MODEL:-stealth/space-bunny-alpha}}"
+# This model currently defaults to max reasoning, which can leave a turn
+# generating metadata for minutes. Let users opt back into deeper reasoning.
+if [[ "$MODEL" == 'stealth/space-bunny-alpha' ]]; then
+  export REASONING_EFFORT="${REASONING_EFFORT:-low}"
+fi
+export ZEN_HTTP2="${ZEN_HTTP2:-1}"
+# Keep OpenRouter selection consistent with the credentials loaded above.
+unset OPENAI_API_KEY OPENAI_URL BAI_API_KEY BAI_URL
+binary="$repo_dir/bench/agent-zen/build/agent-zen"
+if [[ ! -x "$binary" ]]; then
+  echo 'Build Zen first: cd bench/agent-zen && ~/zenc/zen build .' >&2
+  exit 1
+fi
+has_directory=false
+for argument in "$@"; do
+  [[ "$argument" == '-C' || "$argument" == '-C='* ]] && has_directory=true
+done
+if [[ "$has_directory" == false ]]; then
+  set -- -C "$PWD" "$@"
+fi
+exec "$binary" "$@"

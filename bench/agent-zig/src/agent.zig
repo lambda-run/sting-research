@@ -468,11 +468,9 @@ fn capped(allocator: Allocator, text: []const u8) ![]const u8 {
 /// byte, enough for `capped` to see the overflow) of each stream while
 /// draining the rest, so output size never fails the tool or grows memory.
 /// The result is the exit status line (if abnormal), stdout, then stderr.
-pub var shell_executable: []const u8 = "/bin/sh";
-
 fn runShell(allocator: Allocator, io: Io, command: []const u8) ![]const u8 {
     var child = try std.process.spawn(io, .{
-        .argv = &.{ shell_executable, "-c", command },
+        .argv = &.{ "/bin/sh", "-c", command },
         .stdin = .ignore,
         .stdout = .pipe,
         .stderr = .pipe,

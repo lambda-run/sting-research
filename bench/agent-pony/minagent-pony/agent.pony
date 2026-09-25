@@ -383,16 +383,12 @@ actor Agent
     process's environment. Output (stdout and stderr, in arrival order)
     comes back through `_BashNotify`.
     """
-    var shell: String = "/bin/bash"
-    for v in _env.vars.values() do
-      if v.at("AGENT_SHELL=", 0) then shell = v.substring(12) end
-    end
     match \exhaustive\ StartProcess(
       StartProcessAuth(_env.root),
       ApplyReleaseBackpressureAuth(_env.root),
       _BashNotify(this, id),
-      FilePath(FileAuth(_env.root), shell),
-      recover val [shell; "-c"; cmd] end,
+      FilePath(FileAuth(_env.root), "/bin/bash"),
+      recover val ["/bin/bash"; "-c"; cmd] end,
       _env.vars,
       FilePath(FileAuth(_env.root), _cwd))
     | let monitor: ProcessMonitor => monitor.done_writing()

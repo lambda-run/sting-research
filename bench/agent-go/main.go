@@ -203,11 +203,7 @@ func dispatch(cwd, name, argsJSON string) string {
 }
 
 func runBash(cwd, cmd string) string {
-	shell := os.Getenv("AGENT_SHELL")
-	if shell == "" {
-		shell = "bash"
-	}
-	c := exec.Command(shell, "-c", cmd)
+	c := exec.Command("bash", "-c", cmd)
 	c.Dir = cwd
 	out, err := c.CombinedOutput()
 	if err != nil {

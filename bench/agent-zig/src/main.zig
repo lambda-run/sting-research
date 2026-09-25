@@ -32,7 +32,6 @@ pub fn main(init: std.process.Init) !void {
     if (work_dir) |path| try std.process.setCurrentPath(init.io, path);
 
     const env = init.environ_map;
-    agent.shell_executable = env.get("AGENT_SHELL") orelse "/bin/sh";
     const bai_key = env.get("BAI_API_KEY");
     const openrouter_key = env.get("OPENROUTER_API_KEY");
     const openai_key = env.get("OPENAI_API_KEY");

@@ -9,5 +9,3 @@
 `evidence/` retains measurements and provenance. `design/` and `archive/` are
 optional references; they contain proposals and historical observations, not
 additional current reports.
-
-For daily use: [interactive agent guide](guides/interactive.md).
