@@ -311,7 +311,11 @@ fn dispatch(cwd: &Path, name: &str, args_json: &str) -> String {
 /// reads it (`cat`, an interactive prompt) hits EOF instead of hanging the
 /// agent on the parent's terminal.
 fn run_bash(cwd: &Path, cmd: &str) -> String {
-    match Command::new("bash")
+    let shell = env::var("AGENT_SHELL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "bash".into());
+    match Command::new(shell)
         .arg("-c")
         .arg(cmd)
         .current_dir(cwd)

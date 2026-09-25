@@ -66,7 +66,7 @@ class Agent:
 
 
 AGENTS = [
-    Agent("c", "agent-c/minagent-c", ["agent-c/main.c"]),
+    Agent("c", "agent-c/build/minagent-c", ["agent-c/main.c"]),
     Agent(
         "zig",
         "agent-zig/zig-out/bin/agent-zig",
@@ -78,11 +78,11 @@ AGENTS = [
         stream_flag=False,
     ),
     Agent("rust", "agent-rs/target/release/minagent-rs", ["agent-rs/src/main.rs"]),
-    Agent("go", "agent-go/minagent2", ["agent-go/main.go"]),
-    Agent("nim", "agent-nim/minagent-nim", ["agent-nim/minagent.nim"]),
+    Agent("go", "agent-go/build/minagent-go", ["agent-go/main.go"]),
+    Agent("nim", "agent-nim/build/minagent-nim", ["agent-nim/minagent.nim"]),
     Agent(
         "ocaml",
-        "agent-ml/minagent-ml",
+        "agent-ml/_build/default/main.exe",
         [
             "agent-ml/main.ml",
             "agent-ml/message.ml",
@@ -99,7 +99,7 @@ AGENTS = [
     ),
     Agent(
         "elixir",
-        "agent-ex/minagent-ex",
+        "agent-ex/build/minagent-ex",
         [
             "agent-ex/lib/minagent.ex",
             "agent-ex/lib/minagent/client.ex",

@@ -1,73 +1,33 @@
 # Zen agent
 
-Build with `zen build .` from this directory. The default uses speed optimization
-and strips symbols; this keeps SSE parsing competitive while retaining a small
-executable. Run `build/agent-zen-test` with an
-absolute scratch-directory argument for the offline unit suite.
+Build with `zen build .` from this directory, then run
+`build/agent-zen-test /absolute/path/to/scratch` for native unit tests.
 
-The default transport uses a persistent HTTP/2 connection when the provider
-supports it. `ZEN_HTTP2=0` selects HTTP/1.1.
-
-## Local configuration
-
-On a new checkout, copy the template and enter your key:
+For normal use, launch from the repository root:
 
 ```sh
-cp .env.example .env.openrouter
-chmod 600 .env.openrouter
-${EDITOR:-vi} .env.openrouter
+./bin/agent --agent zen -C /path/to/repository
 ```
 
-Run those commands from the repository root, only when creating the local
-configuration for the first time. Alternatively export `OPENROUTER_API_KEY`
-in your shell. The local configuration takes precedence when present.
+`./zen-agent` is a compatibility shortcut for this shared interface. Setup,
+streaming controls, session resume, model selection, and JSON/RPC modes are in
+the [interactive guide](../../docs/guides/interactive.md). The shared host supplies
+semantic compaction and session storage; its overhead is separate from native
+benchmark measurements.
 
-## Try it on a repository
-
-From the agentfleet root, run:
+To use the direct native implementation without the host, set provider variables
+in your environment and run:
 
 ```sh
-./zen-agent -C /path/to/your/repository
+bench/agent-zen/build/agent-zen -C /path/to/repository
+bench/agent-zen/build/agent-zen --stream -C /path/to/repository 'Explain the tests'
 ```
 
-With no `-C`, the launcher uses your current directory. Enter a task at the
-`agent-zen>` prompt; `/quit` exits. Interactive answers use SSE streaming.
-Assistant text streams to stdout. Model/tool diagnostics and live shell output
-use stderr. During silent waits, a progress actor reports the current phase and
-elapsed time roughly every five seconds; empty provider deltas do not reset it.
-Shell output appears as the child writes it, although the child may buffer its
-own output. Model turns, tool starts, and returned output sizes remain visible.
-Text is flushed as provider chunks arrive; this is not a simulated typing
-animation. Short answers can arrive in one chunk, and time before the first
-text depends on the provider.
-Interactive history retains complete observations while within the 120,000-byte
-budget, then removes old complete tool-call groups. Batch and fleet modes retain
-the benchmark's fixed compaction policy. There is no semantic summarization.
-Each task has a 20-model-turn limit; reaching it prints a diagnostic and exits
-with status 1.
-The launcher reads `.env.openrouter` from agentfleet, so it also works when
-invoked by absolute path from another repository. This file is ignored by Git;
-use `.env.example` as the template on another machine. Keep its permissions at
-`600`.
-
-The configured model is `stealth/space-bunny-alpha`. The launcher selects `low`
-reasoning effort for this model; OpenRouter currently defaults it to `max`, which
-can spend minutes generating reasoning before an answer. Use
-`REASONING_EFFORT=high ./zen-agent` (or `max`) when you want deeper reasoning.
-Other models keep their provider default unless you set `REASONING_EFFORT`.
-Supported settings come from [OpenRouter model metadata](https://openrouter.ai/api/v1/models).
-Override the model for one run
-with `ZEN_MODEL=provider/model ./zen-agent -C /path/to/repo`.
-
-For a single noninteractive task:
-
-```sh
-./zen-agent --stream -C /path/to/repo 'Read the tests and explain the failing behavior.'
-```
-
-`--stream` enables the streaming network protocol in batch mode; the batch
-answer is printed when the task finishes. File tools and shell commands operate
-in the selected working directory; shell commands are unrestricted.
+Without a prompt the native program opens its own streaming REPL. Native batch
+mode prints the completed answer and writes `agent.log` and `exit`. Its transport
+uses persistent HTTP/2 when available; `ZEN_HTTP2=0` selects HTTP/1.1. Native
+interactive context trimming removes old complete groups without summarization.
+The task limit is 20 model turns. Shell commands are unrestricted.
 
 ## Required toolchain
 

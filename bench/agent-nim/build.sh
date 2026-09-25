@@ -10,6 +10,7 @@
 #   --threads:on threads for --fleet mode; -d:ssl enables TLS in httpclient
 set -e
 cd "$(dirname "$0")"
+mkdir -p build
 nim c -d:release -d:danger --opt:size --mm:arc --threads:on -d:ssl \
   -d:useMalloc --passC:-flto --passL:-flto --passL:-s --hints:off \
-  -o:minagent-nim minagent.nim
+  -o:build/minagent-nim minagent.nim

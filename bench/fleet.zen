@@ -2,7 +2,7 @@
 //
 // Usage: fleet <fleetdir> <n> <procpattern> <cmd-template...>
 //   template words {DIR} and {PROMPT} are substituted per agent.
-// Example: ./run.sh agent-c/fleet 12 minagent-c ./agent-c/minagent-c -C {DIR} {PROMPT}
+// Example: ./run.sh agent-c/fleet 12 minagent-c ./agent-c/build/minagent-c -C {DIR} {PROMPT}
 //
 // Per agent i: seeds fleetdir/aI (bench/seed.sh stays the fixture
 // contract), runs the substituted template with stdout+stderr captured

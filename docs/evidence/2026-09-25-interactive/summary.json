@@ -1,0 +1,198 @@
+{
+  "date": "2026-09-25",
+  "scope": "Shared interactive host; these feature checks do not replace native performance measurements.",
+  "local_tests": {
+    "command": "python3 -m unittest discover -s tests -v",
+    "test_methods": 13,
+    "engines": 10,
+    "checks": [
+      "incremental text before completion",
+      "fragmented UTF-8 and SSE",
+      "live shell stdout and stderr",
+      "native read/write/edit execution",
+      "preserved tool evidence",
+      "session resume and branching",
+      "semantic compaction",
+      "steering and follow-up",
+      "process-group cancellation",
+      "cancellation before provider headers",
+      "retry and truncated response recovery",
+      "PTY display and help",
+      "RPC framing and model controls",
+      "repository credential precedence"
+    ]
+  },
+  "native_checks": {
+    "builds_and_unit_suites": 10,
+    "conformance": "all passed",
+    "behavioral_checks_per_engine": 22,
+    "transport_tests": 16
+  },
+  "live": {
+    "task": "Python median",
+    "test_sha256": "d593a4eace2c0658bc28bb5fb138b3060ce51b9e547bd6079f0d7e98bc61f792",
+    "results": [
+      {
+        "engine": "c",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.957,
+        "text_events": 2,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3872,
+          "completion_tokens": 297,
+          "total_tokens": 4169,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "go",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.06,
+        "text_events": 2,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3782,
+          "completion_tokens": 256,
+          "total_tokens": 4038,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "rust",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.804,
+        "text_events": 2,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3806,
+          "completion_tokens": 278,
+          "total_tokens": 4084,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "nim",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.296,
+        "text_events": 3,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3854,
+          "completion_tokens": 309,
+          "total_tokens": 4163,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "ocaml",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 4.697,
+        "text_events": 3,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3832,
+          "completion_tokens": 276,
+          "total_tokens": 4108,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "elixir",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.865,
+        "text_events": 3,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3818,
+          "completion_tokens": 298,
+          "total_tokens": 4116,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "erlang",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 6.803,
+        "text_events": 3,
+        "tool_output_events": 1,
+        "model_requests": 5,
+        "usage": {
+          "prompt_tokens": 4754,
+          "completion_tokens": 299,
+          "total_tokens": 5053,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "pony",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.308,
+        "text_events": 3,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3816,
+          "completion_tokens": 286,
+          "total_tokens": 4102,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "zig",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.287,
+        "text_events": 2,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3858,
+          "completion_tokens": 286,
+          "total_tokens": 4144,
+          "cost": 0
+        }
+      },
+      {
+        "engine": "zen",
+        "exit": 0,
+        "verified": true,
+        "tests_unchanged": true,
+        "seconds": 5.531,
+        "text_events": 3,
+        "tool_output_events": 1,
+        "model_requests": 4,
+        "usage": {
+          "prompt_tokens": 3816,
+          "completion_tokens": 280,
+          "total_tokens": 4096,
+          "cost": 0
+        }
+      }
+    ]
+  },
+  "reproduction": "python3 bench/tools/interactive_smoke.py --output bench/runs/interactive-check"
+}

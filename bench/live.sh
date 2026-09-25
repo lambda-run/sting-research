@@ -32,10 +32,10 @@ case "$AG" in
     # --stream: b.ai's reasoning models can sit silent for minutes before the
     # first byte of a non-streaming reply, which outlasts the 180s socket
     # timeout; SSE chunks keep arriving and reset the idle window.
-    CMD=("$B/agent-c/minagent-c" -C "$D" -m "$MODEL" --stream "$P");;
+    CMD=("$B/agent-c/build/minagent-c" -C "$D" -m "$MODEL" --stream "$P");;
   agent-go)
-    (cd "$B/agent-go" && go build -o minagent2 .) || exit 1
-    CMD=("$B/agent-go/minagent2" -C "$D" -m "$MODEL" "$P");;
+    (cd "$B/agent-go" && go build -o build/minagent-go .) || exit 1
+    CMD=("$B/agent-go/build/minagent-go" -C "$D" -m "$MODEL" "$P");;
   *) echo "live.sh: unknown agent '$AG' — add its CLI shape to the case in $0" >&2; exit 2;;
 esac
 

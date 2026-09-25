@@ -10,13 +10,13 @@ SCRATCH = os.path.join(BENCH, "runs", "conformance")
 os.makedirs(SCRATCH, exist_ok=True)
 AGENTS = {
  "rs":  [os.path.join(BENCH, "agent-rs/target/release/minagent-rs")],
- "go":  [os.path.join(BENCH, "agent-go/minagent2")],
- "c":   [os.path.join(BENCH, "agent-c/minagent-c")],
- "ml":  [os.path.join(BENCH, "agent-ml/minagent-ml")],
- "ex":  [os.path.join(BENCH, "agent-ex/minagent-ex")],
+ "go":  [os.path.join(BENCH, "agent-go/build/minagent-go")],
+ "c":   [os.path.join(BENCH, "agent-c/build/minagent-c")],
+ "ml":  [os.path.join(BENCH, "agent-ml/_build/default/main.exe")],
+ "ex":  [os.path.join(BENCH, "agent-ex/build/minagent-ex")],
  "pony":[os.path.join(BENCH, "agent-pony/bin/minagent-pony")],
  "erl": [os.path.join(BENCH, "agent-erl/minagent-erl")],
- "nim": [os.path.join(BENCH, "agent-nim/minagent-nim")],
+ "nim": [os.path.join(BENCH, "agent-nim/build/minagent-nim")],
  "zig": [os.path.join(BENCH, "agent-zig/zig-out/bin/agent-zig")],
  "zen": [os.path.join(BENCH, "agent-zen/build/agent-zen")],
 }

@@ -273,7 +273,8 @@ dispatch_tool(Cwd, <<"edit">>,  A) -> edit_file(Cwd, str(A, <<"path">>),
 dispatch_tool(_, Name, _)          -> <<"unknown tool ", Name/binary>>.
 
 run_bash(Cwd, Cmd) ->
-    Port = open_port({spawn_executable, "/bin/bash"},
+    Shell = case os:getenv("AGENT_SHELL") of false -> "/bin/bash"; "" -> "/bin/bash"; S -> S end,
+    Port = open_port({spawn_executable, Shell},
                      [{args, ["-c", binary_to_list(Cmd)]}, {cd, Cwd},
                       binary, exit_status, stderr_to_stdout]),
     {Status, Out} = drain_port(Port, []),

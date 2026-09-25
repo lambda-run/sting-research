@@ -203,10 +203,11 @@ proc runBash(cwd, cmd: string): string =
   discard posix_spawnattr_init(attr)
   discard posix_spawn_file_actions_adddup2(actions, fds[1], 1)
   discard posix_spawn_file_actions_adddup2(actions, fds[1], 2)
+  let shell = getEnv("AGENT_SHELL", "bash")
   var argv = allocCStringArray(
-    ["bash", "-c", "cd \"$1\" || exit 127; exec bash -c \"$2\"", "bash", cwd, cmd])
+    [shell, "-c", "cd \"$1\" || exit 127; exec bash -c \"$2\"", "bash", cwd, cmd])
   var pid: Pid
-  let rc = posix_spawnp(pid, "bash", actions, attr, argv, environ)
+  let rc = posix_spawnp(pid, shell.cstring, actions, attr, argv, environ)
   discard posix_spawn_file_actions_destroy(actions)
   discard posix_spawnattr_destroy(attr)
   deallocCStringArray(argv)

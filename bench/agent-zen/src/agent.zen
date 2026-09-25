@@ -1003,6 +1003,7 @@ Agent* = {
     // frozen non-streaming request bytes.
     stream*:           bool,
     progress :: Res<Ref<Progress>> = None,
+    shell* :: str = "/bin/sh",
 
     open_transport = (self: @Self, log :: String)
                      Res<ModelTransport, Fault> {
@@ -1031,6 +1032,7 @@ Agent* = {
             url: self.url,
             key: self.key,
             model: self.model,
+            shell: self.shell,
             reasoning_effort: self.reasoning_effort,
             prefer_h2: self.prefer_h2,
             stream: self.stream,
@@ -1246,7 +1248,7 @@ Agent* = {
     run_bash_live = (self: @Self, a: ToolArgs) Res<String, Fault> {
         script = self.alloc.String("exec </dev/null; {}", a.cmd).try();
         argv ::= self.alloc.Vec<str>();
-        argv.add("/bin/sh").try();
+        argv.add(self.shell).try();
         argv.add("-c").try();
         argv.add(script.view()).try();
         out ::= ToolOutput(
@@ -1279,7 +1281,11 @@ Agent* = {
 
     run_bash_buffered = (self: @Self, a: ToolArgs) Res<String, Fault> {
         script = self.alloc.String("exec </dev/null; {}", a.cmd).try();
-        r      = self.env.proc.run(self.alloc, self.cwd, script.view()).try();
+        argv ::= self.alloc.Vec<str>();
+        argv.add(self.shell).try();
+        argv.add("-c").try();
+        argv.add(script.view()).try();
+        r = self.env.proc.run_argv(self.alloc, self.cwd, argv).try();
         out ::= r.out;
         (r.err.len() > 0).then(() { out.add(r.err.view()).try(); });
         (r.code != 0).match({
@@ -1616,6 +1622,7 @@ Agent* = {
             url: self.url,
             key: self.key,
             model: self.model,
+            shell: self.shell,
             reasoning_effort: self.reasoning_effort,
             prefer_h2: self.prefer_h2,
             stream: self.stream
@@ -1733,6 +1740,7 @@ Agent* = {
             url: self.url,
             key: self.key,
             model: self.model,
+            shell: self.shell,
             reasoning_effort: self.reasoning_effort,
             prefer_h2: self.prefer_h2,
             stream: true

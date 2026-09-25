@@ -82,10 +82,11 @@ let confined path k =
 
 let run_bash ~cwd cmd =
   (* run under bash with cwd set; capture stdout and stderr combined *)
+  let shell = Option.value (Sys.getenv_opt "AGENT_SHELL") ~default:"bash" in
   let ic =
     Unix.open_process_in
-      (Printf.sprintf "cd %s && exec bash -c %s 2>&1" (Filename.quote cwd)
-         (Filename.quote cmd))
+      (Printf.sprintf "cd %s && exec %s -c %s 2>&1" (Filename.quote cwd)
+         (Filename.quote shell) (Filename.quote cmd))
   in
   let buf = Buffer.create 4096 and chunk = Bytes.create 65536 in
   let rec slurp () =

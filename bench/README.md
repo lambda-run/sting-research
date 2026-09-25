@@ -33,9 +33,11 @@ and Zig in the standardized sweep. New live runs separate agent PSS from descend
 whole-tree metric remains available. The report separately records direct HTTP/2 checks. Zen requires the
 [required upstream toolchain](agent-zen/README.md) for HTTP/2 and live terminal support.
 
-`--stream` requests incremental network responses; it does not guarantee live
-terminal output for every agent. Zen’s interactive launcher displays response
-chunks immediately; its batch mode prints the completed answer.
+For interactive use, run `./bin/agent --agent NAME` from the repository root.
+All ten engines stream answers and tool output through this shared host; see the
+[usage guide](../docs/guides/interactive.md). Direct native `--stream` selects SSE
+transport but does not guarantee live terminal output. The resource measurements
+above run native engines directly and exclude interactive-host overhead.
 
 `seed.sh` initializes a disposable directory. `live.sh` is the older one-agent
 smoke helper and requires explicit `LIVE_KEY`, `LIVE_URL` and `LIVE_MODEL` to

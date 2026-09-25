@@ -85,14 +85,16 @@ def render_report(s, evidence):
       ['Capability','Status','Practical limit'],[
       ['Read, write, edit, shell commands','All ten pass','Editing requires a unique exact string; no fuzzy patches.'],
       ['Streaming','All ten pass in the tested HTTP/1.1 configuration','Zen HTTP/2 also passes with the required toolchain patch; unpatched toolchains need ZEN_HTTP2=0.' if zen else 'Zen crashes with HTTP/2 enabled (exit 139). Use ZEN_HTTP2=0.'],
-      ['Interactive terminal','Zen streams answers and shell output, with periodic wait status','Twenty model turns per task; reaching the limit exits with a visible diagnostic.'],
+      ['Interactive terminal','All ten through bin/agent: live text and shell output, cancellation, steering, model controls','Shared Python host and shell-adapter overhead are excluded from native measurements above. Native task limits still apply.'],
       ['Retry/backoff','Injected HTTP 429, 500 and body-429 recovery pass','No sustained live-overload or recovery-time study.'],
-      ['Context management','Deterministic trimming passes','No semantic summarization; long coding tasks were not evaluated.'],
+      ['Context management','Native deterministic trimming; shared host retains observations and summarizes older context','Summaries consume model tokens. Failed summaries retain original history; broad long-task quality is not established.'],
       ['File path restrictions','Tested escape attempts rejected','Shell commands are unrestricted. This is not a sandbox.'],
       ['Concurrent agent tasks','Nine implementations support fleets','Zig has no fleet mode and always enables streaming.'],
       ['Shared admission, adaptive rate control, fairness','Missing','Independent agent loops do not manage a shared provider budget.'],
-      ['Checkpoint and restart recovery','Missing','A process restart loses active session state.']])
-    body+='''<p class="callout"><strong>Before relying on this for production:</strong> investigate the Erlang stress-test timeout and add shared scheduling and restart recovery. A larger, varied coding-task suite is needed to assess real engineering usefulness.</p></section>
+      ['Sessions and restart','Shared host saves conversations, supports resume, branches, export, JSON/RPC and Python embedding','Resumes recorded context, not running processes. Interrupted tool side effects require inspection; fleet recovery remains missing.']])
+    body+='''<p class="callout"><strong>Before relying on this for production:</strong> investigate the Erlang stress-test timeout and add shared scheduling and fleet restart recovery. A larger, varied coding-task suite is needed to assess real engineering usefulness.</p></section>
+<p>September 25 interactive validation: all ten engines passed a real OpenRouter coding task with independent verification. Local checks also cover early output, controls, sessions, cancellation and retries. These are feature checks, not new performance rankings. <a href="evidence/2026-09-25-interactive/summary.json">Validation evidence</a>.</p>
+<p><a href="guides/interactive.md">Interactive usage and limitations</a> · <a href="../bench/spec/INTERACTIVE.md">Event contract and tests</a></p>
 <section id="method"><h2>Method and reproduction</h2>
 <ul><li>Agents were rebuilt and unit-tested. Every task began from a fresh fixture; canonical tests were checked for changes and rerun independently.</li>
 <li>Solo comparisons use three repeats; each live fleet size uses one run. Toolchains and Go build caches were already installed and warm.</li>

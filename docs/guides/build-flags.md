@@ -8,10 +8,10 @@ folder are the authoritative configuration; measured performance belongs in the
 | Agent directory | Build and test |
 |---|---|
 | `agent-c` | `make test && make release` |
-| `agent-go` | `go test ./... && go build -trimpath -ldflags="-s -w" -o minagent2 .` |
+| `agent-go` | `go test ./... && go build -trimpath -ldflags="-s -w" -o build/minagent-go .` |
 | `agent-rs` | `cargo test --locked && cargo build --release --locked` |
-| `agent-nim` | `nim c -r --threads:on -d:ssl --hints:off tests.nim && bash build.sh` |
-| `agent-ml` | `dune runtest --force && dune build --profile release main.exe && cp _build/default/main.exe minagent-ml` |
+| `agent-nim` | `nim c -r -o:build/tests --threads:on -d:ssl --hints:off tests.nim && bash build.sh` |
+| `agent-ml` | `dune runtest --force && dune build --profile release main.exe` |
 | `agent-ex` | `mix test && mix compile --warnings-as-errors && mix escript.build` |
 | `agent-erl` | `./minagent-erl --selftest` |
 | `agent-pony` | `corral fetch`, then `corral run -- ponyc -Dopenssl_3.0.x test -o bin && ./bin/test`, then `corral run -- ponyc -Dopenssl_3.0.x minagent-pony -o bin` |

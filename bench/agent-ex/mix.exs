@@ -19,6 +19,7 @@ defmodule Minagent.MixProject do
     [
       main_module: Minagent,
       name: "minagent-ex",
+      path: "build/minagent-ex",
       # Footprint tuning (§11): one scheduler + one dirty scheduler of each
       # kind (the agent is IO-bound), no scheduler busy-wait, and small
       # process/port tables (defaults reserve for 262k processes; a 12-agent
