@@ -61,6 +61,11 @@ the agent's interaction and extension policies, update consumers, and repeat
 the resource/cancellation/HTTP2 regressions before changing the build pin. This
 audit does not claim that the 605-line local std patch has all been upstreamed.
 
+The extracted JSON change is submitted as
+[Zen PR #2](https://github.com/lantos1618/zen/pull/2), based on `ac21f5b69`.
+It remains a draft because aggregate verification has four failures reproduced
+on incoming `main`; it is not merged.
+
 ## Git and verification
 
 The ignore rules now keep acceptance `result.json` files trackable and exclude
@@ -79,3 +84,16 @@ The upstream checkout builds successfully and all 10 selected JSON tests pass.
 The added regression covers stored member order, duplicate keys, decoded keys,
 nested side-list offsets, non-objects, empty objects and out-of-range indices.
 A deliberate zero-member-count mutation fails that regression.
+
+`make -j1 seed verify` regenerated the seed and reached the full Zen corpus:
+1,348 passed, four failed, one deferred. All four failures reproduced using the
+original upstream seed compiler and an untouched worktree at `ac21f5b69`:
+
+- `corpus/cli/project_backend_recipes`: expected assembly artifact absent.
+- `corpus/codegen/nesting_expr`: compiler exits 139.
+- `corpus/math/scalar`: unresolved libm functions during linking.
+- `corpus/std/stats_rolling_measurements`: unresolved libm functions during linking.
+
+Later aggregate gates were not reached. This is not repository-wide verification.
+Full local logs are retained in the upstream worktree's ignored
+`build/source_health/agentfleet-upstream/` directory.

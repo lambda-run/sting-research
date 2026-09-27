@@ -6,6 +6,7 @@
 - **[Native feature acceptance](evidence/2026-09-26-resources-final/README.md):** Rust, Go, C and Zen sessions, controls, resources, summaries, JSON/RPC, SDKs, extensions, themes and pinned packages verified through real OpenRouter.
 - **[Current native build inventory](evidence/2026-09-26-resource-builds/README.md):** current CLI/SDK sizes, hashes and dependencies, separate from historical runtime costs.
 - **[Use Zen](../bench/agent-zen/README.md):** setup, credentials, interactive controls, and toolchain requirements.
+- **[Zen upstream audit](design/zen-upstream-audit.md):** built scope, incoming compiler changes, upstream PR and the remaining process/cancellation migration.
 - **[Detailed results](report.html#rankings):** minimal-runner observations and a separate Pi product baseline; completion, time, model usage, memory, and limitations.
 - [Pi baseline](../bench/baselines/pi/README.md): pinned source, installation, and comparison settings.
 - [Deployment inventory](evidence/2026-09-26-pi-baseline/deployment.json): artifact sizes and hashes, runtime requirements, and security scope.
