@@ -1,0 +1,36 @@
+{
+  "agent": "zig",
+  "n": 1,
+  "mode": "direct",
+  "label": "direct-zig",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-zig/zig-out/bin/agent-zig",
+    "--model",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/direct-zig/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 9.878093177001574,
+  "peak_tree_rss_kib": 121608,
+  "peak_tree_pss_kib": 112810,
+  "memory_samples": 195,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 220344,
+  "artifact_sha256": "ee57ac1bcbfc7cad2175fb74afbd1a0ecf64c637aa5d3aec9198a89712e633cc",
+  "cpu_user_seconds": 0.27,
+  "cpu_system_seconds": 0.17,
+  "max_process_rss_kib": 87296
+}

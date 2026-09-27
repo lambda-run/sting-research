@@ -1,5 +1,10 @@
 # Dev-UX judged from code by Gemini Flash (gemini-flash-latest)
-Grounded in the actual edit-tool snippets (docs/code-snippets.md), not reputation.
+
+Historical snippet review: these subjective scores did not evaluate upstream Pi
+and are not the current agent rankings. See the [eleven-agent report](../report.html#rankings)
+for measured time, tokens, memory, and the Pi feature comparison.
+
+Grounded in the actual [edit-tool snippets](code-snippets.md), not reputation.
 Note: Erlang scored 2.0 only because the snippet fed to Flash was mis-extracted (test scaffolding, not edit_file); its real code is clean case-matching, ~7.
 
 ### Evaluation & Scores (1–10)

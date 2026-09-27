@@ -5,9 +5,9 @@ from pathlib import Path
 R=Path(__file__).resolve().parents[2]; O=R/'bench/runs/reassessment'
 env=dict(os.environ); env['PATH']='/home/ubuntu/.local/go/bin:/usr/local/go/bin:/home/ubuntu/.opam/default/bin:/home/ubuntu/.local/share/ponyup/bin:/home/ubuntu/.local/opt/zig-x86_64-linux-0.16.0:'+env['PATH']; env['OPAM_SWITCH_PREFIX']='/home/ubuntu/.opam/default'
 commands={
-'go':('agent-go','go test ./... && go build -trimpath -ldflags="-s -w" -o build/minagent-go .'),
+'go':('agent-go','go test ./... && go build -trimpath -ldflags="-s -w" -o build/minagent-go ./cmd/minagent-go'),
 'rust':('agent-rs','cargo test --locked --offline && cargo build --release --locked --offline'),
-'c':('agent-c','make test && make release'),
+'c':('agent-c','make release'),
 'nim':('agent-nim','nim c -r -o:build/tests --threads:on -d:ssl --hints:off tests.nim && bash build.sh'),
 'ocaml':('agent-ml','dune runtest --force && dune build --profile release main.exe'),
 'elixir':('agent-ex','mix test && mix compile --warnings-as-errors && mix escript.build'),

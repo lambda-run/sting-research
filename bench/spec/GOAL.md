@@ -9,6 +9,11 @@ Conformance is checked mechanically: bench/conformance/check.sh + diff.py
 capture your agent's real request bytes against a mock and diff them against
 the other languages. PASS is defined there, not in review.
 
+This contract applies to the ten native implementations. Upstream Pi is a
+separate reference baseline with its own prompts, tool schemas, and context
+behavior; it is retained as a separate live product baseline and is not required or claimed to pass
+this byte-level contract. See [baseline setup](../baselines/pi/README.md).
+
 ## Implementation boundary
 
 Each language implements its own agent: provider transport, tool loop, context
@@ -24,3 +29,10 @@ A builder owns exactly:
   bench/runs/<lang>/        all its scratch: seeded workdirs, fleets, logs
 It never writes anywhere else: not docs/, not other
 languages' dirs, not bench/spec/, not the harness scripts.
+
+## Pi capability expansion
+
+[PI_FEATURES.md](PI_FEATURES.md) defines the feature-specific acceptance criteria
+and implementation order. Missing capabilities must be implemented in each
+language before their status can advance. The current source audit is not a
+claim that those capabilities have been implemented or live-verified.

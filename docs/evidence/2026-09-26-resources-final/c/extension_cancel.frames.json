@@ -1,0 +1,92 @@
+[
+  {
+    "type": "response",
+    "id": "slow",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 1,
+    "request_id": "slow"
+  },
+  {
+    "tool_call_id": "call_upivdQMD83hpMp7Lf1u6S0tF",
+    "name": "fixture_echo",
+    "arguments": "{\"value\":\"SLOW_VALUE_744003539e0a\"}",
+    "type": "tool_start",
+    "seq": 2,
+    "request_id": "slow"
+  },
+  {
+    "type": "response",
+    "id": "cancel",
+    "ok": true
+  },
+  {
+    "tool_call_id": "call_upivdQMD83hpMp7Lf1u6S0tF",
+    "name": "fixture_echo",
+    "output": "Canceled by user during tool execution.\nextension fixture tool failed (leader exited with live descendants, status 9)\n",
+    "type": "tool_end",
+    "seq": 3,
+    "request_id": "slow"
+  },
+  {
+    "status": "cancelled",
+    "text": "",
+    "type": "turn_end",
+    "seq": 4,
+    "request_id": "slow"
+  },
+  {
+    "type": "response",
+    "id": "recovery",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 5,
+    "request_id": "recovery"
+  },
+  {
+    "text": "EXT",
+    "type": "text_delta",
+    "seq": 6,
+    "request_id": "recovery"
+  },
+  {
+    "text": "_CANCEL",
+    "type": "text_delta",
+    "seq": 7,
+    "request_id": "recovery"
+  },
+  {
+    "text": "_REC",
+    "type": "text_delta",
+    "seq": 8,
+    "request_id": "recovery"
+  },
+  {
+    "text": "OVER",
+    "type": "text_delta",
+    "seq": 9,
+    "request_id": "recovery"
+  },
+  {
+    "text": "ED",
+    "type": "text_delta",
+    "seq": 10,
+    "request_id": "recovery"
+  },
+  {
+    "status": "completed",
+    "text": "EXT_CANCEL_RECOVERED",
+    "type": "turn_end",
+    "seq": 11,
+    "request_id": "recovery"
+  },
+  {
+    "type": "response",
+    "id": "quit",
+    "ok": true
+  }
+]

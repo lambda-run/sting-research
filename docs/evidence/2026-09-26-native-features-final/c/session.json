@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "cwd": "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features-final/c/project/work",
+  "model": "openai/gpt-4.1-mini",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call.\n\nProject instructions from /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features-final/c/project/AGENTS.md:\nProject marker: PARENT_c20847921f15b81c. Keep answers concise.\n\n\nProject instructions from /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features-final/c/project/work/AGENTS.md:\nProject marker: CHILD_7b3667019776f490. Follow the requested file operations.\n"
+    },
+    {
+      "role": "user",
+      "content": "Remember this private conversation token for later: MEMORY_37a5e3ab79f0177d. Complete exactly these actions using all four tools: use read to read seed.txt; use write to create result.txt containing ALPHA followed by a newline; use edit to replace ALPHA with BETA in result.txt; use bash to verify result.txt contains BETA and write SHELL_OK followed by a newline to shell.txt. Do not substitute bash for read, write, or edit. Then say DONE."
+    },
+    {
+      "role": "assistant",
+      "content": "I'll do the four operations in order, starting with the read.",
+      "tool_calls": [
+        {
+          "id": "b6517ad6-0fe8-4f4b-80fc-ed02f8ef5cad",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"seed.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "b6517ad6-0fe8-4f4b-80fc-ed02f8ef5cad",
+      "content": "ALPHA\n"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "024e1c68-09e1-48c3-b8eb-a73150f8c39d",
+          "type": "function",
+          "function": {
+            "name": "write",
+            "arguments": "{\"path\": \"result.txt\", \"content\": \"ALPHA\\n\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "024e1c68-09e1-48c3-b8eb-a73150f8c39d",
+      "content": "wrote result.txt"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "c2ea23a7-3d0f-4813-a7f0-0c5bcfce4930",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"path\": \"result.txt\", \"old_string\": \"ALPHA\", \"new_string\": \"BETA\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "c2ea23a7-3d0f-4813-a7f0-0c5bcfce4930",
+      "content": "edited result.txt"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "ecbcadb8-7a2f-4d8b-918c-888e5365cc3f",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\": \"grep -q BETA result.txt && printf 'SHELL_OK\\\\n' > shell.txt && cat result.txt shell.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "ecbcadb8-7a2f-4d8b-918c-888e5365cc3f",
+      "content": "BETA\nSHELL_OK\n"
+    },
+    {
+      "role": "assistant",
+      "content": "All four tools used as specified: read seed.txt, wrote result.txt with ALPHA, edited it to BETA, and verified via bash (writing SHELL_OK to shell.txt).\n\nDONE"
+    },
+    {
+      "role": "user",
+      "content": "Without calling tools, reply with only the private conversation token I asked you to remember."
+    },
+    {
+      "role": "assistant",
+      "content": "MEMORY_37a5e3ab79f0177d"
+    },
+    {
+      "role": "user",
+      "content": "Without tools reply only the private conversation token I asked you to remember."
+    },
+    {
+      "role": "assistant",
+      "content": "MEMORY_37a5e3ab79f0177d"
+    },
+    {
+      "role": "user",
+      "content": "Without tools reply only the private conversation token I asked you to remember."
+    },
+    {
+      "role": "assistant",
+      "content": "MEMORY_37a5e3ab79f0177d"
+    }
+  ]
+}

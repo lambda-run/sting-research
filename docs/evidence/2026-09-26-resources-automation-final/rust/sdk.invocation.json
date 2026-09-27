@@ -1,0 +1,12 @@
+{
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-rs/target/release/examples/sdk_host",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-automation-final/rust/work",
+    "openai/gpt-4.1-mini",
+    "Use the write tool to create sdk-result.txt containing exactly SDK_OK_e82820967c61. Then reply exactly SDK_OK_e82820967c61. Do not use bash."
+  ],
+  "exit": 0,
+  "failure": null,
+  "parse_errors": [],
+  "stdin_open_at_exit": false
+}

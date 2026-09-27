@@ -1,0 +1,36 @@
+{
+  "agent": "ocaml",
+  "n": 1,
+  "mode": "direct",
+  "label": "direct-ocaml",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-ml/minagent-ml",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/direct-ocaml/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 10.400426463995245,
+  "peak_tree_rss_kib": 120596,
+  "peak_tree_pss_kib": 112597,
+  "memory_samples": 204,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 2257320,
+  "artifact_sha256": "31ca969cfce36d3946c341dbcb10165a99fd5661dcc9bfa4ceb125e0d0939e07",
+  "cpu_user_seconds": 0.26,
+  "cpu_system_seconds": 0.2,
+  "max_process_rss_kib": 86144
+}

@@ -1,0 +1,8 @@
+Commands: /quit, /model NAME, /export FILE, /history, /branch N FILE, /skills, /skill:NAME, /template NAME, /compact, /steer TEXT, /followup TEXT, /cancel. End a line with \ for multiline input.
+agent-go> ACTIVE_STEER
+[steering queued]
+FIRST_DONE
+· bash -> 24 bytes
+agent-go> agent-go> CANCEL_READY
+· bash -> 13 bytes
+agent-go> 

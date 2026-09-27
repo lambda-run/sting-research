@@ -1,0 +1,8 @@
+{
+  "name": "agentfleet-pi-baseline",
+  "private": true,
+  "description": "Pinned upstream Pi reference for agentfleet benchmarks",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.87.1"
+  }
+}

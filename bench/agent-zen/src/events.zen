@@ -1,0 +1,49 @@
+ExtensionHooks, ResourceError = resources
+// Lifecycle events shared by CLI, RPC and native SDK subscriptions.
+str = std.text
+Alloc, AllocError = std.mem
+EventOutput = std.proc
+obj = std.json.json_write
+
+Event* = {
+    kind*: str,
+    text* :: str = "",
+    tool_call_id* :: str = "",
+    name* :: str = "",
+    arguments* :: str = "",
+    status* :: str = "",
+    error* :: str = "",
+}
+
+Events* = {
+    output* :: Res<EventOutput> = None,
+    hooks* :: Res<ExtensionHooks> = None,
+    request_id*: str,
+
+    emit* = (self: @Self, a: Alloc, event: Event) Res<(), AllocError> {
+        line ::= a.String().try();
+        root ::= line.obj().try();
+        root.text("type", event.kind, line).try();
+        root.key("seq", line).try();
+        sequence: u64 = self.output.match({ Ok(output) => output.sequence(), None => 0 });
+        line.fmt("{}", sequence).try();
+        root.text("request_id", self.request_id, line).try();
+        (event.kind.eq("text_delta") || event.kind.eq("turn_end")).then(() { root.text("text", event.text, line).try(); });
+        (event.kind.eq("tool_start") || event.kind.eq("tool_end")).then(() {
+            root.text("tool_call_id", event.tool_call_id, line).try();
+            root.text("name", event.name, line).try();
+            event.kind.eq("tool_start").match({
+                true => root.text("arguments", event.arguments, line).try(),
+                false => root.text("output", event.text, line).try(),
+            });
+        });
+        event.kind.eq("turn_end").then(() {
+            root.text("status", event.status, line).try();
+            (!event.error.is_empty()).then(() { root.text("error", event.error, line).try(); });
+        });
+        root.close(line).try();
+        self.output.when_ok((output) { output.write(line.view()).try(AllocError.OutOfMemory); });
+        self.hooks.when_ok((hooks) { hooks.emit(event.kind, line.view()); });
+        Ok(())
+    }
+}

@@ -1,0 +1,98 @@
+[
+  {
+    "stream": "stderr",
+    "offset": 0,
+    "bytes": 111,
+    "monotonic": 306777.459965721
+  },
+  {
+    "stream": "stderr",
+    "offset": 111,
+    "bytes": 126,
+    "monotonic": 306777.459978211
+  },
+  {
+    "stream": "stderr",
+    "offset": 237,
+    "bytes": 37,
+    "monotonic": 306777.459986481
+  },
+  {
+    "stream": "stderr",
+    "offset": 274,
+    "bytes": 21,
+    "monotonic": 306777.459993731
+  },
+  {
+    "stream": "stderr",
+    "offset": 295,
+    "bytes": 36,
+    "monotonic": 306777.46001308
+  },
+  {
+    "stream": "stderr",
+    "offset": 331,
+    "bytes": 23,
+    "monotonic": 306777.46002087
+  },
+  {
+    "stream": "stderr",
+    "offset": 354,
+    "bytes": 17,
+    "monotonic": 306777.46002826
+  },
+  {
+    "stream": "stderr",
+    "offset": 371,
+    "bytes": 107,
+    "monotonic": 306777.46003524
+  },
+  {
+    "stream": "stderr",
+    "offset": 478,
+    "bytes": 40,
+    "monotonic": 306777.46004325
+  },
+  {
+    "stream": "stderr",
+    "offset": 518,
+    "bytes": 102,
+    "monotonic": 306777.46005092
+  },
+  {
+    "stream": "stderr",
+    "offset": 620,
+    "bytes": 120,
+    "monotonic": 306777.46005976
+  },
+  {
+    "stream": "stderr",
+    "offset": 740,
+    "bytes": 45,
+    "monotonic": 306777.46006893
+  },
+  {
+    "stream": "stderr",
+    "offset": 785,
+    "bytes": 145,
+    "monotonic": 306777.46007797
+  },
+  {
+    "stream": "stderr",
+    "offset": 930,
+    "bytes": 138,
+    "monotonic": 306777.460088
+  },
+  {
+    "stream": "stderr",
+    "offset": 1068,
+    "bytes": 199,
+    "monotonic": 306777.46009881
+  },
+  {
+    "stream": "stderr",
+    "offset": 1267,
+    "bytes": 114,
+    "monotonic": 306777.463630972
+  }
+]

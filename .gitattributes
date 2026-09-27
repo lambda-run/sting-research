@@ -1,2 +1,7 @@
-# Preserve whitespace in captured tool output; these files are audit evidence.
-docs/evidence/**/*.txt -whitespace
+# Preserve captured terminal bytes and patch context exactly. Their trailing
+# spaces and CRLF sequences are evidence, not source-formatting errors.
+docs/evidence/**/*.stdout -text -whitespace
+docs/evidence/**/*.stderr -text -whitespace
+docs/evidence/**/*.pty -text -whitespace
+docs/evidence/**/*.txt -text -whitespace
+bench/agent-zen/patches/*.patch -text -whitespace

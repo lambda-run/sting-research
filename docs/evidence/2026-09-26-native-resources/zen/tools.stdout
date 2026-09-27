@@ -1,0 +1,4 @@
+All four actions completed in order: read `seed.txt` (contained `ALPHA`), wrote `result.txt` with `ALPHA`, edited it to `BETA`, and ran the bash command, which matched and created `shell.txt` with `SHELL_OK`.
+
+DONE
+

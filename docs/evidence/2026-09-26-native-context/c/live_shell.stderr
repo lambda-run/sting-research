@@ -1,0 +1,3 @@
+PROGRESS_BEGIN
+PROGRESS_END
+· bash({"cmd": "printf 'PROGRESS_BEGIN\\n'; sleep 3; printf 'PROGRESS_END\\n'"}) -> 28 bytes

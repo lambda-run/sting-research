@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+    "-m",
+    "openai/gpt-4.1-mini",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-automation-final/c/work",
+    "--session",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-automation-final/c/rpc-session.json",
+    "--rpc"
+  ],
+  "exit": 0,
+  "failure": null,
+  "parse_errors": [],
+  "stdin_open_at_exit": true
+}

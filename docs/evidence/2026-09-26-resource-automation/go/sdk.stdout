@@ -1,0 +1,13 @@
+{"type":"turn_start","seq":1,"request_id":"sdk-1","text":"","output":""}
+{"type":"tool_start","seq":2,"request_id":"sdk-1","text":"","tool_call_id":"call_aY5tl2SdwPa8gixWCyEIghQJ","name":"write","arguments":"{\"content\":\"SDK_OK_6754abc175c7\",\"path\":\"sdk-result.txt\"}","output":""}
+{"type":"tool_end","seq":3,"request_id":"sdk-1","text":"","tool_call_id":"call_aY5tl2SdwPa8gixWCyEIghQJ","name":"write","output":"wrote sdk-result.txt"}
+{"type":"text_delta","seq":4,"request_id":"sdk-1","text":"SDK","output":""}
+{"type":"text_delta","seq":5,"request_id":"sdk-1","text":"_OK","output":""}
+{"type":"text_delta","seq":6,"request_id":"sdk-1","text":"_","output":""}
+{"type":"text_delta","seq":7,"request_id":"sdk-1","text":"675","output":""}
+{"type":"text_delta","seq":8,"request_id":"sdk-1","text":"4","output":""}
+{"type":"text_delta","seq":9,"request_id":"sdk-1","text":"abc","output":""}
+{"type":"text_delta","seq":10,"request_id":"sdk-1","text":"175","output":""}
+{"type":"text_delta","seq":11,"request_id":"sdk-1","text":"c","output":""}
+{"type":"text_delta","seq":12,"request_id":"sdk-1","text":"7","output":""}
+{"type":"turn_end","seq":13,"request_id":"sdk-1","text":"SDK_OK_6754abc175c7","output":"","status":"completed"}

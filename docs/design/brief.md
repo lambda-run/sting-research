@@ -3,6 +3,10 @@
 ## Measured ground truth (this box, real runs, not estimates)
 
 Harness: sky-valley/pi, pure-Go port of pi.dev. 15 MB static binary.
+
+Historical design brief: the maintained comparison now uses the original upstream
+Pi CLI as its reference, not this Go port. See the [current rankings](../report.html#rankings)
+and [pinned baseline](../../bench/baselines/pi/README.md).
 Model: openrouter/stealth/ox-alpha (free, shared capacity).
 Task: implement Median() in Go so a provided test suite passes. Scored by
 actually running `go test`, not by trusting agent self-reports.

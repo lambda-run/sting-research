@@ -1,0 +1,38 @@
+[
+  {
+    "stream": "stderr",
+    "offset": 0,
+    "bytes": 205,
+    "monotonic": 307197.67280838
+  },
+  {
+    "stream": "stderr",
+    "offset": 205,
+    "bytes": 246,
+    "monotonic": 307197.672826309
+  },
+  {
+    "stream": "stderr",
+    "offset": 451,
+    "bytes": 247,
+    "monotonic": 307197.672837609
+  },
+  {
+    "stream": "stderr",
+    "offset": 698,
+    "bytes": 609,
+    "monotonic": 307197.672848229
+  },
+  {
+    "stream": "stderr",
+    "offset": 1307,
+    "bytes": 213,
+    "monotonic": 307197.672861599
+  },
+  {
+    "stream": "stderr",
+    "offset": 1520,
+    "bytes": 65,
+    "monotonic": 307197.673890662
+  }
+]

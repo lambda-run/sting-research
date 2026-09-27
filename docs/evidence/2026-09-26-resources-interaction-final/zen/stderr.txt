@@ -1,0 +1,22 @@
+[transport] http/1.1
+
+[model] turn 1
+[tool] bash {"cmd":"printf 'ACTIVE_STEER\\n'; sleep 2; printf 'FIRST_DONE\\n'"}
+ACTIVE_STEER
+FIRST_DONE
+
+[tool] bash returned 24 bytes
+[model] turn 2
+[model] turn 1
+[model] turn 1
+[tool] bash {"cmd":"echo $$ > shell.pid; printf 'CANCEL_READY\\n'; sleep 15; printf BAD > must-not-exist.txt"}
+CANCEL_READY
+
+[tool] bash returned 90 bytes
+[cancelled] active work stopped; conversation retained
+[agent] conversation retained; enter continue or another prompt, or /quit to exit
+[model] turn 1
+[model] turn 1
+[cancelled] active work stopped; conversation retained
+[agent] conversation retained; enter continue or another prompt, or /quit to exit
+[model] turn 1

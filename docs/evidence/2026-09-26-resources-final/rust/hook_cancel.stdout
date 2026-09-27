@@ -1,0 +1,13 @@
+{"id":"hook","ok":true,"type":"response"}
+{"request_id":"hook","seq":1,"type":"turn_start"}
+{"id":"cancel","ok":true,"type":"response"}
+{"request_id":"hook","seq":2,"status":"cancelled","text":"","type":"turn_end"}
+{"id":"recovery","ok":true,"type":"response"}
+{"request_id":"recovery","seq":3,"type":"turn_start"}
+{"request_id":"recovery","seq":4,"text":"HOOK","type":"text_delta"}
+{"request_id":"recovery","seq":5,"text":"_CANCEL","type":"text_delta"}
+{"request_id":"recovery","seq":6,"text":"_REC","type":"text_delta"}
+{"request_id":"recovery","seq":7,"text":"OVER","type":"text_delta"}
+{"request_id":"recovery","seq":8,"text":"ED","type":"text_delta"}
+{"request_id":"recovery","seq":9,"status":"completed","text":"HOOK_CANCEL_RECOVERED","type":"turn_end"}
+{"id":"quit","ok":true,"type":"response"}

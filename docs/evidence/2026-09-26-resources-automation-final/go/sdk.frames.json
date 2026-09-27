@@ -1,0 +1,127 @@
+[
+  {
+    "type": "turn_start",
+    "seq": 1,
+    "request_id": "sdk-1",
+    "text": "",
+    "output": ""
+  },
+  {
+    "type": "tool_start",
+    "seq": 2,
+    "request_id": "sdk-1",
+    "text": "",
+    "tool_call_id": "call_6wnGFIbvUIK6kxmaRebE4h48",
+    "name": "write",
+    "arguments": "{\"content\":\"SDK_OK_7c4e5e925a6c\",\"path\":\"sdk-result.txt\"}",
+    "output": ""
+  },
+  {
+    "type": "tool_end",
+    "seq": 3,
+    "request_id": "sdk-1",
+    "text": "",
+    "tool_call_id": "call_6wnGFIbvUIK6kxmaRebE4h48",
+    "name": "write",
+    "output": "wrote sdk-result.txt"
+  },
+  {
+    "type": "text_delta",
+    "seq": 4,
+    "request_id": "sdk-1",
+    "text": "SDK",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 5,
+    "request_id": "sdk-1",
+    "text": "_OK",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 6,
+    "request_id": "sdk-1",
+    "text": "_",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 7,
+    "request_id": "sdk-1",
+    "text": "7",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 8,
+    "request_id": "sdk-1",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 9,
+    "request_id": "sdk-1",
+    "text": "4",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 10,
+    "request_id": "sdk-1",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 11,
+    "request_id": "sdk-1",
+    "text": "5",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 12,
+    "request_id": "sdk-1",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 13,
+    "request_id": "sdk-1",
+    "text": "925",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 14,
+    "request_id": "sdk-1",
+    "text": "a",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 15,
+    "request_id": "sdk-1",
+    "text": "6",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 16,
+    "request_id": "sdk-1",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "turn_end",
+    "seq": 17,
+    "request_id": "sdk-1",
+    "text": "SDK_OK_7c4e5e925a6c",
+    "output": "",
+    "status": "completed"
+  }
+]

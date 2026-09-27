@@ -1,0 +1,1 @@
+resource: skill does-not-exist: openat .pi/skills/does-not-exist/SKILL.md: no such file or directory

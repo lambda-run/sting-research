@@ -1,0 +1,116 @@
+[
+  {
+    "stream": "stderr",
+    "offset": 0,
+    "bytes": 22,
+    "monotonic": 305119.188882463
+  },
+  {
+    "stream": "stdout",
+    "offset": 0,
+    "bytes": 11,
+    "monotonic": 305119.190631512
+  },
+  {
+    "stream": "stderr",
+    "offset": 22,
+    "bytes": 15,
+    "monotonic": 305119.194683126
+  },
+  {
+    "stream": "stdout",
+    "offset": 11,
+    "bytes": 16,
+    "monotonic": 305119.947864626
+  },
+  {
+    "stream": "stdout",
+    "offset": 27,
+    "bytes": 7,
+    "monotonic": 305119.983218593
+  },
+  {
+    "stream": "stdout",
+    "offset": 34,
+    "bytes": 12,
+    "monotonic": 305120.012282981
+  },
+  {
+    "stream": "stderr",
+    "offset": 37,
+    "bytes": 28,
+    "monotonic": 305120.016809751
+  },
+  {
+    "stream": "stdout",
+    "offset": 46,
+    "bytes": 11,
+    "monotonic": 305120.016819751
+  },
+  {
+    "stream": "stderr",
+    "offset": 65,
+    "bytes": 15,
+    "monotonic": 305120.020836735
+  },
+  {
+    "stream": "stdout",
+    "offset": 57,
+    "bytes": 3,
+    "monotonic": 305120.57813824
+  },
+  {
+    "stream": "stdout",
+    "offset": 60,
+    "bytes": 3,
+    "monotonic": 305120.57817067
+  },
+  {
+    "stream": "stdout",
+    "offset": 63,
+    "bytes": 3,
+    "monotonic": 305120.594904229
+  },
+  {
+    "stream": "stdout",
+    "offset": 66,
+    "bytes": 5,
+    "monotonic": 305120.595040778
+  },
+  {
+    "stream": "stdout",
+    "offset": 71,
+    "bytes": 2,
+    "monotonic": 305120.617164672
+  },
+  {
+    "stream": "stdout",
+    "offset": 73,
+    "bytes": 2,
+    "monotonic": 305120.617263441
+  },
+  {
+    "stream": "stdout",
+    "offset": 75,
+    "bytes": 5,
+    "monotonic": 305120.684541396
+  },
+  {
+    "stream": "stdout",
+    "offset": 80,
+    "bytes": 12,
+    "monotonic": 305120.728853323
+  },
+  {
+    "stream": "stderr",
+    "offset": 80,
+    "bytes": 91,
+    "monotonic": 305120.734438187
+  },
+  {
+    "stream": "stdout",
+    "offset": 92,
+    "bytes": 11,
+    "monotonic": 305120.734449887
+  }
+]

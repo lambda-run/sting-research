@@ -1,0 +1,530 @@
+{
+  "agent": "c",
+  "model": "openai/gpt-4.1-mini",
+  "checks": {
+    "wrong_hash_rejected": true,
+    "path_traversal_rejected": true,
+    "absolute_path_rejected": true,
+    "malformed_theme_rejected": true,
+    "duplicate_path_rejected": true,
+    "package_install": true,
+    "package_list_pin": true,
+    "package_no_install_code": true,
+    "existing_install_rejected": true,
+    "installed_template": true,
+    "installed_skill_catalog": true,
+    "extensions_disabled_by_default": true,
+    "installed_skill": true,
+    "extension_live": true,
+    "extension_tool_arguments": true,
+    "extension_clean_json": true,
+    "extension_lifecycle_order": true,
+    "extension_hook_payloads": true,
+    "extension_cleanup": true,
+    "sdk_extension_tool": true,
+    "sdk_extension_cleanup": true,
+    "extension_tool_failure_reported": true,
+    "extension_background_group_cleanup": false,
+    "extension_output_cap": true,
+    "extension_timeout": true,
+    "extension_timeout_no_delayed_effect": true,
+    "extension_hook_failure": true,
+    "extension_cancelled": true,
+    "extension_cancel_recovery": true,
+    "extension_cancel_cleanup": true,
+    "extension_cancel_no_delayed_effect": true,
+    "extension_hook_cancelled": true,
+    "extension_hook_cancel_recovery": true,
+    "extension_hook_no_delayed_effect": true,
+    "local_precedence": true,
+    "theme_real_pty": true,
+    "theme_initial_palette": true,
+    "theme_switch_palette": true,
+    "theme_invalid_preserves": true,
+    "theme_off": true,
+    "theme_live_requests": true,
+    "extension_init_failure": true,
+    "extension_collision_rejected": true,
+    "nested_schema_rejected": true,
+    "duplicate_extension_rejected": true,
+    "modified_uninstall_rejected": true,
+    "package_remove": true,
+    "removed_from_list": true,
+    "removed_template_unavailable": true,
+    "removed_skill_catalog": true,
+    "package_actions_no_network": true,
+    "real_provider": true,
+    "artifact_unchanged": true,
+    "sdk_artifact_unchanged": true,
+    "sources_unchanged": true,
+    "no_timeouts": true
+  },
+  "passed": 55,
+  "total": 56,
+  "artifact_sha256": "8175feb9b8a7c932f0714cabb2a4ce3eb46598080675fa14c39124a667cf9afe",
+  "sdk_artifact_sha256": "bc1178ba15ee598296fcaaa303f304169167690ed8c268a5a1443dfdf85938c9",
+  "source_sha256": {
+    "bench/agent-c/Makefile": "72bc9c53a3e6501c8ec70ff3c072ce329f78ebc13431eebf3c105a673cae3869",
+    "bench/agent-c/agent.h": "bd59330093df3c6c38592a5d72e7b7d64f36b99abb026476105a4453fe47c080",
+    "bench/agent-c/automation.h": "0fec293acfb110bc21f002b5383557e91f499e4301aa13e6f5345244e46d97d8",
+    "bench/agent-c/cli.c": "a43d80e71e07e9e5e116aa9a4d4e62495f5a5ce8ab4ea86f272f21293ffc29aa",
+    "bench/agent-c/examples/sdk_host.c": "58e64f25369bd3687aafa97863b58321e1c17d9f8f02e01128ba2859e04ce0bb",
+    "bench/agent-c/extensions.h": "0c7abb9ef95439eca4bed818c91538641c709f7e5ecc5d489e804d9becb2a7ea",
+    "bench/agent-c/interactive.h": "6c792141b6e5ce889cfce4257c1b2153db3a056af3a37ca06c3511218c2d959c",
+    "bench/agent-c/main.c": "34bb5a540e97b5f4fdcf7c10e15cd64357b00ce74e437d2420e613207d83a182",
+    "bench/agent-c/packages.h": "5e82bd70ed5e451b9f4bdd5e33f51d646356e92f3883308ba816124fe056a7e5",
+    "bench/agent-c/resources.h": "6ddf07fd431dc39c1e33833b81318470f7baf903027f885ae27afed94a83635c",
+    "bench/agent-c/session.h": "2618ce7aa63d3c0e811d73a146a8c514ad41257477f9295bcdbbfb7859d0c4a1",
+    "bench/agent-c/themes.h": "fba949a1910e8aa36692f2ef58ddbc0fb3788add7234986caa90bf5fef442f37"
+  },
+  "harness_sha256": "e0f08b3da7feefd233b503141a47f683734fd25f4c258bbd8432605b7d2beed3",
+  "requests": 19,
+  "failures": [],
+  "invocations": [
+    {
+      "stage": "wrong_hash",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/bundle.json",
+        "--sha256",
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.002738422015681863,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "path_traversal",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/path_traversal.json",
+        "--sha256",
+        "61962fe2166c55744ef69e1c673e4905150cca0b59a5c51ff5c4541a5c27b379"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0025104720261879265,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "absolute_path",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/absolute_path.json",
+        "--sha256",
+        "fe0bac31b346313c8cc292887ad89214fae75c14677f6678ceec0282629d28a3"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.003346715006045997,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "malformed_theme",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/malformed_theme.json",
+        "--sha256",
+        "0c39a87fa48440d4658aa730f82f0a358b25dd4512aae8815e605a585fedc6f7"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.002614640980027616,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "duplicate_path",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/duplicate_path.json",
+        "--sha256",
+        "3172dff4f9f32d50ff7e7235caf54c6d778aa14b9a82026be3952465f3d2d3d9"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.002591031021438539,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "install",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/bundle.json",
+        "--sha256",
+        "8dfc59d8ef9f13ea4e1e6f6a057b2a1492f03ceca45c4ea5e96833b508c3d6e4"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.00988563901046291,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "list",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-list"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.0030308080022223294,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "existing",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/bundle.json",
+        "--sha256",
+        "8dfc59d8ef9f13ea4e1e6f6a057b2a1492f03ceca45c4ea5e96833b508c3d6e4"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.007124499010387808,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "template",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "/template package-hello argument"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.8449723949888721,
+      "requests_before": 0,
+      "requests_after": 1
+    },
+    {
+      "stage": "skill",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "/skill:package-skill"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.8310361150070094,
+      "requests_before": 1,
+      "requests_after": 2
+    },
+    {
+      "stage": "extension",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "--json",
+        "Use only fixture_echo exactly once with value \"EXT_VALUE_b5b5aa62b827\". Then report its result and reply EXT_DONE_b5b5aa62b827."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 2.0917568930308335,
+      "requests_before": 2,
+      "requests_after": 4
+    },
+    {
+      "stage": "sdk_extension",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/sdk_host",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "Use fixture_echo exactly once with value \"SDK_VALUE_b5b5aa62b827\". Then reply SDK_EXTENSION_DONE."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 2.1751093229977414,
+      "requests_before": 4,
+      "requests_after": 6
+    },
+    {
+      "stage": "tool_failure",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "--json",
+        "Call fixture_echo exactly once with value \"FAIL_VALUE_b5b5aa62b827\". Do not retry. Explain any tool error."
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.9537250440334901,
+      "requests_before": 6,
+      "requests_after": 7
+    },
+    {
+      "stage": "tool_bg",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "--json",
+        "Call fixture_echo exactly once with value \"BG_VALUE_b5b5aa62b827\". Never retry. Then explain its result or error."
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.9360600399668328,
+      "requests_before": 7,
+      "requests_after": 8
+    },
+    {
+      "stage": "tool_overflow",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "--json",
+        "Call fixture_echo exactly once with value \"OVERFLOW_VALUE_b5b5aa62b827\". Never retry. Then explain its result or error."
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.9196246940409765,
+      "requests_before": 8,
+      "requests_after": 9
+    },
+    {
+      "stage": "tool_timeout",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "--json",
+        "Call fixture_echo exactly once with value \"TIMEOUT_VALUE_b5b5aa62b827\". Never retry. Then explain its result or error."
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 31.090347994002514,
+      "requests_before": 9,
+      "requests_after": 10
+    },
+    {
+      "stage": "hook_failure",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.015786517004016787,
+      "requests_before": 10,
+      "requests_after": 10
+    },
+    {
+      "stage": "local_override",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "/template package-hello"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.823331693012733,
+      "requests_before": 13,
+      "requests_after": 14
+    },
+    {
+      "stage": "init_failure",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.005325820995494723,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "collision",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0027322800015099347,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "nested_schema",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0027105800108984113,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "duplicate_extension",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0032680470030754805,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "modified_remove",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-remove",
+        "fixture-pack"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0035015949979424477,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "remove",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-remove",
+        "fixture-pack"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.005647449987009168,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "removed_list",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "--package-list"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.0022079740301705897,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "removed_template",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "/template package-hello"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.001783596002496779,
+      "requests_before": 18,
+      "requests_after": 18
+    },
+    {
+      "stage": "removed_catalog",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-hardening/c/work",
+        "Do not use tools. Reply exactly REMOVED_OK."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.7935388750047423,
+      "requests_before": 18,
+      "requests_after": 19
+    }
+  ]
+}

@@ -5,10 +5,16 @@ language toolchain and native dependencies first. Build files in each agent
 folder are the authoritative configuration; measured performance belongs in the
 [consolidated report](../report.html).
 
+The eleventh comparison entry is the upstream Pi CLI, installed with
+`npm ci --prefix bench/baselines/pi --ignore-scripts --no-audit --no-fund` from
+the repository root. See [Pi baseline setup](../../bench/baselines/pi/README.md)
+for the pinned Node package and its CLI regression test. The native build and
+conformance commands below do not apply to Pi.
+
 | Agent directory | Build and test |
 |---|---|
-| `agent-c` | `make test && make release` |
-| `agent-go` | `go test ./... && go build -trimpath -ldflags="-s -w" -o build/minagent-go .` |
+| `agent-c` | `make release` |
+| `agent-go` | `go test ./... && go build -trimpath -ldflags="-s -w" -o build/minagent-go ./cmd/minagent-go` |
 | `agent-rs` | `cargo test --locked && cargo build --release --locked` |
 | `agent-nim` | `nim c -r -o:build/tests --threads:on -d:ssl --hints:off tests.nim && bash build.sh` |
 | `agent-ml` | `dune runtest --force && dune build --profile release main.exe` |

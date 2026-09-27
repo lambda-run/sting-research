@@ -1,0 +1,22 @@
+0 system
+1 user
+2 assistant
+3 tool
+4 tool
+5 tool
+6 assistant
+7 tool
+8 assistant (settled)
+9 user
+10 assistant (settled)
+11 user
+12 assistant (settled)
+13 user
+14 assistant (settled)
+15 user
+16 assistant (settled)
+17 user
+18 assistant (settled)
+19 user
+20 assistant (settled)
+branched through 8 to /home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-regression/c/branch.json

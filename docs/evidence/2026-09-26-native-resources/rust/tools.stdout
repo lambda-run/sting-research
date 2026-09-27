@@ -1,0 +1,9 @@
+All four steps completed in order:
+- **read** seed.txt → `ALPHA`
+- **write** result.txt with `ALPHA\n`
+- **edit** replaced `ALPHA` → `BETA` in result.txt
+- **bash** verified with grep, wrote shell.txt, output: `BETA` / `SHELL_OK`
+
+Noted: MEMORY_a718ca48979527d0
+
+DONE

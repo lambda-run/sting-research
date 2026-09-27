@@ -1,6 +1,7 @@
+Resources, ResourceError = resources
 // main.zen — entry point for agent-zen.
 //
-// Usage: agent-zen [--stream] [--turns N] [--fleet N] [-C] <workdir> [prompt]
+// Usage: agent-zen [--stream] [--json | --rpc] [--turns N] [--fleet N] [--session FILE | --resume FILE] [--no-context-files] [-C] <workdir> [prompt]
 //
 // The options are the fields of `Cli`, filled by `env.args<Cli>()`: a
 // lowercase field is `--flag` and its SCREAMING variable (the flag wins), a
@@ -19,12 +20,25 @@
 str, String = std.text
 Alloc = std.mem
 ArgError = std.env
+EventOutput = std.proc
+run_rpc = rpc
 Fault, Agent, DEFAULT_URL, DEFAULT_MODEL, MAX_TURNS, describe_fault = agent
 
-USAGE: str = "usage: agent-zen [--stream] [--turns N] [--fleet N] [-C] <workdir> [prompt]"
+USAGE: str = "usage: agent-zen [--stream] [--json | --rpc] [--turns N] [--fleet N] [--session FILE | --resume FILE] [--no-context-files] [-C] <workdir> [prompt]"
 
 Cli = {
+    extensions :: bool = false,
+    theme :: str = "",
+    package_install :: str = "",
+    package_list :: bool = false,
+    package_remove :: str = "",
+    sha256 :: str = "",
     stream ::           bool  = false,
+    json ::             bool = false,
+    rpc ::              bool = false,
+    session ::          str = "",
+    resume ::           str = "",
+    no_context_files :: bool = false,
     fleet ::            usize = 0,
     turns ::            usize = MAX_TURNS,
     C:                  str,
@@ -67,9 +81,16 @@ main = (env: Env) Res<i32, Fault> {
                 Missing(field) => env.out.errorln("missing argument: {}", field),
                 Parse(field)   => env.out.errorln("invalid argument: {}", field),
             }).try();
+            fault: Fault = e;
+            Err(fault)
+        },
+        Err(e) => {
+            a ::= env.mem.alloc();
+            detail = e.describe_fault(a).try();
+            env.out.errorln("{}", detail.view()).try();
             Err(e)
         },
-        other            => other,
+        other => other,
     })
 }
 
@@ -79,6 +100,29 @@ run = (env: Env) Res<i32, Fault> {
         true  => Ok(()),
         false => Err(ArgError.Parse("--turns must be greater than zero")),
     }).try();
+    (cli.session.is_empty() || cli.resume.is_empty()).ensure(ArgError.Parse("--session and --resume are mutually exclusive")).try();
+    (cli.fleet == 0 || (cli.session.is_empty() && cli.resume.is_empty())).ensure(ArgError.Parse("sessions are not supported in fleet mode")).try();
+    (!cli.json || !cli.rpc).ensure(ArgError.Parse("--json and --rpc are mutually exclusive")).try();
+    (cli.fleet == 0 || (!cli.json && !cli.rpc)).ensure(ArgError.Parse("--json/--rpc are solo-only")).try();
+    (cli.rpc && cli.prompt.match({ Ok(_) => true, None => false })).then(() { Err(ArgError.Parse("--rpc rejects a positional prompt")).try(); });
+    (cli.json && cli.prompt.match({ None => true, Ok(_) => false })).then(() { Err(ArgError.Missing("--json requires a prompt")).try(); });
+    (!cli.theme.is_empty()).then(() { (cli.fleet == 0 && !cli.json && !cli.rpc).ensure(ArgError.Parse("themes are solo human mode only")).try(); });
+    (cli.fleet > 0 && cli.extensions).then(() { Err(ArgError.Parse("extensions require solo mode")).try(); });
+    package_count = (!cli.package_install.is_empty()).match({ true => 1, false => 0 }) + cli.package_list.match({ true => 1, false => 0 }) + (!cli.package_remove.is_empty()).match({ true => 1, false => 0 });
+    (package_count <= 1).ensure(ArgError.Parse("package operations are mutually exclusive")).try();
+    (package_count > 0).match({
+        true => {
+            (cli.prompt.match({ None => true, _ => false }) && cli.session.is_empty() && cli.resume.is_empty() && !cli.json && !cli.rpc && cli.fleet == 0 && !cli.extensions && cli.theme.is_empty() && !cli.stream && !cli.no_context_files).ensure(ArgError.Parse("package operations cannot combine with agent options")).try();
+            alloc = env.mem.alloc(); host = Resources(a: alloc, env: env, cwd: cli.C);
+            cli.package_list.match({ true => { cli.sha256.is_empty().ensure(ArgError.Parse("--sha256 requires --package-install")).try(); host.package_list().try(); }, false => {
+                cli.package_install.is_empty().match({ true => { cli.sha256.is_empty().ensure(ArgError.Parse("--sha256 requires --package-install")).try(); host.package_remove(cli.package_remove).try(); }, false => host.package_install(cli.package_install, cli.sha256).try() });
+            } }); Ok(0)
+        },
+        false => { cli.sha256.is_empty().ensure(ArgError.Parse("--sha256 requires --package-install")).try(); run_model(env, cli) },
+    })
+}
+
+run_model = (env: Env, cli: Cli) Res<i32, Fault> {
     key = cli.api_key().ok_or(ArgError.Missing("OPENROUTER_API_KEY")).try();
 
     // One arena for the whole run: history, the transport, and the artifacts.
@@ -93,11 +137,37 @@ run = (env: Env) Res<i32, Fault> {
         max_turns: cli.turns,
         reasoning_effort: cli.REASONING_EFFORT,
         prefer_h2: cli.prefers_h2(),
-        stream: cli.stream
+        stream: cli.stream || cli.json || cli.rpc,
+        extensions: cli.extensions,
+        no_context_files: cli.no_context_files
     );
+    path = cli.session.is_empty().match({ true => cli.resume, false => cli.session });
+    ag.configure_session(path, !cli.resume.is_empty()).try();
+    ag.configure_resources(cli.theme).try();
+    path.is_empty().match({
+        true => ag.execute(env, alloc, cli),
+        false => {
+            lock_path = alloc.String("{}.lock", ag.session_path).try();
+            session_lock = env.fs.lock(lock_path.view()).try();
+            (ag.resume_session || !env.fs.exists(ag.session_path)).ensure(ArgError.Parse("session already exists; use --resume")).try();
+            ag.execute(env, alloc, cli)
+        },
+    })
+}
+
+execute = (ag :: Agent, env: Env, alloc: Alloc, cli: Cli) Res<i32, Fault> {
     (cli.fleet > 0).match({
         true  => ag.run_fleet_from(cli),
-        false => ag.run_single(env, alloc, cli),
+        false => (cli.json || cli.rpc).match({
+            false => ag.run_single(env, alloc, cli),
+            true => {
+                output = EventOutput.start(true).try();
+                ag.observe(output, "cli");
+                result = cli.rpc.match({ true => run_rpc(ag, output), false => ag.run_single(env, alloc, cli) });
+                output.close();
+                result
+            },
+        }),
     })
 }
 
@@ -130,8 +200,8 @@ run_single = (ag :: Agent, env: Env, alloc: Alloc, cli: Cli) Res<i32, Fault> {
             exit_str = alloc.String("{}\n", code).try();
             env.fs.write(exit_path.view(), exit_str.view()).try();
 
-            (!out.is_empty()).then(() {
-                env.out.println("{}", out.view()).try();
+            (!cli.json && !out.is_empty()).then(() {
+                ag.print_answer(out.view()).try();
             });
             failed.try();
             Ok(code)

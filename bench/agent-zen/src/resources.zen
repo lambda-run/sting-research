@@ -1,0 +1,396 @@
+// Native project resources and pinned data-only package management.
+str, String, codepoint_at = std.text
+Alloc, AllocError, Ptr = std.mem
+Vec, OutOfBounds = std.collections
+FsError = std.env
+ProcError, ProcOutput = std.proc
+Jsons, JsonId, Json, obj = std.json.json_write
+read, JsonFault = std.json.json_read
+Range, loop, join_path = std.core
+
+ResourceError* = { message*: str }
+ResourceFault* = ResourceError | AllocError | FsError | ProcError | JsonFault | OutOfBounds | IoError
+SHA256 = (data: Ptr<u8>, length: usize, digest: Ptr<u8>) Ptr<u8>
+
+name_ok* = (name: str) bool {
+    valid ::= name.len > 0 && name.len <= 64;
+    Range(0, name.len).loop((h, i) { c = name.index(i); (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-').then(() { valid = false; }); });
+    valid
+}
+utf8 = (text: str) bool {
+    i ::= 0; valid ::= true;
+    loop(i < text.len, (h) { text.codepoint_at(i).match({ Ok(c) => { i = i + c.len; }, Err(_) => { valid = false; h.break(); } }); });
+    valid
+}
+sha256 = (a: Alloc, text: str) Res<str, AllocError> {
+    bytes ::= a.Vec<u8>(); bytes.reserve(32).try();
+    SHA256(text.ptr(), text.len, bytes.ptr());
+    out ::= a.String().try(); digits = "0123456789abcdef";
+    Range(0, 32).loop((h, i) { b = bytes.ptr().read(i); out.add(digits.index((b / 16).to_usize())).try(); out.add(digits.index((b % 16).to_usize())).try(); });
+    Ok(out.view())
+}
+hex = (c: u8) Res<usize> {
+    value: Res<usize> = None;
+    (c >= '0' && c <= '9').then(() { value = Ok((c - '0').to_usize()); });
+    (c >= 'a' && c <= 'f').then(() { value = Ok((c - 'a').to_usize() + 10); });
+    (c >= 'A' && c <= 'F').then(() { value = Ok((c - 'A').to_usize() + 10); });
+    value
+}
+required = (tree :: Jsons, node: JsonId, key: str) Res<str, ResourceFault> {
+    Ok(tree.text_at(node, key).ok_or(ResourceError(message: "required resource string missing or wrong type")).try())
+}
+array = (tree :: Jsons, node: JsonId, key: str) Res<JsonId, ResourceFault> {
+    item = tree.field(node, key).ok_or(ResourceError(message: "required resource array missing")).try();
+    tree.at(item).match({ Json.Arr(_) => true, _ => false }).ensure(ResourceError(message: "resource field must be an array")).try();
+    Ok(item)
+}
+Theme* = { name*: str, accent*: str, text*: str, tool*: str, error*: str }
+color = (a: Alloc, value: str) Res<str, ResourceFault> {
+    (value.len == 7 && value.index(0) == '#').ensure(ResourceError(message: "theme colors require #RRGGBB")).try();
+    values ::= a.Vec<usize>();
+    Range(0, 3).loop((h, i) { high = hex(value.index(1 + i * 2)).ok_or(ResourceError(message: "invalid theme hex color")).try(); low = hex(value.index(2 + i * 2)).ok_or(ResourceError(message: "invalid theme hex color")).try(); values.add(high * 16 + low).try(); });
+    Ok(a.String("[38;2;{};{};{}m", values.require(0).try(), values.require(1).try(), values.require(2).try()).try().view())
+}
+parse_theme* = (a: Alloc, name: str, raw: str) Res<Theme, ResourceFault> {
+    tree ::= a.Jsons(); root = read(a, tree, raw).try();
+    tree.required(root, "name").try().eq(name).ensure(ResourceError(message: "theme name must match filename")).try();
+    colors = tree.field(root, "colors").ok_or(ResourceError(message: "theme colors missing")).try();
+    Ok(Theme(name: name, accent: color(a, tree.required(colors, "accent").try()).try(), text: color(a, tree.required(colors, "text").try()).try(), tool: color(a, tree.required(colors, "toolTitle").try()).try(), error: color(a, tree.required(colors, "error").try()).try()))
+}
+ExtensionTool* = { name*: str, description*: str, parameters*: str }
+Extension* = { name*: str, directory*: str, command*: Vec<str>, tools*: Vec<ExtensionTool>, events*: Vec<str>, initialized* :: bool = false }
+known_event = (name: str) bool { name.eq("turn_start") || name.eq("text_delta") || name.eq("tool_start") || name.eq("tool_end") || name.eq("turn_end") }
+
+Resources* = {
+    a*: Alloc,
+    env*: Env,
+    cwd*: str,
+
+    command* = <R: Range<str>>(self: @Self, args: R) Res<String, ResourceFault> {
+        argv ::= self.a.Vec<str>(); args.loop((h, arg) { argv.add(arg).try(); });
+        result = self.env.proc.run_argv(self.a, "", argv).try();
+        (result.code == 0).ensure(ResourceError(message: self.a.String("resource command failed: {}", result.err.view()).try().view())).try();
+        Ok(result.out)
+    }
+    no_link* = (self: @Self, path: str) Res<(), ResourceFault> {
+        argv ::= self.a.Vec<str>(); argv.add("test").try(); argv.add("-L").try(); argv.add(path).try();
+        result = self.env.proc.run_argv(self.a, "", argv).try();
+        (result.code == 1).ensure(ResourceError(message: "resource symlinks are not allowed")).try(); Ok(())
+    }
+    regular = (self: @Self, path: str) Res<(), ResourceFault> {
+        self.no_link(path).try(); self.command(["test", "-f", path]).try(); Ok(())
+    }
+    bounded* = (self: @Self, path: str, limit: usize) Res<str, ResourceFault> {
+        self.regular(path).try();
+        source = self.a.String("if={}", path).try(); size = self.a.String("bs={}", limit + 1).try();
+        raw = self.command(["dd", source.view(), size.view(), "count=1", "iflag=fullblock,nofollow,nonblock", "status=none"]).try();
+        (raw.len() <= limit && utf8(raw.view())).ensure(ResourceError(message: "resource must be bounded valid UTF-8")).try(); Ok(raw.view())
+    }
+    private_dir = (self: @Self, path: str) Res<(), ResourceFault> {
+        self.no_link(path).try(); self.env.fs.mkdir(path).try();
+        self.env.fs.is_dir(path).ensure(ResourceError(message: "resource parent is not a directory")).try();
+        self.command(["chmod", "700", "--", path]).try(); Ok(())
+    }
+    packages = (self: @Self, create: bool) Res<str, ResourceFault> {
+        pi = join_path(self.a, self.cwd, ".pi").try(); self.no_link(pi.view()).try();
+        create.then(() { self.private_dir(pi.view()).try(); });
+        root = join_path(self.a, pi.view(), "packages").try(); self.no_link(root.view()).try();
+        create.then(() { self.private_dir(root.view()).try(); }); Ok(root.view())
+    }
+    sorted_dirs = (self: @Self, root: str) Res<Vec<str>, ResourceFault> {
+        names ::= self.a.Vec<str>();
+        self.env.fs.exists(root).then(() {
+            self.no_link(root).try();
+            listing = self.command(["find", root, "-mindepth", "1", "-maxdepth", "1", "-printf", "%f\n"]).try();
+            listing.view().split('\n').loop((h, name) { name_ok(name).then(() {
+                path = join_path(self.a, root, name).try(); self.no_link(path.view()).try();
+                self.env.fs.is_dir(path.view()).ensure(ResourceError(message: "package entry is not a directory")).try(); names.add(name).try();
+            }); });
+            Range(1, names.len).loop((h, i) { j ::= i; loop(j > 0, (each) {
+                left = names.require(j - 1).try(); right = names.require(j).try(); (!right.before(left)).then(() { each.break(); }); names.set(j - 1, right); names.set(j, left); j = j - 1;
+            }); });
+        }); Ok(names)
+    }
+    roots* = (self: @Self, kind: str) Res<Vec<str>, ResourceFault> {
+        roots ::= self.a.Vec<str>(); pi = join_path(self.a, self.cwd, ".pi").try(); self.no_link(pi.view()).try();
+        local = join_path(self.a, pi.view(), kind).try(); self.no_link(local.view()).try(); roots.add(local.view()).try();
+        packages = self.packages(false).try(); names = self.sorted_dirs(packages).try();
+        names.loop((h, name) { package = join_path(self.a, packages, name).try(); self.load_package(package.view(), name).try(); root = join_path(self.a, package.view(), kind).try(); self.no_link(root.view()).try(); roots.add(root.view()).try(); }); Ok(roots)
+    }
+    lookup* = (self: @Self, kind: str, relative: str) Res<str, ResourceFault> {
+        found ::= ""; roots = self.roots(kind).try();
+        roots.loop((h, root) {
+            path = join_path(self.a, root, relative).try();
+            partial ::= root;
+            relative.split('/').loop((scan, piece) { partial = join_path(self.a, partial, piece).try().view(); self.no_link(partial).try(); });
+            self.env.fs.exists(path.view()).then(() { found = path.view(); h.break(); });
+        });
+        (!found.is_empty()).ensure(ResourceError(message: self.a.String("resource not found: {}/{}", kind, relative).try().view())).try(); Ok(found)
+    }
+    theme* = (self: @Self, name: str) Res<Theme, ResourceFault> {
+        name_ok(name).ensure(ResourceError(message: "invalid theme name")).try(); filename = self.a.String("{}.json", name).try(); path = self.lookup("themes", filename.view()).try(); parse_theme(self.a, name, self.bounded(path, 1048576).try())
+    }
+    parse_extension* = (self: @Self, raw: str, expected: str, directory: str, check_command: bool) Res<Extension, ResourceFault> {
+        tree ::= self.a.Jsons(); root = read(self.a, tree, raw).try();
+        (tree.whole_or(root, "version", 0) == 1).ensure(ResourceError(message: "extension version must be 1")).try();
+        name = tree.required(root, "name").try(); (name_ok(name) && name.eq(expected)).ensure(ResourceError(message: "extension name must match filename")).try();
+        argv ::= self.a.Vec<str>(); commands = tree.array(root, "command").try();
+        (tree.count(commands) > 0 && tree.count(commands) <= 32).ensure(ResourceError(message: "extension command must contain 1..32 arguments")).try();
+        Range(0, tree.count(commands)).loop((h, i) { node = tree.item(commands, i).ok_or(ResourceError(message: "command argument missing")).try(); arg = tree.text(node).ok_or(ResourceError(message: "extension command arguments must be strings")).try(); (!arg.contains("\0")).ensure(ResourceError(message: "command argument contains NUL")).try(); argv.add(arg).try(); });
+        first = argv.require(0).try(); relative = first.starts_with("./").match({ true => first.slice(2, first.len), false => first });
+        valid_relative(relative).ensure(ResourceError(message: "extension command must stay in its manifest directory")).try();
+        program = join_path(self.a, directory, relative).try();
+        check_command.then(() {
+            partial ::= directory; relative.split('/').loop((h, part) { partial = join_path(self.a, partial, part).try().view(); self.no_link(partial).try(); });
+            self.regular(program.view()).try(); self.command(["test", "-x", program.view()]).try();
+        });
+        argv.set(0, program.view());
+        tools ::= self.a.Vec<ExtensionTool>(); items = tree.array(root, "tools").try();
+        (tree.count(items) <= 32).ensure(ResourceError(message: "too many extension tools")).try();
+        Range(0, tree.count(items)).loop((h, i) {
+            node = tree.item(items, i).ok_or(ResourceError(message: "tool missing")).try(); tool_name = tree.required(node, "name").try();
+            (!tool_name.is_empty() && tool_name.len <= 64 && tool_name.is_identifier()).ensure(ResourceError(message: "invalid extension tool name")).try();
+            (!tool_name.eq("bash") && !tool_name.eq("read") && !tool_name.eq("write") && !tool_name.eq("edit")).ensure(ResourceError(message: "extension tool collides with builtin")).try();
+            description = tree.required(node, "description").try(); (!description.is_empty()).ensure(ResourceError(message: "extension tool description is empty")).try();
+            params = tree.field(node, "parameters").ok_or(ResourceError(message: "tool parameters missing")).try();
+            tree.required(params, "type").try().eq("object").ensure(ResourceError(message: "tool parameters must have type object")).try();
+            validate_schema(tree, params).try();
+            json ::= self.a.String().try(); tree.write(params, json).try();
+            tools.loop((scan, old) { (!old.name.eq(tool_name)).ensure(ResourceError(message: "duplicate extension tool name")).try(); });
+            tools.add(ExtensionTool(name: tool_name, description: description, parameters: json.view())).try();
+        });
+        events ::= self.a.Vec<str>(); subscriptions = tree.array(root, "events").try();
+        Range(0, tree.count(subscriptions)).loop((h, i) { node = tree.item(subscriptions, i).ok_or(ResourceError(message: "event missing")).try(); event = tree.text(node).ok_or(ResourceError(message: "event must be string")).try(); known_event(event).ensure(ResourceError(message: "unknown extension event")).try(); events.add(event).try(); });
+        Ok(Extension(name: name, directory: directory, command: argv, tools: tools, events: events))
+    }
+    extensions* = (self: @Self) Res<Vec<Extension>, ResourceFault> {
+        all ::= self.a.Vec<Extension>(); total ::= 0; roots = self.roots("extensions").try();
+        roots.loop((h, root) { self.env.fs.exists(root).then(() {
+            listing = self.command(["find", root, "-mindepth", "1", "-maxdepth", "1", "-name", "*.json", "-printf", "%f\n"]).try();
+            names ::= self.a.Vec<str>(); listing.view().split('\n').loop((each, file) { (!file.is_empty()).then(() { names.add(file).try(); }); });
+            Range(1, names.len).loop((each, i) { j ::= i; loop(j > 0, (scan) { left = names.require(j - 1).try(); right = names.require(j).try(); (!right.before(left)).then(() { scan.break(); }); names.set(j - 1, right); names.set(j, left); j = j - 1; }); });
+            names.loop((each, file) {
+                name = file.slice(0, file.len - 5); name_ok(name).ensure(ResourceError(message: "invalid extension filename")).try(); path = join_path(self.a, root, file).try();
+                ext = self.parse_extension(self.bounded(path.view(), 1048576).try(), name, root, true).try();
+                all.loop((scan, old) { (!old.name.eq(ext.name)).ensure(ResourceError(message: "ambiguous duplicate extension name")).try(); old.tools.loop((old_tool, t) { ext.tools.loop((new_tool, u) { (!t.name.eq(u.name)).ensure(ResourceError(message: "duplicate extension tool across manifests")).try(); }); }); });
+                total = total + ext.tools.len; (all.len < 32 && total <= 32).ensure(ResourceError(message: "project exceeds 32 extensions/tools")).try(); all.add(ext).try();
+            });
+        }); }); Ok(all)
+    }
+}
+
+valid_relative = (path: str) bool {
+    valid ::= !path.is_empty() && !path.starts_with("/") && !path.contains("\\") && !path.contains("\0");
+    path.split('/').loop((h, part) { (part.is_empty() || part.eq(".") || part.eq("..")).then(() { valid = false; }); }); valid
+}
+validate_schema = (tree :: Jsons, node: JsonId) Res<(), ResourceFault> {
+    tree.at(node).match({ Json.Obj(_) => true, _ => false }).ensure(ResourceError(message: "schema must be object")).try();
+    tree.field(node, "type").when_ok((kind) {
+        value = tree.text(kind).ok_or(ResourceError(message: "schema type must be string")).try();
+        (value.eq("object") || value.eq("array") || value.eq("string") || value.eq("number") || value.eq("integer") || value.eq("boolean") || value.eq("null")).ensure(ResourceError(message: "unknown schema type")).try();
+    });
+    tree.field(node, "description").when_ok((description) { tree.text(description).ok_or(ResourceError(message: "schema description must be string")).try(); });
+    tree.field(node, "properties").when_ok((properties) {
+        tree.at(properties).match({ Json.Obj(_) => true, _ => false }).ensure(ResourceError(message: "schema properties must be object")).try();
+        Range(0, tree.member_count(properties)).loop((h, i) { pair = tree.member(properties, i).ok_or(ResourceError(message: "schema property missing")).try(); validate_schema(tree, pair.value).try(); });
+    });
+    tree.field(node, "items").when_ok((items) { validate_schema(tree, items).try(); });
+    tree.field(node, "enum").when_ok((values) { tree.at(values).match({ Json.Arr(_) => true, _ => false }).ensure(ResourceError(message: "schema enum must be array")).try(); });
+    tree.field(node, "required").when_ok((required) {
+        tree.at(required).match({ Json.Arr(_) => true, _ => false }).ensure(ResourceError(message: "schema required must be array")).try();
+        Range(0, tree.count(required)).loop((h, i) { item = tree.item(required, i).ok_or(ResourceError(message: "schema required item missing")).try(); name = tree.text(item).ok_or(ResourceError(message: "schema required items must be strings")).try();
+            properties = tree.field(node, "properties").ok_or(ResourceError(message: "required schema properties missing")).try(); tree.field(properties, name).ok_or(ResourceError(message: "required name absent from properties")).try();
+        });
+    }); Ok(())
+}
+
+BundleFile = { path: str, content: str, executable: bool }
+Bundle = { name: str, version: str, files: Vec<BundleFile>, raw: str, digest: str }
+version_ok = (value: str) bool {
+    valid ::= value.len > 0 && value.len <= 64;
+    Range(0, value.len).loop((h, i) { c = value.index(i); (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '.' && c != '-').then(() { valid = false; }); }); valid
+}
+resource_path = (path: str, executable: bool) bool {
+    valid ::= false;
+    valid_relative(path).then(() {
+        path.starts_with("prompts/").then(() { leaf = path.slice(8, path.len); valid = !executable && leaf.ends_with(".md") && name_ok(leaf.slice(0, leaf.len - 3)); });
+        path.starts_with("themes/").then(() { leaf = path.slice(7, path.len); valid = !executable && leaf.ends_with(".json") && name_ok(leaf.slice(0, leaf.len - 5)); });
+        path.starts_with("extensions/").then(() { leaf = path.slice(11, path.len); valid = !executable && leaf.ends_with(".json") && name_ok(leaf.slice(0, leaf.len - 5)); });
+        path.starts_with("extensions/bin/").then(() { valid = name_ok(path.slice(15, path.len)); });
+        (path.starts_with("skills/") && path.ends_with("/SKILL.md") && path.len > 16).then(() { valid = !executable && name_ok(path.slice(7, path.len - 9)); });
+    }); valid
+}
+validate_skill = (name: str, raw: str) Res<(), ResourceFault> {
+    raw.starts_with("---\n").ensure(ResourceError(message: "skill requires frontmatter")).try();
+    declared ::= ""; description ::= ""; closed ::= false; first ::= true;
+    raw.split('\n').loop((h, line) {
+        first.then(() { first = false; h.next(); });
+        value = line.trim().value_or(""); value.eq("---").then(() { closed = true; h.break(); });
+        value.split_once(':').when_ok((pair) {
+            key = pair.before.trim().value_or(""); text ::= pair.after.trim().value_or("");
+            (text.len >= 2 && ((text.starts_with("\"") && text.ends_with("\"")) || (text.starts_with("'") && text.ends_with("'")))).then(() { text = text.slice(1, text.len - 1); });
+            key.eq("name").then(() { declared = text; }); key.eq("description").then(() { description = text; });
+            key.eq("disable-model-invocation").then(() { (text.eq("true") || text.eq("false")).ensure(ResourceError(message: "invalid skill invocation flag")).try(); });
+        });
+    });
+    (closed && declared.eq(name) && !description.is_empty() && !description.eq("|") && !description.eq(">")).ensure(ResourceError(message: "skill requires matching name and scalar description")).try(); Ok(())
+}
+zg_proc_resource_publish = (from: str, to: str) i32
+
+parse_bundle = (self: Resources, raw: str, pin: str) Res<Bundle, ResourceFault> {
+    (pin.len == 64).ensure(ResourceError(message: "SHA-256 pin must be 64 hex digits")).try();
+    normalized ::= self.a.String().try();
+    Range(0, pin.len).loop((h, i) { value = hex(pin.index(i)).ok_or(ResourceError(message: "invalid SHA-256 hex pin")).try(); normalized.add("0123456789abcdef".index(value)).try(); });
+    digest = sha256(self.a, raw).try(); digest.eq(normalized.view()).ensure(ResourceError(message: "SHA-256 pin mismatch")).try();
+    tree ::= self.a.Jsons(); root = read(self.a, tree, raw).try();
+    (tree.whole_or(root, "schema_version", 0) == 1).ensure(ResourceError(message: "bundle schema_version must be 1")).try();
+    name = tree.required(root, "name").try(); name_ok(name).ensure(ResourceError(message: "invalid package name")).try();
+    version = tree.required(root, "version").try(); version_ok(version).ensure(ResourceError(message: "invalid package version")).try();
+    items = tree.array(root, "files").try(); (tree.count(items) <= 64).ensure(ResourceError(message: "package exceeds 64 files")).try();
+    files ::= self.a.Vec<BundleFile>();
+    Range(0, tree.count(items)).loop((h, i) {
+        item = tree.item(items, i).ok_or(ResourceError(message: "bundle file missing")).try(); path = tree.required(item, "path").try(); content = tree.required(item, "content").try();
+        executable ::= false;
+        tree.field(item, "executable").when_ok((flag) { executable = tree.at(flag).match({ Json.Bool(value) => Ok(value), _ => Err(ResourceError(message: "executable must be boolean")) }).try(); });
+        resource_path(path, executable).ensure(ResourceError(message: "unsupported or unsafe package path")).try();
+        (content.len <= 1048576 && utf8(content)).ensure(ResourceError(message: "package file exceeds UTF-8 size limit")).try();
+        files.loop((each, old) { (!old.path.eq(path)).ensure(ResourceError(message: "duplicate package path")).try(); });
+        path.starts_with("themes/").then(() { parse_theme(self.a, path.slice(7, path.len - 5), content).try(); });
+        (path.starts_with("extensions/") && !path.starts_with("extensions/bin/")).then(() { self.parse_extension(content, path.slice(11, path.len - 5), "", false).try(); });
+        path.starts_with("skills/").then(() { validate_skill(path.slice(7, path.len - 9), content).try(); });
+        (path.starts_with("prompts/") && content.starts_with("---\n")).then(() { content.slice(4, content.len).contains("\n---").ensure(ResourceError(message: "unterminated prompt frontmatter")).try(); });
+        files.add(BundleFile(path: path, content: content, executable: executable)).try();
+    });
+    Ok(Bundle(name: name, version: version, files: files, raw: raw, digest: digest))
+}
+
+package_lock = (self: Resources, root: str) Res<str, ResourceFault> {
+    path = join_path(self.a, root, ".lock").try(); self.no_link(path.view()).try(); Ok(path.view())
+}
+write_private = (self: Resources, root: str, relative: str, content: str, executable: bool) Res<(), ResourceFault> {
+    path = join_path(self.a, root, relative).try();
+    partial ::= root; pieces ::= self.a.Vec<str>(); relative.split('/').loop((h, piece) { pieces.add(piece).try(); });
+    Range(0, pieces.len - 1).loop((h, i) { partial = join_path(self.a, partial, pieces.require(i).try()).try().view(); self.private_dir(partial).try(); });
+    self.env.fs.write(path.view(), content).try(); self.command(["chmod", executable.match({ true => "700", false => "600" }), "--", path.view()]).try(); Ok(())
+}
+stage_package = (self: Resources, stage: str, final: str, bundle: Bundle) Res<(), ResourceFault> {
+    bundle.files.loop((h, file) { self.write_private(stage, file.path, file.content, file.executable).try(); });
+    self.write_private(stage, ".bundle.json", bundle.raw, false).try(); self.write_private(stage, ".sha256", bundle.digest, false).try();
+    bundle.files.loop((h, file) {
+        (file.path.starts_with("extensions/") && !file.path.starts_with("extensions/bin/")).then(() {
+            directory = join_path(self.a, stage, "extensions").try(); self.parse_extension(file.content, file.path.slice(11, file.path.len - 5), directory.view(), true).try();
+        });
+    });
+    (zg_proc_resource_publish(stage, final) == 0).ensure(ResourceError(message: "atomic package publication failed; existing install is never overwritten")).try(); Ok(())
+}
+package_install* = (self: Resources, path: str, pin: str) Res<(), ResourceFault> {
+    raw = self.bounded(path, 8388608).try(); bundle = self.parse_bundle(raw, pin).try();
+    root = self.packages(true).try(); guard = self.env.fs.lock(self.package_lock(root).try()).try();
+    final = join_path(self.a, root, bundle.name).try(); self.no_link(final.view()).try();
+    (!self.env.fs.exists(final.view())).ensure(ResourceError(message: "package already installed; remove explicitly before replacing")).try();
+    template = join_path(self.a, root, ".stage.XXXXXXXX").try(); stage = self.command(["mktemp", "-d", "--", template.view()]).try(); stage_path = stage.view().trim().value_or("");
+    result = self.stage_package(stage_path, final.view(), bundle);
+    self.command(["rm", "-rf", "--", stage_path]).try(); result.try();
+    self.env.out.println("installed {} {} {}", bundle.name, bundle.version, bundle.digest).try(); Ok(())
+}
+load_package = (self: Resources, directory: str, expected: str) Res<Bundle, ResourceFault> {
+    self.no_link(directory).try();
+    metadata = join_path(self.a, directory, ".bundle.json").try(); pinfile = join_path(self.a, directory, ".sha256").try();
+    bundle = self.parse_bundle(self.bounded(metadata.view(), 8388608).try(), self.bounded(pinfile.view(), 64).try()).try();
+    bundle.name.eq(expected).ensure(ResourceError(message: "package metadata name mismatch")).try(); Ok(bundle)
+}
+package_list* = (self: Resources) Res<(), ResourceFault> {
+    root = self.packages(false).try(); names = self.sorted_dirs(root).try();
+    names.loop((h, name) { path = join_path(self.a, root, name).try(); bundle = self.load_package(path.view(), name).try(); self.env.out.println("{} {} {}", bundle.name, bundle.version, bundle.digest).try(); }); Ok(())
+}
+verify_package = (self: Resources, directory: str, bundle: Bundle) Res<(), ResourceFault> {
+    expected ::= self.a.Vec<str>(); expected.add(".bundle.json").try(); expected.add(".sha256").try();
+    bundle.files.loop((h, file) {
+        path = join_path(self.a, directory, file.path).try();
+        partial ::= directory; file.path.split('/').loop((scan, part) { partial = join_path(self.a, partial, part).try().view(); self.no_link(partial).try(); });
+        self.bounded(path.view(), 1048576).try().eq(file.content).ensure(ResourceError(message: "installed package file modified; refusing removal")).try();
+        argv ::= self.a.Vec<str>(); argv.add("test").try(); argv.add("-x").try(); argv.add(path.view()).try(); result = self.env.proc.run_argv(self.a, "", argv).try();
+        ((result.code == 0) == file.executable).ensure(ResourceError(message: "installed package executable mode changed")).try();
+        mode = self.command(["stat", "-c", "%a", "--", path.view()]).try(); mode.view().trim().value_or("").eq(file.executable.match({ true => "700", false => "600" })).ensure(ResourceError(message: "installed package permissions changed")).try();
+        expected.add(file.path).try();
+    });
+    listing = self.command(["find", directory, "-mindepth", "1", "-printf", "%y %P\n"]).try();
+    listing.view().split('\n').loop((h, line) { (!line.is_empty()).then(() {
+        (line.len > 2 && (line.starts_with("f ") || line.starts_with("d "))).ensure(ResourceError(message: "package contains symlink or special file")).try();
+        relative = line.slice(2, line.len); allowed ::= false;
+        expected.loop((scan, path) {
+            line.starts_with("f ").match({ true => path.eq(relative).then(() { allowed = true; }), false => { prefix = self.a.String("{}/", relative).try(); path.starts_with(prefix.view()).then(() { allowed = true; }); } });
+        }); allowed.ensure(ResourceError(message: "package contains unexpected content; refusing removal")).try();
+    }); }); Ok(())
+}
+package_remove* = (self: Resources, name: str) Res<(), ResourceFault> {
+    name_ok(name).ensure(ResourceError(message: "invalid package name")).try(); root = self.packages(false).try();
+    guard = self.env.fs.lock(self.package_lock(root).try()).try(); path = join_path(self.a, root, name).try();
+    bundle = self.load_package(path.view(), name).try(); self.verify_package(path.view(), bundle).try();
+    template = join_path(self.a, root, ".remove.XXXXXXXX").try(); tomb = self.command(["mktemp", "-d", "--", template.view()]).try(); tomb_path = tomb.view().trim().value_or("");
+    self.command(["rmdir", "--", tomb_path]).try();
+    (zg_proc_resource_publish(path.view(), tomb_path) == 0).ensure(ResourceError(message: "atomic package removal failed")).try();
+    self.command(["rm", "-rf", "--", tomb_path]).try(); self.env.out.println("removed {}", name).try(); Ok(())
+}
+
+ExtensionHooks* = {
+    resources*: Resources,
+    extensions* :: Vec<Extension>,
+    failed: Ptr<bool>,
+
+    create* = (resources: Resources) Res<ExtensionHooks, ResourceFault> {
+        failed = resources.a.create<bool>().try(); failed.write(0, false);
+        Ok(ExtensionHooks(resources: resources, extensions: resources.extensions().try(), failed: failed))
+    }
+    has_failed* = (self: @Self) bool { self.failed.read(0) }
+    invoke = (self: @Self, extension: Extension, verb: str, name: str, input: str, cleanup: bool) Res<ProcOutput, ResourceFault> {
+        argv ::= self.resources.a.Vec<str>(); extension.command.loop((h, arg) { argv.add(arg).try(); }); argv.add(verb).try();
+        (!name.is_empty()).then(() { argv.add(name).try(); });
+        result = self.resources.env.proc.resource_run(self.resources.a, self.resources.cwd, argv, input, extension.directory, cleanup).try();
+        (!result.err.is_empty()).then(() { self.resources.env.out.errorln("[extension {}] {}", extension.name, result.err.view()).try(); });
+        Ok(result)
+    }
+    report = (self: @Self, extension: Extension, verb: str, result: ProcOutput) Res<(), ResourceFault> {
+        (!result.out.is_empty()).then(() { self.resources.env.out.errorln("[extension {} {}] {}", extension.name, verb, result.out.view()).try(); });
+        (result.code != 0).then(() { self.resources.env.out.errorln("[extension {} {}] failed exit {} (timeout=124, output limit=125, cancellation=130)", extension.name, verb, result.code).try(); });
+        (result.code == 0).ensure(ResourceError(message: self.resources.a.String("extension {} {} failed (exit {}, timeout=124, output limit=125, cancellation=130)", extension.name, verb, result.code).try().view())).try(); Ok(())
+    }
+    initialize* = (self :: @Self) Res<(), ResourceFault> {
+        self.failed.write(0, false);
+        Range(0, self.extensions.len).loop((h, i) { ext ::= self.extensions.require(i).try(); ext.initialized = false; self.extensions.set(i, ext); });
+        Range(0, self.extensions.len).loop((h, i) {
+            ext ::= self.extensions.require(i).try(); result = self.invoke(ext, "init", "", "", false).try(); self.report(ext, "init", result).try();
+            ext.initialized = true; self.extensions.set(i, ext);
+        }); Ok(())
+    }
+    emit* = (self: @Self, event: str, json: str) () {
+        self.extensions.loop((h, ext) {
+            ext.initialized.then(() { subscribed ::= false; ext.events.loop((scan, name) { name.eq(event).then(() { subscribed = true; }); });
+                subscribed.then(() {
+                    result = self.invoke(ext, "event", event, json, event.eq("tool_end") || event.eq("turn_end"));
+                    checked = result.match({ Ok(output) => (output.code == 130).match({ true => Ok(()), false => self.report(ext, event, output) }), Err(error) => Err(error) });
+                    checked.match({ Ok(_) => (), Err(_) => { self.failed.write(0, true); self.resources.env.out.errorln("[extension {}] {} hook failed", ext.name, event).ignore(); } });
+                });
+            });
+        });
+    }
+    shutdown* = (self :: @Self) Res<(), ResourceFault> {
+        bad ::= false;
+        Range(0, self.extensions.len).loop((h, i) { ext ::= self.extensions.require(i).try(); ext.initialized.then(() {
+            result = self.invoke(ext, "shutdown", "", "", true);
+            checked = result.match({ Ok(output) => self.report(ext, "shutdown", output), Err(error) => Err(error) });
+            checked.match({ Ok(_) => (), Err(_) => { bad = true; self.resources.env.out.errorln("[extension {}] shutdown failed", ext.name).ignore(); } });
+            ext.initialized = false; self.extensions.set(i, ext);
+        }); });
+        (!bad).ensure(ResourceError(message: "extension cleanup failed")).try(); Ok(())
+    }
+    dispatch* = (self: @Self, name: str, arguments: str) Res<Res<String>, ResourceFault> {
+        answer: Res<String> = None;
+        self.extensions.loop((h, ext) { ext.tools.loop((scan, tool) { tool.name.eq(name).then(() {
+            result = self.invoke(ext, "tool", name, arguments, false).try();
+            (result.code != 0 && result.code != 130).then(() { self.failed.write(0, true); });
+            answer = Ok((result.code == 0).match({ true => result.out, false => self.resources.a.String("extension tool {} failed (exit {}): {}", name, result.code, result.out.view()).try() }));
+            h.break();
+        }); }); }); Ok(answer)
+    }
+}

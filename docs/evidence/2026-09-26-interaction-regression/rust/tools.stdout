@@ -1,0 +1,10 @@
+All four actions completed in order:
+
+1. **read** — `seed.txt` contained `ALPHA`
+2. **write** — created `result.txt` with `ALPHA\n`
+3. **edit** — replaced `ALPHA` → `BETA` in `result.txt`
+4. **bash** — ran the exact command; it verified the line and printed `BETA` / `SHELL_OK`
+
+Fixture identifier noted: MEMORY_6c8665c2091744ec
+
+DONE

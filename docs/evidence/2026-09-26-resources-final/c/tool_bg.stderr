@@ -1,0 +1,4 @@
+extension fixture tool failed (leader exited with live descendants, status 0)
+EXT_TOOL_OK {"value":"BG_VALUE_744003539e0a"}
+
+· fixture_echo({"value":"BG_VALUE_744003539e0a"}) -> 124 bytes

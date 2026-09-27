@@ -1,0 +1,47 @@
+{"type":"turn_start","seq":1,"request_id":"cli","text":"","output":""}
+{"type":"tool_start","seq":2,"request_id":"cli","text":"","tool_call_id":"call_6xtrlNKnXEeTLiqa7NdlwCAP","name":"fixture_echo","arguments":"{\"value\":\"FAIL_VALUE_69b2d8d905d8\"}","output":""}
+{"type":"tool_end","seq":3,"request_id":"cli","text":"","tool_call_id":"call_6xtrlNKnXEeTLiqa7NdlwCAP","name":"fixture_echo","output":"extension tool error: extension fixture [tool fixture_echo]: exit status 19\n"}
+{"type":"text_delta","seq":4,"request_id":"cli","text":"There","output":""}
+{"type":"text_delta","seq":5,"request_id":"cli","text":" was","output":""}
+{"type":"text_delta","seq":6,"request_id":"cli","text":" an","output":""}
+{"type":"text_delta","seq":7,"request_id":"cli","text":" error","output":""}
+{"type":"text_delta","seq":8,"request_id":"cli","text":" when","output":""}
+{"type":"text_delta","seq":9,"request_id":"cli","text":" calling","output":""}
+{"type":"text_delta","seq":10,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":11,"request_id":"cli","text":" fixture","output":""}
+{"type":"text_delta","seq":12,"request_id":"cli","text":"_echo","output":""}
+{"type":"text_delta","seq":13,"request_id":"cli","text":" tool","output":""}
+{"type":"text_delta","seq":14,"request_id":"cli","text":":","output":""}
+{"type":"text_delta","seq":15,"request_id":"cli","text":" \"","output":""}
+{"type":"text_delta","seq":16,"request_id":"cli","text":"exit","output":""}
+{"type":"text_delta","seq":17,"request_id":"cli","text":" status","output":""}
+{"type":"text_delta","seq":18,"request_id":"cli","text":" ","output":""}
+{"type":"text_delta","seq":19,"request_id":"cli","text":"19","output":""}
+{"type":"text_delta","seq":20,"request_id":"cli","text":"\".","output":""}
+{"type":"text_delta","seq":21,"request_id":"cli","text":" This","output":""}
+{"type":"text_delta","seq":22,"request_id":"cli","text":" indicates","output":""}
+{"type":"text_delta","seq":23,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":24,"request_id":"cli","text":" tool","output":""}
+{"type":"text_delta","seq":25,"request_id":"cli","text":" failed","output":""}
+{"type":"text_delta","seq":26,"request_id":"cli","text":" to","output":""}
+{"type":"text_delta","seq":27,"request_id":"cli","text":" execute","output":""}
+{"type":"text_delta","seq":28,"request_id":"cli","text":" successfully","output":""}
+{"type":"text_delta","seq":29,"request_id":"cli","text":".","output":""}
+{"type":"text_delta","seq":30,"request_id":"cli","text":" If","output":""}
+{"type":"text_delta","seq":31,"request_id":"cli","text":" you","output":""}
+{"type":"text_delta","seq":32,"request_id":"cli","text":" want","output":""}
+{"type":"text_delta","seq":33,"request_id":"cli","text":",","output":""}
+{"type":"text_delta","seq":34,"request_id":"cli","text":" I","output":""}
+{"type":"text_delta","seq":35,"request_id":"cli","text":" can","output":""}
+{"type":"text_delta","seq":36,"request_id":"cli","text":" try","output":""}
+{"type":"text_delta","seq":37,"request_id":"cli","text":" something","output":""}
+{"type":"text_delta","seq":38,"request_id":"cli","text":" else","output":""}
+{"type":"text_delta","seq":39,"request_id":"cli","text":" or","output":""}
+{"type":"text_delta","seq":40,"request_id":"cli","text":" provide","output":""}
+{"type":"text_delta","seq":41,"request_id":"cli","text":" more","output":""}
+{"type":"text_delta","seq":42,"request_id":"cli","text":" information","output":""}
+{"type":"text_delta","seq":43,"request_id":"cli","text":" about","output":""}
+{"type":"text_delta","seq":44,"request_id":"cli","text":" this","output":""}
+{"type":"text_delta","seq":45,"request_id":"cli","text":" error","output":""}
+{"type":"text_delta","seq":46,"request_id":"cli","text":".","output":""}
+{"type":"turn_end","seq":47,"request_id":"cli","text":"There was an error when calling the fixture_echo tool: \"exit status 19\". This indicates the tool failed to execute successfully. If you want, I can try something else or provide more information about this error.","output":"","status":"completed"}

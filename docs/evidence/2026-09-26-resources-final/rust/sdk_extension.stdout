@@ -1,0 +1,7 @@
+{"request_id":"sdk-host","seq":1,"type":"turn_start"}
+{"arguments":"{\"value\":\"SDK_VALUE_c9206085b073\"}","name":"fixture_echo","request_id":"sdk-host","seq":2,"tool_call_id":"call_j56xqdnHPMNH3Dlq3jJYFfPx","type":"tool_start"}
+{"name":"fixture_echo","output":"EXT_TOOL_OK {\"value\":\"SDK_VALUE_c9206085b073\"}\n","request_id":"sdk-host","seq":3,"tool_call_id":"call_j56xqdnHPMNH3Dlq3jJYFfPx","type":"tool_end"}
+{"request_id":"sdk-host","seq":4,"text":"SDK","type":"text_delta"}
+{"request_id":"sdk-host","seq":5,"text":"_EXTENSION","type":"text_delta"}
+{"request_id":"sdk-host","seq":6,"text":"_DONE","type":"text_delta"}
+{"request_id":"sdk-host","seq":7,"status":"completed","text":"SDK_EXTENSION_DONE","type":"turn_end"}

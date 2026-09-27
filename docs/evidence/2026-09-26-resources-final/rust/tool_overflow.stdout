@@ -1,0 +1,82 @@
+{"request_id":"cli","seq":1,"type":"turn_start"}
+{"arguments":"{\"value\":\"OVERFLOW_VALUE_c9206085b073\"}","name":"fixture_echo","request_id":"cli","seq":2,"tool_call_id":"call_zjiDFhmaA85kZID0mbRYDHoN","type":"tool_start"}
+{"name":"fixture_echo","output":"error: extension output exceeds 1 MiB","request_id":"cli","seq":3,"tool_call_id":"call_zjiDFhmaA85kZID0mbRYDHoN","type":"tool_end"}
+{"request_id":"cli","seq":4,"text":"The","type":"text_delta"}
+{"request_id":"cli","seq":5,"text":" attempt","type":"text_delta"}
+{"request_id":"cli","seq":6,"text":" to","type":"text_delta"}
+{"request_id":"cli","seq":7,"text":" call","type":"text_delta"}
+{"request_id":"cli","seq":8,"text":" fixture","type":"text_delta"}
+{"request_id":"cli","seq":9,"text":"_echo","type":"text_delta"}
+{"request_id":"cli","seq":10,"text":" with","type":"text_delta"}
+{"request_id":"cli","seq":11,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":12,"text":" value","type":"text_delta"}
+{"request_id":"cli","seq":13,"text":" \"","type":"text_delta"}
+{"request_id":"cli","seq":14,"text":"OVER","type":"text_delta"}
+{"request_id":"cli","seq":15,"text":"FLOW","type":"text_delta"}
+{"request_id":"cli","seq":16,"text":"_VALUE","type":"text_delta"}
+{"request_id":"cli","seq":17,"text":"_c","type":"text_delta"}
+{"request_id":"cli","seq":18,"text":"920","type":"text_delta"}
+{"request_id":"cli","seq":19,"text":"608","type":"text_delta"}
+{"request_id":"cli","seq":20,"text":"5","type":"text_delta"}
+{"request_id":"cli","seq":21,"text":"b","type":"text_delta"}
+{"request_id":"cli","seq":22,"text":"073","type":"text_delta"}
+{"request_id":"cli","seq":23,"text":"\"","type":"text_delta"}
+{"request_id":"cli","seq":24,"text":" resulted","type":"text_delta"}
+{"request_id":"cli","seq":25,"text":" in","type":"text_delta"}
+{"request_id":"cli","seq":26,"text":" an","type":"text_delta"}
+{"request_id":"cli","seq":27,"text":" error","type":"text_delta"}
+{"request_id":"cli","seq":28,"text":" because","type":"text_delta"}
+{"request_id":"cli","seq":29,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":30,"text":" extension","type":"text_delta"}
+{"request_id":"cli","seq":31,"text":" output","type":"text_delta"}
+{"request_id":"cli","seq":32,"text":" exceeded","type":"text_delta"}
+{"request_id":"cli","seq":33,"text":" ","type":"text_delta"}
+{"request_id":"cli","seq":34,"text":"1","type":"text_delta"}
+{"request_id":"cli","seq":35,"text":" Mi","type":"text_delta"}
+{"request_id":"cli","seq":36,"text":"B","type":"text_delta"}
+{"request_id":"cli","seq":37,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":38,"text":" This","type":"text_delta"}
+{"request_id":"cli","seq":39,"text":" means","type":"text_delta"}
+{"request_id":"cli","seq":40,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":41,"text":" output","type":"text_delta"}
+{"request_id":"cli","seq":42,"text":" generated","type":"text_delta"}
+{"request_id":"cli","seq":43,"text":" was","type":"text_delta"}
+{"request_id":"cli","seq":44,"text":" too","type":"text_delta"}
+{"request_id":"cli","seq":45,"text":" large","type":"text_delta"}
+{"request_id":"cli","seq":46,"text":" for","type":"text_delta"}
+{"request_id":"cli","seq":47,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":48,"text":" system","type":"text_delta"}
+{"request_id":"cli","seq":49,"text":" to","type":"text_delta"}
+{"request_id":"cli","seq":50,"text":" handle","type":"text_delta"}
+{"request_id":"cli","seq":51,"text":" in","type":"text_delta"}
+{"request_id":"cli","seq":52,"text":" a","type":"text_delta"}
+{"request_id":"cli","seq":53,"text":" single","type":"text_delta"}
+{"request_id":"cli","seq":54,"text":" response","type":"text_delta"}
+{"request_id":"cli","seq":55,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":56,"text":" If","type":"text_delta"}
+{"request_id":"cli","seq":57,"text":" you","type":"text_delta"}
+{"request_id":"cli","seq":58,"text":" want","type":"text_delta"}
+{"request_id":"cli","seq":59,"text":",","type":"text_delta"}
+{"request_id":"cli","seq":60,"text":" I","type":"text_delta"}
+{"request_id":"cli","seq":61,"text":" can","type":"text_delta"}
+{"request_id":"cli","seq":62,"text":" try","type":"text_delta"}
+{"request_id":"cli","seq":63,"text":" to","type":"text_delta"}
+{"request_id":"cli","seq":64,"text":" narrow","type":"text_delta"}
+{"request_id":"cli","seq":65,"text":" down","type":"text_delta"}
+{"request_id":"cli","seq":66,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":67,"text":" response","type":"text_delta"}
+{"request_id":"cli","seq":68,"text":" or","type":"text_delta"}
+{"request_id":"cli","seq":69,"text":" handle","type":"text_delta"}
+{"request_id":"cli","seq":70,"text":" it","type":"text_delta"}
+{"request_id":"cli","seq":71,"text":" differently","type":"text_delta"}
+{"request_id":"cli","seq":72,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":73,"text":" Let","type":"text_delta"}
+{"request_id":"cli","seq":74,"text":" me","type":"text_delta"}
+{"request_id":"cli","seq":75,"text":" know","type":"text_delta"}
+{"request_id":"cli","seq":76,"text":" how","type":"text_delta"}
+{"request_id":"cli","seq":77,"text":" you'd","type":"text_delta"}
+{"request_id":"cli","seq":78,"text":" like","type":"text_delta"}
+{"request_id":"cli","seq":79,"text":" to","type":"text_delta"}
+{"request_id":"cli","seq":80,"text":" proceed","type":"text_delta"}
+{"request_id":"cli","seq":81,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":82,"status":"completed","text":"The attempt to call fixture_echo with the value \"OVERFLOW_VALUE_c9206085b073\" resulted in an error because the extension output exceeded 1 MiB. This means the output generated was too large for the system to handle in a single response. If you want, I can try to narrow down the response or handle it differently. Let me know how you'd like to proceed.","type":"turn_end"}

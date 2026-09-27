@@ -1,0 +1,12 @@
+{
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-go/build/sdk-host",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-automation-confirmation/go/work",
+    "openai/gpt-4.1-mini",
+    "Use the write tool to create sdk-result.txt containing exactly SDK_OK_ec6d114bd07c. Then reply exactly SDK_OK_ec6d114bd07c. Do not use bash."
+  ],
+  "exit": 0,
+  "failure": null,
+  "parse_errors": [],
+  "stdin_open_at_exit": false
+}

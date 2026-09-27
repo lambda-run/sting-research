@@ -1,0 +1,380 @@
+{
+  "agent": "rust",
+  "model": "stealth/space-bunny-alpha",
+  "artifact_sha256": "156a86b35e23b9999cdfffad02566b6f295290b9321d71ac76a5f2e62006c721",
+  "artifact_bytes": 2458160,
+  "checks": {
+    "four_tools": true,
+    "session_format": true,
+    "session_permissions": true,
+    "ancestor_instructions": true,
+    "resume_memory": true,
+    "history_grows": true,
+    "disable_instructions": true,
+    "interactive_history": true,
+    "model_switch": true,
+    "export": true,
+    "export_resume_model": true,
+    "multiline_input": true,
+    "visible_text_stream": true,
+    "visible_shell_stream": true,
+    "refuse_existing": true,
+    "refuse_invalid": true,
+    "refuse_malformed_json": true,
+    "refuse_tool_pair": true,
+    "refuse_cwd_mismatch": true,
+    "refuse_concurrent_writer": true,
+    "skill_catalog_lazy": true,
+    "skill_on_demand": true,
+    "manual_skill": true,
+    "template_arguments": true,
+    "missing_skill": true,
+    "missing_template": true,
+    "branch_prefix": true,
+    "history_indices": true,
+    "branch_no_overwrite": true,
+    "branch_reject_user_boundary": true,
+    "branch_independent_continuation": true,
+    "summary_seed": true,
+    "semantic_summary": true,
+    "summary_preserves_history": true,
+    "summary_resume_recall": true,
+    "summary_invalid_metadata": true,
+    "missing_summary_pair": true,
+    "null_summary": true,
+    "summary_branch_reset": true,
+    "unchanged_artifact": true,
+    "real_provider_success": true,
+    "no_timeouts": true
+  },
+  "invocations": [
+    {
+      "stage": "tools",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 5.000045747030526,
+      "observed_monotonic": {
+        "stderr_first": 306092.659200318,
+        "stdout_first": 306096.703585839
+      }
+    },
+    {
+      "stage": "resume",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 1.0967922309646383,
+      "observed_monotonic": {
+        "stdout_first": 306097.800756096
+      }
+    },
+    {
+      "stage": "no_context",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.9598613569978625,
+      "observed_monotonic": {
+        "stdout_first": 306098.76248627
+      }
+    },
+    {
+      "stage": "interactive",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 1.5110756820067763,
+      "observed_monotonic": {
+        "stdout_first": 306099.538776123,
+        "stderr_first": 306099.570224171
+      }
+    },
+    {
+      "stage": "resume_export",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.6694144090288319,
+      "observed_monotonic": {
+        "stdout_first": 306100.941447092
+      }
+    },
+    {
+      "stage": "multiline",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.8346272010239772,
+      "observed_monotonic": {
+        "stdout_first": 306101.687129291
+      }
+    },
+    {
+      "stage": "live_text",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 16.88558434601873,
+      "observed_monotonic": {
+        "stdout_first": 306102.44837743,
+        "numbered_payload_first": 306102.44837743
+      }
+    },
+    {
+      "stage": "live_shell",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 5.2363139989902265,
+      "observed_monotonic": {
+        "stdout_first": 306119.658630398,
+        "PROGRESS_BEGIN": 306119.86762782,
+        "PROGRESS_END": 306122.861855264,
+        "stderr_first": 306122.861900324
+      }
+    },
+    {
+      "stage": "refuse_existing",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0015586980152875185,
+      "observed_monotonic": {
+        "stderr_first": 306123.903620506
+      }
+    },
+    {
+      "stage": "refuse_invalid",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.001372390950564295,
+      "observed_monotonic": {
+        "stderr_first": 306123.905141656
+      }
+    },
+    {
+      "stage": "refuse_malformed_json",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0013728089979849756,
+      "observed_monotonic": {
+        "stderr_first": 306123.906662265
+      }
+    },
+    {
+      "stage": "refuse_tool_pair",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0014496890362352133,
+      "observed_monotonic": {
+        "stderr_first": 306123.908330883
+      }
+    },
+    {
+      "stage": "refuse_cwd_mismatch",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0015139500028453767,
+      "observed_monotonic": {
+        "stderr_first": 306123.909876873
+      }
+    },
+    {
+      "stage": "refuse_concurrent_writer",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0013730400241911411,
+      "observed_monotonic": {
+        "stderr_first": 306123.911364842
+      }
+    },
+    {
+      "stage": "skill_load",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.770242122001946,
+      "observed_monotonic": {
+        "stdout_first": 306124.676927157
+      }
+    },
+    {
+      "stage": "manual_skill",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.820167189987842,
+      "observed_monotonic": {
+        "stdout_first": 306125.496848179
+      }
+    },
+    {
+      "stage": "template",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.8176814769976772,
+      "observed_monotonic": {
+        "stdout_first": 306126.31540434
+      }
+    },
+    {
+      "stage": "missing_skill",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.001739177037961781,
+      "observed_monotonic": {
+        "stderr_first": 306126.321485387
+      }
+    },
+    {
+      "stage": "missing_template",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.001561870041768998,
+      "observed_monotonic": {
+        "stderr_first": 306126.323125865
+      }
+    },
+    {
+      "stage": "branch_create",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.005259932018816471,
+      "observed_monotonic": {
+        "stderr_first": 306126.325034612
+      }
+    },
+    {
+      "stage": "branch_existing",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.001995975966565311,
+      "observed_monotonic": {
+        "stderr_first": 306126.330724371
+      }
+    },
+    {
+      "stage": "branch_invalid",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.001737037964630872,
+      "observed_monotonic": {
+        "stderr_first": 306126.332574328
+      }
+    },
+    {
+      "stage": "branch_continue",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.6772117789951153,
+      "observed_monotonic": {
+        "stdout_first": 306127.004304816
+      }
+    },
+    {
+      "stage": "summary_seed",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 1.0859923390089534,
+      "observed_monotonic": {
+        "stdout_first": 306128.094276478
+      }
+    },
+    {
+      "stage": "summary_recent",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 1.534908864996396,
+      "observed_monotonic": {
+        "stdout_first": 306128.739728723
+      }
+    },
+    {
+      "stage": "compact",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 1.6786189270205796,
+      "observed_monotonic": {
+        "stderr_first": 306131.309561058
+      }
+    },
+    {
+      "stage": "summary_resume",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.9669236610061489,
+      "observed_monotonic": {
+        "stdout_first": 306132.274278883
+      }
+    },
+    {
+      "stage": "summary_invalid_metadata",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0017515570507384837,
+      "observed_monotonic": {
+        "stderr_first": 306132.27896334
+      }
+    },
+    {
+      "stage": "missing_summary_pair",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0014991490170359612,
+      "observed_monotonic": {
+        "stderr_first": 306132.280830147
+      }
+    },
+    {
+      "stage": "null_summary",
+      "exit": 1,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0014447110006585717,
+      "observed_monotonic": {
+        "stderr_first": 306132.282647884
+      }
+    },
+    {
+      "stage": "summary_branch",
+      "exit": 0,
+      "timeout": false,
+      "relay_idle": true,
+      "seconds": 0.0036470949999056756,
+      "observed_monotonic": {
+        "stderr_first": 306132.286271568
+      }
+    }
+  ],
+  "requests": 23,
+  "cost": 0.0020824,
+  "harness_sha256": "c6af64aefb04c8300662d2742a0371a07f9a3e8a7441b5ba11c8c72194430a61",
+  "source_sha256": {
+    "bench/agent-rs/src/session.rs": "fc584eb2eae12a994c88d03072124153a4b7307bcc87055637de9164e7a8820c",
+    "bench/agent-rs/src/control.rs": "71d5d14f4459eb83318a714e0e2841fbc6959a71a2b62120cd869848ea69b668",
+    "bench/agent-rs/src/async_http.rs": "92af119190a73293968db51424388b4debbd93320e6811273bcf515f468b10e0",
+    "bench/agent-rs/src/main.rs": "b536c8e223d6a804d38d076d7dc8787191b507e36ec15f721485516738cd7efa",
+    "bench/agent-rs/src/resources.rs": "4f1763a561bb863ed4bcf476b5c58de1baf2046c04b5ec516522ce6e708ebe51"
+  },
+  "extended": true,
+  "scope": "Native feature acceptance, not complete Pi parity or a runtime ranking."
+}

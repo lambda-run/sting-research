@@ -1,0 +1,10 @@
+All four tools used as specified:
+
+- **read**: `seed.txt` → "ALPHA"
+- **write**: created `result.txt` with "ALPHA\n"
+- **edit**: replaced ALPHA → BETA in `result.txt`
+- **bash**: ran the exact JSON command; grep matched and printed `BETA` / `SHELL_OK`
+
+Fixture identifier noted: MEMORY_6ac5de143d05fa65
+
+DONE

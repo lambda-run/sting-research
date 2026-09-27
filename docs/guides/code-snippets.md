@@ -1,4 +1,8 @@
 # The edit tool, eight ways
+
+Historical source excerpts, not a current ranking. Upstream Pi was not included;
+the [current report](../report.html#rankings) compares all eleven agents.
+
 One function (F6: replace exactly one occurrence) across all languages — a fair dev-UX comparison since correctness is identical.
 
 ### Go
@@ -228,4 +232,3 @@ edit_file(Cwd, Path, Old, New) ->
         end
     end).
 ```
-

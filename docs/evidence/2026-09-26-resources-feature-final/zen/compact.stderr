@@ -1,0 +1,3 @@
+[transport] http/1.1
+
+[compact] summarized messages 1..2; full transcript retained

@@ -1,0 +1,185 @@
+[
+  {
+    "agent": "go",
+    "model": "stealth/space-bunny-alpha",
+    "artifact_sha256": "06034908fcc032c1301220006f2fc3f56ec3dc3acd63f09fb6dad83868e99c78",
+    "checks": {
+      "four_tools": true,
+      "session_format": true,
+      "session_permissions": true,
+      "ancestor_instructions": true,
+      "resume_memory": true,
+      "history_grows": true,
+      "disable_instructions": true,
+      "interactive_history": true,
+      "export": true,
+      "refuse_existing": true,
+      "refuse_invalid": true,
+      "unchanged_artifact": true,
+      "real_provider_success": true
+    },
+    "invocations": [
+      {
+        "stage": "tools",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 7.31932811497245
+      },
+      {
+        "stage": "resume",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.798607432981953
+      },
+      {
+        "stage": "no_context",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.8706667119986378
+      },
+      {
+        "stage": "interactive",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.9544375680270605
+      },
+      {
+        "stage": "refuse_existing",
+        "exit": 1,
+        "timeout": false,
+        "seconds": 0.004567619995214045
+      },
+      {
+        "stage": "refuse_invalid",
+        "exit": 1,
+        "timeout": false,
+        "seconds": 0.004928819020278752
+      }
+    ],
+    "requests": 8,
+    "cost": 0,
+    "scope": "Session foundation acceptance, not complete Pi parity or a runtime ranking."
+  },
+  {
+    "agent": "rust",
+    "model": "stealth/space-bunny-alpha",
+    "artifact_sha256": "e008ec0d170619cf92d2461e898681af6bef1cb52f3914befdee5d2005543b48",
+    "checks": {
+      "four_tools": true,
+      "session_format": true,
+      "session_permissions": true,
+      "ancestor_instructions": true,
+      "resume_memory": true,
+      "history_grows": true,
+      "disable_instructions": true,
+      "interactive_history": true,
+      "export": true,
+      "refuse_existing": true,
+      "refuse_invalid": true,
+      "unchanged_artifact": true,
+      "real_provider_success": true
+    },
+    "invocations": [
+      {
+        "stage": "tools",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 5.308411603968125
+      },
+      {
+        "stage": "resume",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.8853488529566675
+      },
+      {
+        "stage": "no_context",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.8458628799999133
+      },
+      {
+        "stage": "interactive",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.6464352600160055
+      },
+      {
+        "stage": "refuse_existing",
+        "exit": 1,
+        "timeout": false,
+        "seconds": 0.0014107630122452974
+      },
+      {
+        "stage": "refuse_invalid",
+        "exit": 1,
+        "timeout": false,
+        "seconds": 0.0016777919954620302
+      }
+    ],
+    "requests": 8,
+    "cost": 0,
+    "scope": "Session foundation acceptance, not complete Pi parity or a runtime ranking."
+  },
+  {
+    "agent": "zen",
+    "model": "stealth/space-bunny-alpha",
+    "artifact_sha256": "c276337b844d53427024980a296fe745085cb62bf1f1a372269fe41c18939ac0",
+    "checks": {
+      "four_tools": true,
+      "session_format": true,
+      "session_permissions": true,
+      "ancestor_instructions": true,
+      "resume_memory": true,
+      "history_grows": true,
+      "disable_instructions": true,
+      "interactive_history": true,
+      "export": true,
+      "refuse_existing": true,
+      "refuse_invalid": true,
+      "unchanged_artifact": true,
+      "real_provider_success": true
+    },
+    "invocations": [
+      {
+        "stage": "tools",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 5.878720987995621
+      },
+      {
+        "stage": "resume",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.853580569033511
+      },
+      {
+        "stage": "no_context",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 0.78762762399856
+      },
+      {
+        "stage": "interactive",
+        "exit": 0,
+        "timeout": false,
+        "seconds": 1.0045724810333923
+      },
+      {
+        "stage": "refuse_existing",
+        "exit": 1,
+        "timeout": false,
+        "seconds": 0.003908062004484236
+      },
+      {
+        "stage": "refuse_invalid",
+        "exit": 1,
+        "timeout": false,
+        "seconds": 0.0038539929664693773
+      }
+    ],
+    "requests": 8,
+    "cost": 0,
+    "scope": "Session foundation acceptance, not complete Pi parity or a runtime ranking."
+  }
+]

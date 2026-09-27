@@ -1,0 +1,84 @@
+[
+  {
+    "request_id": "cli",
+    "seq": 1,
+    "type": "turn_start"
+  },
+  {
+    "arguments": "{\"content\":\"JSON_OK_73e91ca58001\",\"path\":\"json-result.txt\"}",
+    "name": "write",
+    "request_id": "cli",
+    "seq": 2,
+    "tool_call_id": "call_rugpZ7pJ9jCmFaCqE8aE5JJx",
+    "type": "tool_start"
+  },
+  {
+    "name": "write",
+    "output": "wrote json-result.txt",
+    "request_id": "cli",
+    "seq": 3,
+    "tool_call_id": "call_rugpZ7pJ9jCmFaCqE8aE5JJx",
+    "type": "tool_end"
+  },
+  {
+    "request_id": "cli",
+    "seq": 4,
+    "text": "JSON",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 5,
+    "text": "_OK",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 6,
+    "text": "_",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 7,
+    "text": "73",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 8,
+    "text": "e",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 9,
+    "text": "91",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 10,
+    "text": "ca",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 11,
+    "text": "580",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 12,
+    "text": "01",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "cli",
+    "seq": 13,
+    "status": "completed",
+    "text": "JSON_OK_73e91ca58001",
+    "type": "turn_end"
+  }
+]

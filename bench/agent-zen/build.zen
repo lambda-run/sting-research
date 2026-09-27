@@ -1,4 +1,5 @@
 Builder, BuildError, Dep = std.build
+str = std.text
 
 // `zen build .` builds both executables; `zen run agent-zen-test -- <dir>`
 // builds and runs the offline tests against a scratch directory.
@@ -19,6 +20,21 @@ build = (b :: Builder) Res<(), BuildError> {
         src: Path("src/test.zen"),
         out: Ok(Path(b.alloc, "build/agent-zen-test").try()),
         deps: test_deps,
+        optimize: "speed",
+        strip: true,
+    }).try();
+
+    sdk = b.lib("agent_sdk", {
+        src: Path("src/sdk.zen"),
+        libs: b.alloc.Vec<str>(),
+        paths: b.alloc.Vec<str>(),
+    }).try();
+    host_deps ::= b.alloc.Vec<Dep>();
+    host_deps.add(sdk).try();
+    b.exe("agent-zen-sdk-host", {
+        src: Path("src/examples/sdk_host.zen"),
+        out: Ok(Path(b.alloc, "build/agent-zen-sdk-host").try()),
+        deps: host_deps,
         optimize: "speed",
         strip: true,
     }).try();

@@ -1,0 +1,36 @@
+{"request_id":"cli","seq":1,"type":"turn_start"}
+{"arguments":"{\"value\":\"BG_VALUE_c9206085b073\"}","name":"fixture_echo","request_id":"cli","seq":2,"tool_call_id":"call_IHP1kr0AxusYNGKcNHXIcFEi","type":"tool_start"}
+{"name":"fixture_echo","output":"EXT_TOOL_OK {\"value\":\"BG_VALUE_c9206085b073\"}\n","request_id":"cli","seq":3,"tool_call_id":"call_IHP1kr0AxusYNGKcNHXIcFEi","type":"tool_end"}
+{"request_id":"cli","seq":4,"text":"I","type":"text_delta"}
+{"request_id":"cli","seq":5,"text":" called","type":"text_delta"}
+{"request_id":"cli","seq":6,"text":" fixture","type":"text_delta"}
+{"request_id":"cli","seq":7,"text":"_echo","type":"text_delta"}
+{"request_id":"cli","seq":8,"text":" once","type":"text_delta"}
+{"request_id":"cli","seq":9,"text":" with","type":"text_delta"}
+{"request_id":"cli","seq":10,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":11,"text":" value","type":"text_delta"}
+{"request_id":"cli","seq":12,"text":" \"","type":"text_delta"}
+{"request_id":"cli","seq":13,"text":"BG","type":"text_delta"}
+{"request_id":"cli","seq":14,"text":"_VALUE","type":"text_delta"}
+{"request_id":"cli","seq":15,"text":"_c","type":"text_delta"}
+{"request_id":"cli","seq":16,"text":"920","type":"text_delta"}
+{"request_id":"cli","seq":17,"text":"608","type":"text_delta"}
+{"request_id":"cli","seq":18,"text":"5","type":"text_delta"}
+{"request_id":"cli","seq":19,"text":"b","type":"text_delta"}
+{"request_id":"cli","seq":20,"text":"073","type":"text_delta"}
+{"request_id":"cli","seq":21,"text":"\".","type":"text_delta"}
+{"request_id":"cli","seq":22,"text":" The","type":"text_delta"}
+{"request_id":"cli","seq":23,"text":" call","type":"text_delta"}
+{"request_id":"cli","seq":24,"text":" was","type":"text_delta"}
+{"request_id":"cli","seq":25,"text":" successful","type":"text_delta"}
+{"request_id":"cli","seq":26,"text":" and","type":"text_delta"}
+{"request_id":"cli","seq":27,"text":" returned","type":"text_delta"}
+{"request_id":"cli","seq":28,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":29,"text":" value","type":"text_delta"}
+{"request_id":"cli","seq":30,"text":" as","type":"text_delta"}
+{"request_id":"cli","seq":31,"text":" expected","type":"text_delta"}
+{"request_id":"cli","seq":32,"text":" with","type":"text_delta"}
+{"request_id":"cli","seq":33,"text":" no","type":"text_delta"}
+{"request_id":"cli","seq":34,"text":" errors","type":"text_delta"}
+{"request_id":"cli","seq":35,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":36,"status":"completed","text":"I called fixture_echo once with the value \"BG_VALUE_c9206085b073\". The call was successful and returned the value as expected with no errors.","type":"turn_end"}

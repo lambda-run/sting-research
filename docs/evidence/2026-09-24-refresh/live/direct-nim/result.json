@@ -1,0 +1,36 @@
+{
+  "agent": "nim",
+  "n": 1,
+  "mode": "direct",
+  "label": "direct-nim",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-nim/minagent-nim",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/direct-nim/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 8.682812646991806,
+  "peak_tree_rss_kib": 120600,
+  "peak_tree_pss_kib": 113491,
+  "memory_samples": 171,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 170272,
+  "artifact_sha256": "26dd94c414b4f4f1b44d12242adde5b6a2d3a585286269923c2c5dd92eefcdba",
+  "cpu_user_seconds": 0.29,
+  "cpu_system_seconds": 0.2,
+  "max_process_rss_kib": 86016
+}

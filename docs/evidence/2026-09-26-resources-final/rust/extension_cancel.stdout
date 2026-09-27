@@ -1,0 +1,15 @@
+{"id":"slow","ok":true,"type":"response"}
+{"request_id":"slow","seq":1,"type":"turn_start"}
+{"arguments":"{\"value\":\"SLOW_VALUE_c9206085b073\"}","name":"fixture_echo","request_id":"slow","seq":2,"tool_call_id":"call_G66fea5EAoDhKLzZuB1aGkNV","type":"tool_start"}
+{"id":"cancel","ok":true,"type":"response"}
+{"name":"fixture_echo","output":"error: cancelled by user","request_id":"slow","seq":3,"tool_call_id":"call_G66fea5EAoDhKLzZuB1aGkNV","type":"tool_end"}
+{"request_id":"slow","seq":4,"status":"cancelled","text":"","type":"turn_end"}
+{"id":"recovery","ok":true,"type":"response"}
+{"request_id":"recovery","seq":5,"type":"turn_start"}
+{"request_id":"recovery","seq":6,"text":"EXT","type":"text_delta"}
+{"request_id":"recovery","seq":7,"text":"_CANCEL","type":"text_delta"}
+{"request_id":"recovery","seq":8,"text":"_REC","type":"text_delta"}
+{"request_id":"recovery","seq":9,"text":"OVER","type":"text_delta"}
+{"request_id":"recovery","seq":10,"text":"ED","type":"text_delta"}
+{"request_id":"recovery","seq":11,"status":"completed","text":"EXT_CANCEL_RECOVERED","type":"turn_end"}
+{"id":"quit","ok":true,"type":"response"}

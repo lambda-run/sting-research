@@ -1,0 +1,15 @@
+{
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+    "-m",
+    "openai/gpt-4.1-mini",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-final/go/work",
+    "--extensions",
+    "--rpc"
+  ],
+  "exit": 0,
+  "failure": null,
+  "parse_errors": [],
+  "stdin_open_at_exit": true
+}

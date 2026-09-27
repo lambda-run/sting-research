@@ -1,0 +1,32 @@
+{
+  "agent": "go",
+  "checks": {
+    "exit": true,
+    "quit_without_stdin_eof": true,
+    "steering_effect": true,
+    "followup_waits": true,
+    "shell_cancel_prompt": true,
+    "shell_cancel_no_delayed_effect": true,
+    "after_shell_cancel_usable": true,
+    "http_cancel_prompt": true,
+    "http_request_disconnected": true,
+    "after_http_cancel_usable": true,
+    "session_groups_valid": true,
+    "artifact_unchanged": true,
+    "real_provider": true
+  },
+  "events": {
+    "steer_sent": 306075.681844781,
+    "followup_seen": 306079.217664718,
+    "shell_cancel_sent": 306080.089134492,
+    "shell_recovered": 306080.788055475,
+    "http_cancel_sent": 306081.417899526,
+    "http_recovered": 306081.982731696
+  },
+  "failure": null,
+  "exit": 0,
+  "artifact_sha256": "7d85e4b6aa6376ec7aa3986b470019b3056fdcb9aadd2de09cc0fa5e9d25b9e3",
+  "harness_sha256": "604350aa069773e7b49cbb70274b20eeb758fdca23421f8aff0baf0b718fcc1f",
+  "requests": 7,
+  "model": "openai/gpt-4.1-mini"
+}

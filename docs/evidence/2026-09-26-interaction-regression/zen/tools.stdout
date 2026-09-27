@@ -1,0 +1,9 @@
+All four actions completed as specified:
+
+- **read** — read `seed.txt` (contents: `ALPHA`)
+- **write** — created `result.txt` containing `ALPHA` + newline
+- **edit** — replaced `ALPHA` with `BETA` in `result.txt`
+- **bash** — ran the exact JSON argument object; `grep -qx BETA` matched, so `shell.txt` was written with `SHELL_OK`, and the `cat` output confirms `BETA` and `SHELL_OK`
+
+DONE
+

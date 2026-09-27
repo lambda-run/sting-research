@@ -1,0 +1,114 @@
+{
+  "agent": "zen",
+  "n": 12,
+  "mode": "direct",
+  "label": "zen-fleet-12",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen",
+    "--stream",
+    "--fleet",
+    "12",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-zen-stream/live/zen-fleet-12/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 10.209321743997862,
+  "peak_tree_rss_kib": 171468,
+  "peak_tree_pss_kib": 135344,
+  "memory_samples": 198,
+  "peak_agent_pss_kib": 13043,
+  "peak_tool_pss_kib": 122220,
+  "verified": 12,
+  "verification": [
+    {
+      "slot": "a1",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a2",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a3",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a4",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a5",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a6",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a7",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a8",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a9",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a10",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a11",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a12",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 190600,
+  "artifact_sha256": "575506c06d3dbbbc1847736523f317fc9fdbfd90491b9c5f2aa5a6f476517901",
+  "cpu_user_seconds": 5.41,
+  "cpu_system_seconds": 1.92,
+  "max_process_rss_kib": 88576
+}

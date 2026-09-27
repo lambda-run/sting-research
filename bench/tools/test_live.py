@@ -81,6 +81,14 @@ class JobExitTests(unittest.TestCase):
         self.assertEqual(status, 1)
         run.assert_called_once_with(self.agent, 1, 'relay', 'solo-zen-1', self.output)
 
+    def test_empty_cpu_file_after_timeout_does_not_abort_recording(self):
+        path=self.output/'time.txt'
+        path.write_text('')
+        self.assertEqual(live.cpu_usage(path),{})
+        path.write_text('0.25 0.10 2048\n')
+        self.assertEqual(live.cpu_usage(path),dict(cpu_user_seconds=.25,
+                         cpu_system_seconds=.10,max_process_rss_kib=2048))
+
     def test_failed_saved_result_is_nonzero(self):
         self.save_result('solo-zen-1', verified=0)
         with patch.object(live, 'run') as run:

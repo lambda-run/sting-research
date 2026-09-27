@@ -1,0 +1,12 @@
+{"type":"turn_start","seq":1,"request_id":"cli"}
+{"type":"tool_start","seq":2,"request_id":"cli","tool_call_id":"call_SuoCYPVtPs6EkGnKUZvfyyOF","name":"write","arguments":"{\"content\":\"JSON_OK_f52607805cbb\",\"path\":\"json-result.txt\"}"}
+{"type":"tool_end","seq":3,"request_id":"cli","tool_call_id":"call_SuoCYPVtPs6EkGnKUZvfyyOF","name":"write","output":"wrote json-result.txt"}
+{"type":"text_delta","seq":4,"request_id":"cli","text":"JSON"}
+{"type":"text_delta","seq":5,"request_id":"cli","text":"_OK"}
+{"type":"text_delta","seq":6,"request_id":"cli","text":"_f"}
+{"type":"text_delta","seq":7,"request_id":"cli","text":"526"}
+{"type":"text_delta","seq":8,"request_id":"cli","text":"078"}
+{"type":"text_delta","seq":9,"request_id":"cli","text":"05"}
+{"type":"text_delta","seq":10,"request_id":"cli","text":"c"}
+{"type":"text_delta","seq":11,"request_id":"cli","text":"bb"}
+{"type":"turn_end","seq":12,"request_id":"cli","text":"JSON_OK_f52607805cbb\n","status":"completed"}

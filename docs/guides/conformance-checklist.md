@@ -1,6 +1,8 @@
 # agent-zen Conformance Requirements — mechanical PASS definition
 
-Current evidence is in [M23](../report.html#features).
+Current evidence is in the [report](../report.html#features). This checklist
+applies to native implementations; upstream Pi is a separate live-task baseline
+with its own schemas and is not claimed to pass the native protocol contract.
 This historical checklist predates several gate repairs: `check.sh` now fails
 on a nonzero agent exit or incomplete capture set; `diff.py` checks UTF-8 byte
 lengths and rejects an over-budget profile. It compares message shapes and

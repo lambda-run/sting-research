@@ -8,6 +8,57 @@ def percentile(xs,p):
     if not xs:return None
     ys=sorted(xs); return ys[max(0,math.ceil(len(ys)*p)-1)]
 
+def metric_ranks(solo, metric):
+    """Competition ranks among complete, passing sets of at least three trials."""
+    eligible={name:r[metric] for name,r in solo.items()
+              if r['trials'] >= 3 and r['passes'] == r['trials'] and r.get(metric) is not None}
+    return {name:1+sum(other < value for other in eligible.values())
+            for name,value in eligible.items()}
+
+def pi_summary(evidence):
+    rows=[json.loads(x) for x in (evidence/'live/results.jsonl').read_text().splitlines()]
+    requests=[json.loads(x) for p in (evidence/'live').glob('*/requests.jsonl') for x in p.read_text().splitlines()]
+    result={'date':'2026-09-26', 'model':'stealth/space-bunny-alpha',
+            'upstream':json.loads((ROOT/'bench/baselines/pi/upstream.json').read_text()),
+            'tasks':sum(r['n'] for r in rows),'verified':sum(r['verified'] for r in rows),
+            'requests':len(requests),'http_errors':sum(r.get('status',599)>=400 for r in requests),
+            'usage_responses':sum('usage' in r for r in requests),
+            'prompt_tokens':sum((r.get('usage') or {}).get('prompt_tokens',0) or 0 for r in requests),
+            'completion_tokens':sum((r.get('usage') or {}).get('completion_tokens',0) or 0 for r in requests),
+            'cost':sum((r.get('usage') or {}).get('cost',0) or 0 for r in requests),
+            'solo':{}}
+    for name in sorted({r['agent'] for r in rows}):
+        trials=[r for r in rows if r['agent']==name and r['n']==1 and r['mode']=='relay']
+        if not trials: continue
+        good=[r for r in trials if r['verified']==1]
+        complete_usage=bool(good) and all(r.get('usage_responses') == r['requests'] for r in good)
+        request_count=sum(r['requests'] for r in good)
+        deltas=[v for r in good for v in r.get('first_delta_seconds',[])]
+        result['solo'][name]={'trials':len(trials),'passes':len(good),
+            'timeouts':sum(bool(r.get('timeout')) for r in trials),
+            'http_errors':sum(r.get('http_errors',0) for r in trials),
+            'median_s':statistics.median(r['wall_seconds'] for r in good) if good else None,
+            'min_s':min((r['wall_seconds'] for r in good),default=None),
+            'max_s':max((r['wall_seconds'] for r in good),default=None),
+            'median_cpu_s':statistics.median(r.get('cpu_user_seconds',0)+r.get('cpu_system_seconds',0) for r in good) if good else None,
+            'peak_agent_pss_mib':max((r['peak_agent_pss_kib']/1024 for r in good),default=None),
+            'peak_tool_pss_mib':max((r['peak_tool_pss_kib']/1024 for r in good),default=None),
+            'peak_tree_pss_mib':max((r.get('peak_tree_pss_kib',0)/1024 for r in good),default=None),
+            'mean_requests':statistics.mean(r['requests'] for r in good) if good else None,
+            'mean_prompt_tokens':statistics.mean(r['prompt_tokens'] for r in good) if complete_usage else None,
+            'mean_completion_tokens':statistics.mean(r['completion_tokens'] for r in good) if complete_usage else None,
+            'tokens_per_request':sum(r['prompt_tokens']+r['completion_tokens'] for r in good)/request_count
+                                 if complete_usage and request_count else None,
+            'median_first_delta_s':statistics.median(deltas) if deltas else None,
+            'first_delta_samples':len(deltas),
+            'mean_tokens':statistics.mean(r['prompt_tokens']+r['completion_tokens'] for r in good)
+                          if complete_usage else None}
+    result['ranking_status']='withheld'
+    result['ranking_scope']='Descriptive observations only. Comparable capabilities, request settings and workload coverage have not been established.'
+    result['rankings']={metric:{} for metric in ('median_s','mean_tokens','peak_agent_pss_mib')}
+    (evidence/'summary.json').write_text(json.dumps(result,indent=2)+'\n')
+    return result
+
 def stream_summary(evidence):
     rows=[json.loads(x) for x in (evidence/'final/results.jsonl').read_text().splitlines()]
     live=[json.loads(x) for x in (evidence/'live/results.jsonl').read_text().splitlines()]
@@ -86,6 +137,11 @@ def main():
     zen_stream=ROOT/'docs/evidence/2026-09-24-zen-stream/summary.json'
     if evidence == ROOT/'docs/evidence/2026-09-24-refresh' and zen_stream.exists():
         summary['zen_stream']=stream_summary(zen_stream.parent)
+    pi_evidence=ROOT/'docs/evidence/2026-09-26-pi-baseline'
+    if evidence == ROOT/'docs/evidence/2026-09-24-refresh' and (pi_evidence/'live/results.jsonl').exists():
+        summary['pi_baseline']=pi_summary(pi_evidence)
+        deployment=pi_evidence/'deployment.json'
+        if deployment.exists(): summary['deployment']=json.loads(deployment.read_text())
     (evidence/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
     from report import render_report
     render_report(summary, evidence)

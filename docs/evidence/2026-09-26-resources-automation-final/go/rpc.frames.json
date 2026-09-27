@@ -1,0 +1,650 @@
+[
+  {
+    "type": "response",
+    "seq": 1,
+    "text": "",
+    "output": "",
+    "error": "request requires string id and method",
+    "ok": false
+  },
+  {
+    "type": "response",
+    "seq": 2,
+    "text": "",
+    "output": "",
+    "id": "state0",
+    "ok": true,
+    "state": {
+      "busy": false,
+      "queued": 0,
+      "model": "openai/gpt-4.1-mini"
+    }
+  },
+  {
+    "type": "response",
+    "seq": 3,
+    "text": "",
+    "output": "",
+    "id": "p1",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 4,
+    "request_id": "p1",
+    "text": "",
+    "output": ""
+  },
+  {
+    "type": "tool_start",
+    "seq": 5,
+    "request_id": "p1",
+    "text": "",
+    "tool_call_id": "call_Q6FozbvrVCscCzarryCmCV26",
+    "name": "bash",
+    "arguments": "{\"cmd\":\"printf 'ACTIVE' > rpc-active.txt; sleep 2; printf 'DONE' > rpc-first.txt\"}",
+    "output": ""
+  },
+  {
+    "type": "response",
+    "seq": 6,
+    "text": "",
+    "output": "",
+    "id": "q1",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "seq": 7,
+    "text": "",
+    "output": "",
+    "id": "s1",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "seq": 8,
+    "text": "",
+    "output": "",
+    "id": "busy",
+    "ok": true,
+    "state": {
+      "busy": true,
+      "queued": 1,
+      "model": "openai/gpt-4.1-mini"
+    }
+  },
+  {
+    "type": "tool_end",
+    "seq": 9,
+    "request_id": "p1",
+    "text": "",
+    "tool_call_id": "call_Q6FozbvrVCscCzarryCmCV26",
+    "name": "bash",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 10,
+    "request_id": "p1",
+    "text": "STE",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 11,
+    "request_id": "p1",
+    "text": "ER",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 12,
+    "request_id": "p1",
+    "text": "ED",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 13,
+    "request_id": "p1",
+    "text": "_",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 14,
+    "request_id": "p1",
+    "text": "7",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 15,
+    "request_id": "p1",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 16,
+    "request_id": "p1",
+    "text": "4",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 17,
+    "request_id": "p1",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 18,
+    "request_id": "p1",
+    "text": "5",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 19,
+    "request_id": "p1",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 20,
+    "request_id": "p1",
+    "text": "925",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 21,
+    "request_id": "p1",
+    "text": "a",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 22,
+    "request_id": "p1",
+    "text": "6",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 23,
+    "request_id": "p1",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "turn_end",
+    "seq": 24,
+    "request_id": "p1",
+    "text": "STEERED_7c4e5e925a6c",
+    "output": "",
+    "status": "completed"
+  },
+  {
+    "type": "turn_start",
+    "seq": 25,
+    "request_id": "q1",
+    "text": "",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 26,
+    "request_id": "q1",
+    "text": "FOLLOW",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 27,
+    "request_id": "q1",
+    "text": "UP",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 28,
+    "request_id": "q1",
+    "text": "_",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 29,
+    "request_id": "q1",
+    "text": "7",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 30,
+    "request_id": "q1",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 31,
+    "request_id": "q1",
+    "text": "4",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 32,
+    "request_id": "q1",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 33,
+    "request_id": "q1",
+    "text": "5",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 34,
+    "request_id": "q1",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 35,
+    "request_id": "q1",
+    "text": "925",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 36,
+    "request_id": "q1",
+    "text": "a",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 37,
+    "request_id": "q1",
+    "text": "6",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 38,
+    "request_id": "q1",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "turn_end",
+    "seq": 39,
+    "request_id": "q1",
+    "text": "FOLLOWUP_7c4e5e925a6c",
+    "output": "",
+    "status": "completed"
+  },
+  {
+    "type": "response",
+    "seq": 40,
+    "text": "",
+    "output": "",
+    "id": "p2",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 41,
+    "request_id": "p2",
+    "text": "",
+    "output": ""
+  },
+  {
+    "type": "tool_start",
+    "seq": 42,
+    "request_id": "p2",
+    "text": "",
+    "tool_call_id": "call_i21pXfxFNsrVaDYMjWVxhMAC",
+    "name": "bash",
+    "arguments": "{\"cmd\":\"printf 'READY' > rpc-cancel-ready.txt; sleep 15; printf 'BAD' > rpc-delayed-bad.txt\"}",
+    "output": ""
+  },
+  {
+    "type": "response",
+    "seq": 43,
+    "text": "",
+    "output": "",
+    "id": "c2",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "seq": 44,
+    "text": "",
+    "output": "",
+    "id": "r2",
+    "ok": true
+  },
+  {
+    "type": "tool_end",
+    "seq": 45,
+    "request_id": "p2",
+    "text": "",
+    "tool_call_id": "call_i21pXfxFNsrVaDYMjWVxhMAC",
+    "name": "bash",
+    "output": "exit error: signal: killed\n"
+  },
+  {
+    "type": "turn_end",
+    "seq": 46,
+    "request_id": "p2",
+    "text": "",
+    "output": "",
+    "status": "cancelled"
+  },
+  {
+    "type": "turn_start",
+    "seq": 47,
+    "request_id": "r2",
+    "text": "",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 48,
+    "request_id": "r2",
+    "text": "REC",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 49,
+    "request_id": "r2",
+    "text": "OVER",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 50,
+    "request_id": "r2",
+    "text": "ED",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 51,
+    "request_id": "r2",
+    "text": "_",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 52,
+    "request_id": "r2",
+    "text": "7",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 53,
+    "request_id": "r2",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 54,
+    "request_id": "r2",
+    "text": "4",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 55,
+    "request_id": "r2",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 56,
+    "request_id": "r2",
+    "text": "5",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 57,
+    "request_id": "r2",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 58,
+    "request_id": "r2",
+    "text": "925",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 59,
+    "request_id": "r2",
+    "text": "a",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 60,
+    "request_id": "r2",
+    "text": "6",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 61,
+    "request_id": "r2",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "turn_end",
+    "seq": 62,
+    "request_id": "r2",
+    "text": "RECOVERED_7c4e5e925a6c",
+    "output": "",
+    "status": "completed"
+  },
+  {
+    "type": "response",
+    "seq": 63,
+    "text": "",
+    "output": "",
+    "id": "p3",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 64,
+    "request_id": "p3",
+    "text": "",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 65,
+    "request_id": "p3",
+    "text": "MODEL",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 66,
+    "request_id": "p3",
+    "text": "_STREAM",
+    "output": ""
+  },
+  {
+    "type": "response",
+    "seq": 67,
+    "text": "",
+    "output": "",
+    "id": "c3",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "seq": 68,
+    "text": "",
+    "output": "",
+    "id": "r3",
+    "ok": true
+  },
+  {
+    "type": "turn_end",
+    "seq": 69,
+    "request_id": "p3",
+    "text": "",
+    "output": "",
+    "status": "cancelled"
+  },
+  {
+    "type": "turn_start",
+    "seq": 70,
+    "request_id": "r3",
+    "text": "",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 71,
+    "request_id": "r3",
+    "text": "HTTP",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 72,
+    "request_id": "r3",
+    "text": "_REC",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 73,
+    "request_id": "r3",
+    "text": "OVER",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 74,
+    "request_id": "r3",
+    "text": "ED",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 75,
+    "request_id": "r3",
+    "text": "_",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 76,
+    "request_id": "r3",
+    "text": "7",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 77,
+    "request_id": "r3",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 78,
+    "request_id": "r3",
+    "text": "4",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 79,
+    "request_id": "r3",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 80,
+    "request_id": "r3",
+    "text": "5",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 81,
+    "request_id": "r3",
+    "text": "e",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 82,
+    "request_id": "r3",
+    "text": "925",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 83,
+    "request_id": "r3",
+    "text": "a",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 84,
+    "request_id": "r3",
+    "text": "6",
+    "output": ""
+  },
+  {
+    "type": "text_delta",
+    "seq": 85,
+    "request_id": "r3",
+    "text": "c",
+    "output": ""
+  },
+  {
+    "type": "turn_end",
+    "seq": 86,
+    "request_id": "r3",
+    "text": "HTTP_RECOVERED_7c4e5e925a6c",
+    "output": "",
+    "status": "completed"
+  },
+  {
+    "type": "response",
+    "seq": 87,
+    "text": "",
+    "output": "",
+    "id": "quit",
+    "ok": true
+  }
+]

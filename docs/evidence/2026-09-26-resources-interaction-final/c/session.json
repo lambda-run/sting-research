@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "cwd": "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-interaction-final/c/work",
+  "model": "openai/gpt-4.1-mini",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
+    },
+    {
+      "role": "user",
+      "content": "Use bash exactly once to run: printf 'ACTIVE_STEER\\n'; sleep 2; printf 'FIRST_DONE\\n'. Then do not call tools again and reply INITIAL_DONE."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_D2e3eSQ84V2VZzZO4G1V392b",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\":\"printf 'ACTIVE_STEER\\\\n'; sleep 2; printf 'FIRST_DONE\\\\n'\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_D2e3eSQ84V2VZzZO4G1V392b",
+      "content": "ACTIVE_STEER\nFIRST_DONE\n"
+    },
+    {
+      "role": "user",
+      "content": "Do not call more tools. Reply exactly STEERED_7c5fb1c44bc0."
+    },
+    {
+      "role": "assistant",
+      "content": "STEERED_7c5fb1c44bc0"
+    },
+    {
+      "role": "user",
+      "content": "Do not call tools. Reply exactly FOLLOWUP_7c5fb1c44bc0."
+    },
+    {
+      "role": "assistant",
+      "content": "FOLLOWUP_7c5fb1c44bc0"
+    },
+    {
+      "role": "user",
+      "content": "Use bash to run exactly: echo $$ > shell.pid; printf 'CANCEL_READY\\n'; sleep 15; printf BAD > must-not-exist.txt. Then reply LATE_DONE."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_uZl4bXgdtRhtHF7BZAASiOSw",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\":\"echo $$ > shell.pid; printf 'CANCEL_READY\\\\n'; sleep 15; printf BAD > must-not-exist.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_uZl4bXgdtRhtHF7BZAASiOSw",
+      "content": "Canceled by user during tool execution.\nexit error: signal 9\nCANCEL_READY\n"
+    },
+    {
+      "role": "assistant",
+      "content": "Canceled by user."
+    },
+    {
+      "role": "user",
+      "content": "Do not use tools. Reply exactly RECOVERED_7c5fb1c44bc0."
+    },
+    {
+      "role": "assistant",
+      "content": "RECOVERED_7c5fb1c44bc0"
+    },
+    {
+      "role": "user",
+      "content": "Do not use tools. Write 500 numbered short sentences about a garden. Start immediately with 1. MODEL_STREAM_START_7c5fb1c44bc0. Then continue to 500 without stopping."
+    },
+    {
+      "role": "assistant",
+      "content": "Canceled by user."
+    },
+    {
+      "role": "user",
+      "content": "Do not use tools. Reply exactly HTTP_RECOVERED_7c5fb1c44bc0."
+    },
+    {
+      "role": "assistant",
+      "content": "HTTP_RECOVERED_7c5fb1c44bc0"
+    }
+  ]
+}

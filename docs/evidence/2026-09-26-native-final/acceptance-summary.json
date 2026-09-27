@@ -1,0 +1,59 @@
+{
+  "scope": "Selected exact-build functional acceptance, not performance or full Pi parity",
+  "checks_passed": 446,
+  "checks_total": 446,
+  "agents": [
+    {
+      "agent": "c",
+      "artifact_sha256": "c6746cf6339a6edd11cf8a44e9afa66bb52884b164f6c015ff755b884a579ea2",
+      "checks_passed": 108,
+      "checks_total": 108,
+      "native_criteria_verified": 16,
+      "evidence": [
+        "docs/evidence/2026-09-26-native-final/c/result.json",
+        "docs/evidence/2026-09-26-interaction-confirmation/c/result.json",
+        "docs/evidence/2026-09-26-native-automation/c/result.json"
+      ],
+      "model_request_count": 40
+    },
+    {
+      "agent": "rust",
+      "artifact_sha256": "ead8b0e45989f86156d86becbd5e617e499d824662fcbe8e703ebec3c5792218",
+      "checks_passed": 108,
+      "checks_total": 108,
+      "native_criteria_verified": 16,
+      "evidence": [
+        "docs/evidence/2026-09-26-native-final/rust/result.json",
+        "docs/evidence/2026-09-26-interaction-final/rust/result.json",
+        "docs/evidence/2026-09-26-native-automation/rust/result.json"
+      ],
+      "model_request_count": 40
+    },
+    {
+      "agent": "go",
+      "artifact_sha256": "4b98a57d2c6fc87da2cccd9a660d244e339cf27b04e4a67985ab40ba0d0c4bcb",
+      "checks_passed": 122,
+      "checks_total": 122,
+      "native_criteria_verified": 16,
+      "evidence": [
+        "docs/evidence/2026-09-26-feature-confirmation/go/result.json",
+        "docs/evidence/2026-09-26-interaction-confirmation/go/result.json",
+        "docs/evidence/2026-09-26-automation-confirmation/go/result.json"
+      ],
+      "model_request_count": 42
+    },
+    {
+      "agent": "zen",
+      "artifact_sha256": "88981a8d8ab9e9a5c9675e17df8a0b7eefbe0fe9123f3d0ef475786423f932a8",
+      "checks_passed": 108,
+      "checks_total": 108,
+      "native_criteria_verified": 16,
+      "evidence": [
+        "docs/evidence/2026-09-26-native-final/zen/result.json",
+        "docs/evidence/2026-09-26-interaction-final/zen/result.json",
+        "docs/evidence/2026-09-26-native-automation/zen/result.json"
+      ],
+      "model_request_count": 40
+    }
+  ]
+}

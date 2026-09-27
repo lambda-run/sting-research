@@ -1,0 +1,31 @@
+{
+  "agent": "c",
+  "checks": {
+    "exit": true,
+    "steering_effect": true,
+    "followup_waits": true,
+    "shell_cancel_prompt": true,
+    "shell_cancel_no_delayed_effect": true,
+    "after_shell_cancel_usable": true,
+    "http_cancel_prompt": true,
+    "http_request_disconnected": true,
+    "after_http_cancel_usable": true,
+    "session_groups_valid": true,
+    "artifact_unchanged": true,
+    "real_provider": true
+  },
+  "events": {
+    "steer_sent": 305930.492328982,
+    "followup_seen": 305934.921018128,
+    "shell_cancel_sent": 305936.828499532,
+    "shell_recovered": 305937.63872818,
+    "http_cancel_sent": 306015.286503277,
+    "http_recovered": 306016.258831278
+  },
+  "failure": null,
+  "exit": 0,
+  "artifact_sha256": "812d0d0b195558a4b2f633be218ff2f08d01c9c7967a33d48b6700b19b283873",
+  "harness_sha256": "d35b62c68948b9348b4bc0edc00ee9b65dd96710b59468bec4a7790653924701",
+  "requests": 7,
+  "model": "stealth/space-bunny-alpha"
+}

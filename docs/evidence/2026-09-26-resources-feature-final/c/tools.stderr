@@ -1,0 +1,4 @@
+· read({"path":"seed.txt"}) -> 6 bytes
+· write({"path":"result.txt","content":"ALPHA\n"}) -> 16 bytes
+· edit({"path":"result.txt","old_string":"ALPHA","new_string":"BETA"}) -> 17 bytes
+· bash({"cmd":"grep -qx BETA result.txt && printf 'SHELL_OK\\n' > shell.txt && cat result.txt shell.txt"}) -> 14 bytes

@@ -1,0 +1,9 @@
+[transport] http/1.1
+
+[model] turn 1
+[tool] bash {"cmd":"printf 'PROGRESS_BEGIN\\n'; sleep 3; printf 'PROGRESS_END\\n'"}
+PROGRESS_BEGIN
+PROGRESS_END
+
+[tool] bash returned 28 bytes
+[model] turn 2

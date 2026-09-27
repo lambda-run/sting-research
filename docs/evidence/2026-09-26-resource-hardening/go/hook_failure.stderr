@@ -1,0 +1,2 @@
+extension fixture: intentional hook failure
+extension fixture [event turn_start]: exit status 29

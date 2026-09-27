@@ -1,0 +1,5 @@
+· bash({"cmd":"printf 'ACTIVE' > rpc-active.txt; sleep 2; printf 'DONE' > rpc-first.txt"}) -> 0 bytes
+· bash({"cmd":"printf 'READY' > rpc-cancel-ready.txt; sleep 15; printf 'BAD' > rpc-delayed-bad.txt"}) -> 61 bytes
+turn canceled; conversation retained
+failed: canceled
+turn canceled; conversation retained

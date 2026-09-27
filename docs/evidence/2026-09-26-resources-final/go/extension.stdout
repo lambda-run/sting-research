@@ -1,0 +1,42 @@
+{"type":"turn_start","seq":1,"request_id":"cli","text":"","output":""}
+{"type":"tool_start","seq":2,"request_id":"cli","text":"","tool_call_id":"call_uQz02R9DFFqc5lvk8ih4RfLg","name":"fixture_echo","arguments":"{\"value\":\"EXT_VALUE_69b2d8d905d8\"}","output":""}
+{"type":"tool_end","seq":3,"request_id":"cli","text":"","tool_call_id":"call_uQz02R9DFFqc5lvk8ih4RfLg","name":"fixture_echo","output":"EXT_TOOL_OK {\"value\":\"EXT_VALUE_69b2d8d905d8\"}\n"}
+{"type":"text_delta","seq":4,"request_id":"cli","text":"The","output":""}
+{"type":"text_delta","seq":5,"request_id":"cli","text":" fixture","output":""}
+{"type":"text_delta","seq":6,"request_id":"cli","text":"_echo","output":""}
+{"type":"text_delta","seq":7,"request_id":"cli","text":" tool","output":""}
+{"type":"text_delta","seq":8,"request_id":"cli","text":" returned","output":""}
+{"type":"text_delta","seq":9,"request_id":"cli","text":":","output":""}
+{"type":"text_delta","seq":10,"request_id":"cli","text":" EXT","output":""}
+{"type":"text_delta","seq":11,"request_id":"cli","text":"_TOOL","output":""}
+{"type":"text_delta","seq":12,"request_id":"cli","text":"_OK","output":""}
+{"type":"text_delta","seq":13,"request_id":"cli","text":" {\"","output":""}
+{"type":"text_delta","seq":14,"request_id":"cli","text":"value","output":""}
+{"type":"text_delta","seq":15,"request_id":"cli","text":"\":\"","output":""}
+{"type":"text_delta","seq":16,"request_id":"cli","text":"EXT","output":""}
+{"type":"text_delta","seq":17,"request_id":"cli","text":"_VALUE","output":""}
+{"type":"text_delta","seq":18,"request_id":"cli","text":"_","output":""}
+{"type":"text_delta","seq":19,"request_id":"cli","text":"69","output":""}
+{"type":"text_delta","seq":20,"request_id":"cli","text":"b","output":""}
+{"type":"text_delta","seq":21,"request_id":"cli","text":"2","output":""}
+{"type":"text_delta","seq":22,"request_id":"cli","text":"d","output":""}
+{"type":"text_delta","seq":23,"request_id":"cli","text":"8","output":""}
+{"type":"text_delta","seq":24,"request_id":"cli","text":"d","output":""}
+{"type":"text_delta","seq":25,"request_id":"cli","text":"905","output":""}
+{"type":"text_delta","seq":26,"request_id":"cli","text":"d","output":""}
+{"type":"text_delta","seq":27,"request_id":"cli","text":"8","output":""}
+{"type":"text_delta","seq":28,"request_id":"cli","text":"\"}","output":""}
+{"type":"text_delta","seq":29,"request_id":"cli","text":".\n\n","output":""}
+{"type":"text_delta","seq":30,"request_id":"cli","text":"EXT","output":""}
+{"type":"text_delta","seq":31,"request_id":"cli","text":"_DONE","output":""}
+{"type":"text_delta","seq":32,"request_id":"cli","text":"_","output":""}
+{"type":"text_delta","seq":33,"request_id":"cli","text":"69","output":""}
+{"type":"text_delta","seq":34,"request_id":"cli","text":"b","output":""}
+{"type":"text_delta","seq":35,"request_id":"cli","text":"2","output":""}
+{"type":"text_delta","seq":36,"request_id":"cli","text":"d","output":""}
+{"type":"text_delta","seq":37,"request_id":"cli","text":"8","output":""}
+{"type":"text_delta","seq":38,"request_id":"cli","text":"d","output":""}
+{"type":"text_delta","seq":39,"request_id":"cli","text":"905","output":""}
+{"type":"text_delta","seq":40,"request_id":"cli","text":"d","output":""}
+{"type":"text_delta","seq":41,"request_id":"cli","text":"8","output":""}
+{"type":"turn_end","seq":42,"request_id":"cli","text":"The fixture_echo tool returned: EXT_TOOL_OK {\"value\":\"EXT_VALUE_69b2d8d905d8\"}.\n\nEXT_DONE_69b2d8d905d8","output":"","status":"completed"}

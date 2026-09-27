@@ -1,0 +1,84 @@
+[
+  {
+    "request_id": "sdk-host",
+    "seq": 1,
+    "type": "turn_start"
+  },
+  {
+    "arguments": "{\"content\":\"SDK_OK_73e91ca58001\",\"path\":\"sdk-result.txt\"}",
+    "name": "write",
+    "request_id": "sdk-host",
+    "seq": 2,
+    "tool_call_id": "call_KNNxF2jg3aRXi8EBVhi85FjJ",
+    "type": "tool_start"
+  },
+  {
+    "name": "write",
+    "output": "wrote sdk-result.txt",
+    "request_id": "sdk-host",
+    "seq": 3,
+    "tool_call_id": "call_KNNxF2jg3aRXi8EBVhi85FjJ",
+    "type": "tool_end"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 4,
+    "text": "SDK",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 5,
+    "text": "_OK",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 6,
+    "text": "_",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 7,
+    "text": "73",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 8,
+    "text": "e",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 9,
+    "text": "91",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 10,
+    "text": "ca",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 11,
+    "text": "580",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 12,
+    "text": "01",
+    "type": "text_delta"
+  },
+  {
+    "request_id": "sdk-host",
+    "seq": 13,
+    "status": "completed",
+    "text": "SDK_OK_73e91ca58001",
+    "type": "turn_end"
+  }
+]

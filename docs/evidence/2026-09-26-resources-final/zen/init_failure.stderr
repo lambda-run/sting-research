@@ -1,0 +1,3 @@
+[extension zbad init] failed exit 17 (timeout=124, output limit=125, cancellation=130)
+resource: extension zbad init failed (exit 17, timeout=124, output limit=125, cancellation=130)
+resource: extension zbad init failed (exit 17, timeout=124, output limit=125, cancellation=130)

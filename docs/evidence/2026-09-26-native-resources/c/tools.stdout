@@ -1,0 +1,3 @@
+All four tools were used as specified: read seed.txt, wrote result.txt with ALPHA, edited it to BETA, and ran the exact bash command (output: `BETA` / `SHELL_OK`, with shell.txt created). Memory token noted.
+
+DONE

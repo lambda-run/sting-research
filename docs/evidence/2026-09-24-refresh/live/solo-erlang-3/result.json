@@ -1,0 +1,52 @@
+{
+  "agent": "erlang",
+  "n": 1,
+  "mode": "relay",
+  "label": "solo-erlang-3",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-erl/minagent-erl",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/solo-erlang-3/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 10.387309992991504,
+  "peak_tree_rss_kib": 132524,
+  "peak_tree_pss_kib": 114195,
+  "memory_samples": 199,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 48204,
+  "artifact_sha256": "4bb98529896308414f5158b1710f467c4deb50314d74a4664e5e57f8b296ab5c",
+  "cpu_user_seconds": 0.61,
+  "cpu_system_seconds": 0.16,
+  "max_process_rss_kib": 61944,
+  "requests": 7,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 7,
+  "prompt_tokens": 7991,
+  "completion_tokens": 638,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.9414445139991585,
+    0.6753621820098488,
+    1.0382580559962662,
+    0.7782408010098152,
+    0.98359934000473,
+    0.831268498004647,
+    0.6373906059889123
+  ]
+}

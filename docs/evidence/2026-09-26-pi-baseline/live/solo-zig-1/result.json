@@ -1,0 +1,54 @@
+{
+  "agent": "zig",
+  "n": 1,
+  "mode": "relay",
+  "label": "solo-zig-1",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-zig/zig-out/bin/agent-zig",
+    "--model",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-pi-baseline/live/solo-zig-1/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 21.375485429016408,
+  "peak_tree_rss_kib": 609576,
+  "peak_tree_pss_kib": 603665,
+  "memory_samples": 403,
+  "peak_agent_pss_kib": 1487,
+  "peak_tool_pss_kib": 602090,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 220344,
+  "artifact_sha256": "ee57ac1bcbfc7cad2175fb74afbd1a0ecf64c637aa5d3aec9198a89712e633cc",
+  "cpu_user_seconds": 44.66,
+  "cpu_system_seconds": 6.83,
+  "max_process_rss_kib": 600512,
+  "requests": 7,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 7,
+  "prompt_tokens": 26752,
+  "completion_tokens": 766,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.8021907469956204,
+    0.7294804580160417,
+    0.6986967100529,
+    0.7850493689766154,
+    0.8680154719622806,
+    2.5103396410122514,
+    1.0549830090021715
+  ]
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "stream": "stderr",
+    "offset": 0,
+    "bytes": 205,
+    "monotonic": 306101.750868691
+  },
+  {
+    "stream": "stdout",
+    "offset": 0,
+    "bytes": 43,
+    "monotonic": 306103.208047072
+  },
+  {
+    "stream": "stdout",
+    "offset": 43,
+    "bytes": 1,
+    "monotonic": 306103.227835462
+  },
+  {
+    "stream": "stderr",
+    "offset": 205,
+    "bytes": 10,
+    "monotonic": 306103.227852051
+  }
+]

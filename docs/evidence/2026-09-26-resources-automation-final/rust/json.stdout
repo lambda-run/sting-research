@@ -1,0 +1,12 @@
+{"request_id":"cli","seq":1,"type":"turn_start"}
+{"arguments":"{\"content\":\"JSON_OK_e82820967c61\",\"path\":\"json-result.txt\"}","name":"write","request_id":"cli","seq":2,"tool_call_id":"call_9RuBzRS8KPjke5GdnbY2H0MS","type":"tool_start"}
+{"name":"write","output":"wrote json-result.txt","request_id":"cli","seq":3,"tool_call_id":"call_9RuBzRS8KPjke5GdnbY2H0MS","type":"tool_end"}
+{"request_id":"cli","seq":4,"text":"JSON","type":"text_delta"}
+{"request_id":"cli","seq":5,"text":"_OK","type":"text_delta"}
+{"request_id":"cli","seq":6,"text":"_e","type":"text_delta"}
+{"request_id":"cli","seq":7,"text":"828","type":"text_delta"}
+{"request_id":"cli","seq":8,"text":"209","type":"text_delta"}
+{"request_id":"cli","seq":9,"text":"67","type":"text_delta"}
+{"request_id":"cli","seq":10,"text":"c","type":"text_delta"}
+{"request_id":"cli","seq":11,"text":"61","type":"text_delta"}
+{"request_id":"cli","seq":12,"status":"completed","text":"JSON_OK_e82820967c61","type":"turn_end"}

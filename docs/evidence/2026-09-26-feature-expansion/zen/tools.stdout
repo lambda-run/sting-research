@@ -1,0 +1,11 @@
+All four tools used as specified:
+
+1. **read** — read `seed.txt` (contained `ALPHA`)
+2. **write** — created `result.txt` with `ALPHA\n`
+3. **edit** — replaced `ALPHA` → `BETA` in `result.txt`
+4. **bash** — ran the exact JSON arg object; `grep -qx BETA` succeeded, wrote `shell.txt` with `SHELL_OK`, and `cat` output `BETA` / `SHELL_OK`
+
+Fixture identifier noted for later: **MEMORY_766c734f932913b3**
+
+DONE
+

@@ -1,0 +1,29 @@
+{
+  "agent": "zig",
+  "n": 1,
+  "mode": "relay",
+  "label": "solo-zig-2",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-zig/zig-out/bin/agent-zig",
+    "--model",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-pi-baseline/live/solo-zig-2/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "verified": 0,
+  "timeout": true,
+  "exit": -9,
+  "wall_seconds": null,
+  "time_limit_seconds": 240,
+  "requests": 5,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 5,
+  "prompt_tokens": 6519,
+  "completion_tokens": 66784,
+  "artifact_sha256": "ee57ac1bcbfc7cad2175fb74afbd1a0ecf64c637aa5d3aec9198a89712e633cc",
+  "recovered_record": true,
+  "recovery_note": "Trial reached the 240-second deadline and the process group was killed. Recording then raised IndexError reading an empty GNU time file. Failure and request telemetry recovered; exact wall time, sampled peaks, and CPU metrics were not saved and are unavailable. The separate canonical verification log reports all tests passing; the trial remains a failure because the agent timed out."
+}

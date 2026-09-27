@@ -1,0 +1,13 @@
+total 28
+drwxrwxr-x 3 ubuntu ubuntu 4096 Sep 26 21:59 .
+drwxrwxr-x 3 ubuntu ubuntu 4096 Sep 26 21:59 ..
+drwxrwxr-x 4 ubuntu ubuntu 4096 Sep 26 21:59 .pi
+-rw-rw-r-- 1 ubuntu ubuntu   78 Sep 26 21:59 AGENTS.md
+-rw-rw-r-- 1 ubuntu ubuntu    5 Sep 26 21:59 result.txt
+-rw-rw-r-- 1 ubuntu ubuntu    6 Sep 26 21:59 seed.txt
+-rw-rw-r-- 1 ubuntu ubuntu    9 Sep 26 21:59 shell.txt
+./seed.txt
+./shell.txt
+./result.txt
+./AGENTS.md
+· bash({"cmd": "ls -la; find . -maxdepth 2 -type f | head -50"}) -> 421 bytes

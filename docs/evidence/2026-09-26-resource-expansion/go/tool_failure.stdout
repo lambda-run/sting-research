@@ -1,0 +1,71 @@
+{"type":"turn_start","seq":1,"request_id":"cli","text":"","output":""}
+{"type":"tool_start","seq":2,"request_id":"cli","text":"","tool_call_id":"call_JtiSKECAoK0d07fDsiaADDlP","name":"fixture_echo","arguments":"{\"value\":\"FAIL_VALUE_dd461c98f180\"}","output":""}
+{"type":"tool_end","seq":3,"request_id":"cli","text":"","tool_call_id":"call_JtiSKECAoK0d07fDsiaADDlP","name":"fixture_echo","output":"extension tool error: extension fixture [tool fixture_echo]: exit status 19\n"}
+{"type":"text_delta","seq":4,"request_id":"cli","text":"There","output":""}
+{"type":"text_delta","seq":5,"request_id":"cli","text":" was","output":""}
+{"type":"text_delta","seq":6,"request_id":"cli","text":" an","output":""}
+{"type":"text_delta","seq":7,"request_id":"cli","text":" error","output":""}
+{"type":"text_delta","seq":8,"request_id":"cli","text":" when","output":""}
+{"type":"text_delta","seq":9,"request_id":"cli","text":" trying","output":""}
+{"type":"text_delta","seq":10,"request_id":"cli","text":" to","output":""}
+{"type":"text_delta","seq":11,"request_id":"cli","text":" call","output":""}
+{"type":"text_delta","seq":12,"request_id":"cli","text":" fixture","output":""}
+{"type":"text_delta","seq":13,"request_id":"cli","text":"_echo","output":""}
+{"type":"text_delta","seq":14,"request_id":"cli","text":";","output":""}
+{"type":"text_delta","seq":15,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":16,"request_id":"cli","text":" extension","output":""}
+{"type":"text_delta","seq":17,"request_id":"cli","text":" tool","output":""}
+{"type":"text_delta","seq":18,"request_id":"cli","text":" returned","output":""}
+{"type":"text_delta","seq":19,"request_id":"cli","text":" exit","output":""}
+{"type":"text_delta","seq":20,"request_id":"cli","text":" status","output":""}
+{"type":"text_delta","seq":21,"request_id":"cli","text":" ","output":""}
+{"type":"text_delta","seq":22,"request_id":"cli","text":"19","output":""}
+{"type":"text_delta","seq":23,"request_id":"cli","text":".","output":""}
+{"type":"text_delta","seq":24,"request_id":"cli","text":" This","output":""}
+{"type":"text_delta","seq":25,"request_id":"cli","text":" means","output":""}
+{"type":"text_delta","seq":26,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":27,"request_id":"cli","text":" command","output":""}
+{"type":"text_delta","seq":28,"request_id":"cli","text":" failed","output":""}
+{"type":"text_delta","seq":29,"request_id":"cli","text":" and","output":""}
+{"type":"text_delta","seq":30,"request_id":"cli","text":" was","output":""}
+{"type":"text_delta","seq":31,"request_id":"cli","text":" not","output":""}
+{"type":"text_delta","seq":32,"request_id":"cli","text":" retr","output":""}
+{"type":"text_delta","seq":33,"request_id":"cli","text":"ied","output":""}
+{"type":"text_delta","seq":34,"request_id":"cli","text":" as","output":""}
+{"type":"text_delta","seq":35,"request_id":"cli","text":" per","output":""}
+{"type":"text_delta","seq":36,"request_id":"cli","text":" your","output":""}
+{"type":"text_delta","seq":37,"request_id":"cli","text":" instruction","output":""}
+{"type":"text_delta","seq":38,"request_id":"cli","text":".","output":""}
+{"type":"text_delta","seq":39,"request_id":"cli","text":" The","output":""}
+{"type":"text_delta","seq":40,"request_id":"cli","text":" error","output":""}
+{"type":"text_delta","seq":41,"request_id":"cli","text":" might","output":""}
+{"type":"text_delta","seq":42,"request_id":"cli","text":" be","output":""}
+{"type":"text_delta","seq":43,"request_id":"cli","text":" related","output":""}
+{"type":"text_delta","seq":44,"request_id":"cli","text":" to","output":""}
+{"type":"text_delta","seq":45,"request_id":"cli","text":" how","output":""}
+{"type":"text_delta","seq":46,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":47,"request_id":"cli","text":" fixture","output":""}
+{"type":"text_delta","seq":48,"request_id":"cli","text":"_echo","output":""}
+{"type":"text_delta","seq":49,"request_id":"cli","text":" is","output":""}
+{"type":"text_delta","seq":50,"request_id":"cli","text":" invoked","output":""}
+{"type":"text_delta","seq":51,"request_id":"cli","text":" or","output":""}
+{"type":"text_delta","seq":52,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":53,"request_id":"cli","text":" environment","output":""}
+{"type":"text_delta","seq":54,"request_id":"cli","text":" configuration","output":""}
+{"type":"text_delta","seq":55,"request_id":"cli","text":".","output":""}
+{"type":"text_delta","seq":56,"request_id":"cli","text":" Let","output":""}
+{"type":"text_delta","seq":57,"request_id":"cli","text":" me","output":""}
+{"type":"text_delta","seq":58,"request_id":"cli","text":" know","output":""}
+{"type":"text_delta","seq":59,"request_id":"cli","text":" if","output":""}
+{"type":"text_delta","seq":60,"request_id":"cli","text":" you'd","output":""}
+{"type":"text_delta","seq":61,"request_id":"cli","text":" like","output":""}
+{"type":"text_delta","seq":62,"request_id":"cli","text":" me","output":""}
+{"type":"text_delta","seq":63,"request_id":"cli","text":" to","output":""}
+{"type":"text_delta","seq":64,"request_id":"cli","text":" troubleshoot","output":""}
+{"type":"text_delta","seq":65,"request_id":"cli","text":" or","output":""}
+{"type":"text_delta","seq":66,"request_id":"cli","text":" try","output":""}
+{"type":"text_delta","seq":67,"request_id":"cli","text":" a","output":""}
+{"type":"text_delta","seq":68,"request_id":"cli","text":" different","output":""}
+{"type":"text_delta","seq":69,"request_id":"cli","text":" approach","output":""}
+{"type":"text_delta","seq":70,"request_id":"cli","text":".","output":""}
+{"type":"turn_end","seq":71,"request_id":"cli","text":"There was an error when trying to call fixture_echo; the extension tool returned exit status 19. This means the command failed and was not retried as per your instruction. The error might be related to how the fixture_echo is invoked or the environment configuration. Let me know if you'd like me to troubleshoot or try a different approach.","output":"","status":"completed"}

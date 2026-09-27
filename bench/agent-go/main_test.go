@@ -1,4 +1,4 @@
-package main
+package agent
 
 import (
 	"encoding/json"
@@ -675,7 +675,7 @@ func TestFleetRunsAgentsInProcess(t *testing.T) {
 			t.Fatalf("a%d exit = %q", i, b)
 		}
 		lg, _ := os.ReadFile(filepath.Join(wd, "agent.log"))
-		if !strings.Contains(string(lg), "· bash(") || !strings.Contains(string(lg), "ok") {
+		if !strings.Contains(string(lg), "· bash -> 11 bytes\n") || !strings.HasSuffix(string(lg), "ok\n") {
 			t.Fatalf("a%d agent.log incomplete: %q", i, lg)
 		}
 	}

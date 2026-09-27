@@ -1,0 +1,7 @@
+{"type":"turn_start","seq":1,"request_id":"sdk"}
+{"type":"tool_start","seq":2,"request_id":"sdk","tool_call_id":"call_SFqoXPZQSR0DKt7GnSbcLypc","name":"fixture_echo","arguments":"{\"value\":\"SDK_VALUE_8a12bd4733be\"}"}
+{"type":"tool_end","seq":3,"request_id":"sdk","tool_call_id":"call_SFqoXPZQSR0DKt7GnSbcLypc","name":"fixture_echo","output":"EXT_TOOL_OK {\"value\":\"SDK_VALUE_8a12bd4733be\"}\n"}
+{"type":"text_delta","seq":4,"request_id":"sdk","text":"SDK"}
+{"type":"text_delta","seq":5,"request_id":"sdk","text":"_EXTENSION"}
+{"type":"text_delta","seq":6,"request_id":"sdk","text":"_DONE"}
+{"type":"turn_end","seq":7,"request_id":"sdk","text":"SDK_EXTENSION_DONE\n","status":"completed"}

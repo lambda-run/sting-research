@@ -1,0 +1,26 @@
+Commands: /quit, /model NAME, /export FILE, /history, /compact, /branch N FILE, /skills, /skill:NAME, /template NAME. End a line with \ for multiline input.
+agent-go> 0 system You are a coding agent. Use the tools to inspect and edit files in the working directory. When the t...[truncated]
+1 user Remember this non-secret fixture identifier for later: MEMORY_e6bf480b7f18de8b. Complete exactly the...[truncated]
+2 assistant I'll start by reading seed.txt.
+3 tool ALPHA 
+4 assistant 
+5 tool wrote result.txt
+6 assistant 
+7 tool edited result.txt
+8 assistant 
+9 tool BETA SHELL_OK 
+10 assistant All four tools used as required: read seed.txt ("ALPHA"), wrote result.txt with ALPHA, edited ALPHA ...[truncated]
+11 user Without calling tools, reply with only the non-secret fixture identifier I asked you to remember.
+12 assistant MEMORY_e6bf480b7f18de8b
+13 user Without tools reply only the non-secret fixture identifier I asked you to remember.
+14 assistant MEMORY_e6bf480b7f18de8b
+15 user Without tools reply only the non-secret fixture identifier I asked you to remember.
+16 assistant MEMORY_e6bf480b7f18de8b
+17 user Skill echo-skill (resolve supporting files relative to /home/ubuntu/agentfleet/docs/evidence/2026-09...[truncated]
+18 assistant SKILL_BODY_73452ee228516c42
+19 user Skill manual-skill (resolve supporting files relative to /home/ubuntu/agentfleet/docs/evidence/2026-...[truncated]
+20 assistant MANUAL_LOADED
+21 user Do not use tools. Reply exactly: Template arguments: alpha beta | gamma | alpha beta gamma | alpha b...[truncated]
+22 assistant Template arguments: alpha beta | gamma | alpha beta gamma | alpha beta gamma
+agent-go> Branch saved; active session unchanged. Resume it with --resume.
+agent-go> 

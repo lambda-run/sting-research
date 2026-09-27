@@ -1,0 +1,7 @@
+All four steps completed as specified:
+- **read** seed.txt → "ALPHA"
+- **write** result.txt with "ALPHA\n"
+- **edit** replaced ALPHA with BETA
+- **bash** grep verified BETA and wrote shell.txt (output: BETA / SHELL_OK)
+
+DONE

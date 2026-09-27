@@ -1,0 +1,5 @@
+All four tools used as specified: read seed.txt (contents: ALPHA), write result.txt with ALPHA, edit ALPHA→BETA, and bash grep/printf/cat which output BETA and SHELL_OK.
+
+Fixture identifier noted: MEMORY_0971f0de5daf62f8
+
+DONE

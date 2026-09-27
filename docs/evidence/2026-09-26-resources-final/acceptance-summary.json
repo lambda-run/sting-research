@@ -1,0 +1,63 @@
+{
+  "scope": "Exact-build functional acceptance of native behavioral subsets; not full Pi compatibility or performance ranking",
+  "passed": 736,
+  "total": 736,
+  "agents": [
+    {
+      "agent": "c",
+      "artifact_sha256": "3d8ad3162fdb807f037921a3eea6ed02cf640e1e2eaddff7eea1b35b2629ea80",
+      "checks_passed": 184,
+      "checks_total": 184,
+      "verified_native_criteria": 19,
+      "model_requests": 60,
+      "evidence": [
+        "docs/evidence/2026-09-26-resources-feature-final/c/result.json",
+        "docs/evidence/2026-09-26-resources-interaction-final/c/result.json",
+        "docs/evidence/2026-09-26-resources-automation-final/c/result.json",
+        "docs/evidence/2026-09-26-resources-final/c/result.json"
+      ]
+    },
+    {
+      "agent": "rust",
+      "artifact_sha256": "93668c6b11b13bdb6c2fd25691935bd08e4238c10dfb69c5d7fe5d448e5cce26",
+      "checks_passed": 184,
+      "checks_total": 184,
+      "verified_native_criteria": 19,
+      "model_requests": 65,
+      "evidence": [
+        "docs/evidence/2026-09-26-resources-feature-final/rust/result.json",
+        "docs/evidence/2026-09-26-resources-interaction-final/rust/result.json",
+        "docs/evidence/2026-09-26-resources-automation-final/rust/result.json",
+        "docs/evidence/2026-09-26-resources-final/rust/result.json"
+      ]
+    },
+    {
+      "agent": "go",
+      "artifact_sha256": "3c75d9e027f2d822287366989d58c2b758404cbf783668ed6353abd69417bf72",
+      "checks_passed": 184,
+      "checks_total": 184,
+      "verified_native_criteria": 19,
+      "model_requests": 65,
+      "evidence": [
+        "docs/evidence/2026-09-26-resources-feature-final/go/result.json",
+        "docs/evidence/2026-09-26-resources-interaction-final/go/result.json",
+        "docs/evidence/2026-09-26-resources-automation-final/go/result.json",
+        "docs/evidence/2026-09-26-resources-final/go/result.json"
+      ]
+    },
+    {
+      "agent": "zen",
+      "artifact_sha256": "16551426d72d919be1609528296b125f9a4c981882e282924fa850e11f79dd5f",
+      "checks_passed": 184,
+      "checks_total": 184,
+      "verified_native_criteria": 19,
+      "model_requests": 62,
+      "evidence": [
+        "docs/evidence/2026-09-26-resources-feature-final/zen/result.json",
+        "docs/evidence/2026-09-26-resources-interaction-final/zen/result.json",
+        "docs/evidence/2026-09-26-resources-automation-final/zen/result.json",
+        "docs/evidence/2026-09-26-resources-confirmation/zen/result.json"
+      ]
+    }
+  ]
+}

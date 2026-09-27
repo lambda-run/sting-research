@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "cwd": "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-automation/c/work",
+  "model": "openai/gpt-4.1-mini",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
+    },
+    {
+      "role": "user",
+      "content": "Use bash once to run exactly: printf 'ACTIVE' > rpc-active.txt; sleep 2; printf 'DONE' > rpc-first.txt. Then reply INITIAL_DONE. Do not call any further tools."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_U1BO0ppAq5LkCUJ7KgJpNQtu",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\":\"printf 'ACTIVE' > rpc-active.txt; sleep 2; printf 'DONE' > rpc-first.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_U1BO0ppAq5LkCUJ7KgJpNQtu",
+      "content": ""
+    },
+    {
+      "role": "user",
+      "content": "Do not call more tools. Reply exactly STEERED_296d2763f068"
+    },
+    {
+      "role": "assistant",
+      "content": "STEERED_296d2763f068"
+    },
+    {
+      "role": "user",
+      "content": "Do not call tools. Reply exactly FOLLOWUP_296d2763f068"
+    },
+    {
+      "role": "assistant",
+      "content": "FOLLOWUP_296d2763f068"
+    },
+    {
+      "role": "user",
+      "content": "Use bash once to run exactly: printf 'READY' > rpc-cancel-ready.txt; sleep 15; printf 'BAD' > rpc-delayed-bad.txt. Then reply LATE_DONE."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_lSKpVU27HRj5FWRhNEfkYb3I",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\":\"printf 'READY' > rpc-cancel-ready.txt; sleep 15; printf 'BAD' > rpc-delayed-bad.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_lSKpVU27HRj5FWRhNEfkYb3I",
+      "content": "Canceled by user during tool execution.\nexit error: signal 9\n"
+    },
+    {
+      "role": "assistant",
+      "content": "Canceled by user."
+    },
+    {
+      "role": "user",
+      "content": "Do not call tools. Reply exactly RECOVERED_296d2763f068"
+    },
+    {
+      "role": "assistant",
+      "content": "RECOVERED_296d2763f068"
+    },
+    {
+      "role": "user",
+      "content": "Do not use tools. Write exactly 500 numbered short sentences describing a garden. Start immediately with 1. MODEL_STREAM_START_296d2763f068. Continue through sentence 500."
+    },
+    {
+      "role": "assistant",
+      "content": "Canceled by user."
+    },
+    {
+      "role": "user",
+      "content": "Do not call tools. Reply exactly HTTP_RECOVERED_296d2763f068"
+    },
+    {
+      "role": "assistant",
+      "content": "HTTP_RECOVERED_296d2763f068"
+    }
+  ]
+}

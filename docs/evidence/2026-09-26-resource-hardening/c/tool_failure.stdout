@@ -1,0 +1,4 @@
+{"type":"turn_start","seq":1,"request_id":"cli"}
+{"tool_call_id":"call_ibsCgregrGCicxamqtIoDp02","name":"fixture_echo","arguments":"{\"value\":\"FAIL_VALUE_b5b5aa62b827\"}","type":"tool_start","seq":2,"request_id":"cli"}
+{"tool_call_id":"call_ibsCgregrGCicxamqtIoDp02","name":"fixture_echo","output":"extension fixture tool failed (exit failure, status 4864)\n","type":"tool_end","seq":3,"request_id":"cli"}
+{"status":"error","text":"","error":"agent turn failed","type":"turn_end","seq":4,"request_id":"cli"}

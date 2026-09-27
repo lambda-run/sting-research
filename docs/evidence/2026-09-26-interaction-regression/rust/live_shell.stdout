@@ -1,0 +1,6 @@
+I'll run that command.
+PROGRESS_BEGIN
+PROGRESS_END
+Command ran successfully — output was `PROGRESS_BEGIN` followed by `PROGRESS_END` after the 3-second sleep.
+
+DONE

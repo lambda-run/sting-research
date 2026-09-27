@@ -1,0 +1,1 @@
+resource: template does-not-exist: lstat /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-resources/go/project/work/.pi/prompts/does-not-exist.md: no such file or directory

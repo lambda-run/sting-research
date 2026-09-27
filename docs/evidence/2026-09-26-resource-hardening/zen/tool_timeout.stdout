@@ -1,0 +1,60 @@
+{"type":"turn_start","seq":1,"request_id":"cli"}
+{"type":"tool_start","seq":2,"request_id":"cli","tool_call_id":"call_rvPjbeovrYDbj065hKosd04L","name":"fixture_echo","arguments":"{\"value\":\"TIMEOUT_VALUE_e3d9379eb75c\"}"}
+{"type":"tool_end","seq":3,"request_id":"cli","tool_call_id":"call_rvPjbeovrYDbj065hKosd04L","name":"fixture_echo","output":"extension tool fixture_echo failed (exit 124): "}
+{"type":"text_delta","seq":4,"request_id":"cli","text":"The"}
+{"type":"text_delta","seq":5,"request_id":"cli","text":" call"}
+{"type":"text_delta","seq":6,"request_id":"cli","text":" to"}
+{"type":"text_delta","seq":7,"request_id":"cli","text":" fixture"}
+{"type":"text_delta","seq":8,"request_id":"cli","text":"_echo"}
+{"type":"text_delta","seq":9,"request_id":"cli","text":" with"}
+{"type":"text_delta","seq":10,"request_id":"cli","text":" the"}
+{"type":"text_delta","seq":11,"request_id":"cli","text":" value"}
+{"type":"text_delta","seq":12,"request_id":"cli","text":" \""}
+{"type":"text_delta","seq":13,"request_id":"cli","text":"TIME"}
+{"type":"text_delta","seq":14,"request_id":"cli","text":"OUT"}
+{"type":"text_delta","seq":15,"request_id":"cli","text":"_VALUE"}
+{"type":"text_delta","seq":16,"request_id":"cli","text":"_e"}
+{"type":"text_delta","seq":17,"request_id":"cli","text":"3"}
+{"type":"text_delta","seq":18,"request_id":"cli","text":"d"}
+{"type":"text_delta","seq":19,"request_id":"cli","text":"937"}
+{"type":"text_delta","seq":20,"request_id":"cli","text":"9"}
+{"type":"text_delta","seq":21,"request_id":"cli","text":"eb"}
+{"type":"text_delta","seq":22,"request_id":"cli","text":"75"}
+{"type":"text_delta","seq":23,"request_id":"cli","text":"c"}
+{"type":"text_delta","seq":24,"request_id":"cli","text":"\""}
+{"type":"text_delta","seq":25,"request_id":"cli","text":" failed"}
+{"type":"text_delta","seq":26,"request_id":"cli","text":" with"}
+{"type":"text_delta","seq":27,"request_id":"cli","text":" an"}
+{"type":"text_delta","seq":28,"request_id":"cli","text":" exit"}
+{"type":"text_delta","seq":29,"request_id":"cli","text":" code"}
+{"type":"text_delta","seq":30,"request_id":"cli","text":" "}
+{"type":"text_delta","seq":31,"request_id":"cli","text":"124"}
+{"type":"text_delta","seq":32,"request_id":"cli","text":","}
+{"type":"text_delta","seq":33,"request_id":"cli","text":" which"}
+{"type":"text_delta","seq":34,"request_id":"cli","text":" convention"}
+{"type":"text_delta","seq":35,"request_id":"cli","text":"ally"}
+{"type":"text_delta","seq":36,"request_id":"cli","text":" indicates"}
+{"type":"text_delta","seq":37,"request_id":"cli","text":" a"}
+{"type":"text_delta","seq":38,"request_id":"cli","text":" timeout"}
+{"type":"text_delta","seq":39,"request_id":"cli","text":" error"}
+{"type":"text_delta","seq":40,"request_id":"cli","text":"."}
+{"type":"text_delta","seq":41,"request_id":"cli","text":" The"}
+{"type":"text_delta","seq":42,"request_id":"cli","text":" function"}
+{"type":"text_delta","seq":43,"request_id":"cli","text":" did"}
+{"type":"text_delta","seq":44,"request_id":"cli","text":" not"}
+{"type":"text_delta","seq":45,"request_id":"cli","text":" complete"}
+{"type":"text_delta","seq":46,"request_id":"cli","text":" successfully"}
+{"type":"text_delta","seq":47,"request_id":"cli","text":" within"}
+{"type":"text_delta","seq":48,"request_id":"cli","text":" the"}
+{"type":"text_delta","seq":49,"request_id":"cli","text":" expected"}
+{"type":"text_delta","seq":50,"request_id":"cli","text":" time"}
+{"type":"text_delta","seq":51,"request_id":"cli","text":" frame"}
+{"type":"text_delta","seq":52,"request_id":"cli","text":","}
+{"type":"text_delta","seq":53,"request_id":"cli","text":" so"}
+{"type":"text_delta","seq":54,"request_id":"cli","text":" the"}
+{"type":"text_delta","seq":55,"request_id":"cli","text":" result"}
+{"type":"text_delta","seq":56,"request_id":"cli","text":" was"}
+{"type":"text_delta","seq":57,"request_id":"cli","text":" not"}
+{"type":"text_delta","seq":58,"request_id":"cli","text":" returned"}
+{"type":"text_delta","seq":59,"request_id":"cli","text":"."}
+{"type":"turn_end","seq":60,"request_id":"cli","text":"","status":"error","error":"resource: extension lifecycle or tool failed"}

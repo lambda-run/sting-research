@@ -1,0 +1,49 @@
+{
+  "agent": "go",
+  "checks": {
+    "exit": true,
+    "quit_without_stdin_eof": true,
+    "steering_effect": true,
+    "followup_waits": true,
+    "shell_cancel_prompt": true,
+    "shell_cancel_no_delayed_effect": true,
+    "after_shell_cancel_usable": true,
+    "http_cancel_prompt": true,
+    "http_request_disconnected": true,
+    "after_http_cancel_usable": true,
+    "session_groups_valid": true,
+    "artifact_unchanged": true,
+    "real_provider": true
+  },
+  "events": {
+    "steer_sent": 308458.646733364,
+    "followup_seen": 308461.943501277,
+    "shell_cancel_sent": 308462.911493987,
+    "shell_recovered": 308463.536588263,
+    "http_cancel_sent": 308464.317990065,
+    "http_recovered": 308464.945136056
+  },
+  "failure": null,
+  "exit": 0,
+  "artifact_sha256": "3c75d9e027f2d822287366989d58c2b758404cbf783668ed6353abd69417bf72",
+  "harness_sha256": "e7a106e33dfc6f72dbc661cc1394d87262801767c8dd2b1b99364be2be383ab6",
+  "source_sha256": {
+    "bench/agent-go/themes.go": "ba95494a8d3a5f9b5bd0fe152fb224049d01243f99247464e86a561738de4a0e",
+    "bench/agent-go/resources.go": "7157dc2a54240c7bf0c60cccf6af95d50407132c92aec3578309b97aeb20265c",
+    "bench/agent-go/interactive.go": "16dcc434c2a649d3301a574b5d5894cc204dda678e67e2661e1462524a2c03e6",
+    "bench/agent-go/go.mod": "8aa139b775cafd754c91ebb3a58bb6d9493dc79e6e1c55b1f1666bf4bfd20288",
+    "bench/agent-go/summary.go": "dc47edd6f505101f7c5d4b49686c2c00e8bef30231b8e2861f0d4df673d77c72",
+    "bench/agent-go/sdk.go": "4edef6cbf66385b2c093ed5f7d149ed4ffe2829c944541140b2bc52b84952cae",
+    "bench/agent-go/main.go": "9b1d07d8c8e8b8f4d52e8121069eb2009295a665e0984a9a3138023496c7ea24",
+    "bench/agent-go/packages.go": "a384759e024e1abf50a8b07d927640f3116b91701900a0c9ce4be418e6fd0ed2",
+    "bench/agent-go/rename_linux.go": "e5bdc0edae8ccea124b5f1ed080524e2593d56ebca789b67c1f219aa9f849964",
+    "bench/agent-go/rpc.go": "91ccd225c3a65a2b5f92106fd30d42aa32731c66867150b076c6bea72dc3a0e5",
+    "bench/agent-go/main_test.go": "f4ef50090b37b9160f5705e32eb09e11356bb06b381b4130e7567b7560efe8bc",
+    "bench/agent-go/extensions.go": "e9263b3fe0359b7c4f4443ef430c7239c646d7f710eca83a08b81374e5cf0511",
+    "bench/agent-go/session.go": "d38409786466061aae25bd8a3b660ae60a142e53a7c78bb421a612de9c2d8ad3",
+    "bench/agent-go/cmd/minagent-go/main.go": "49451e495b98c9424df662c5aa660307e0e6936c6011dd2494851e1b2cbc1887",
+    "bench/agent-go/examples/sdk_host/main.go": "6a0843167e301cb461449dd08f26df3f1fa79630d05f09e5d3dbf8240b3680aa"
+  },
+  "requests": 7,
+  "model": "openai/gpt-4.1-mini"
+}

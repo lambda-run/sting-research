@@ -19,6 +19,8 @@ __pycache__/
 .venv/
 
 # Build artifacts and dependency caches
+bench/baselines/pi/node_modules/
+bench/baselines/pi/source/
 bench/agent-rs/target/
 bench/agent-ml/_build/
 bench/agent-ex/_build/
@@ -70,8 +72,8 @@ docs/evidence/**/verification/
 docs/evidence/**/out.txt
 docs/evidence/**/time.txt
 docs/evidence/**/cpu.txt
-docs/evidence/**/result.json
 docs/evidence/**/agent-*.txt
+docs/evidence/**/pi-config/
 docs/evidence/**/exit
 # Provider account limits are local configuration, not benchmark evidence.
 docs/evidence/**/provider-key-limits.json
@@ -86,3 +88,9 @@ docs/evidence/**/relay-framing-attempt/
 # Generated native binaries and local run artifacts
 bench/agent-*/build/
 /exit
+
+# Acceptance results are evidence; mutable fixture projects and locks are not.
+docs/evidence/**/project/
+docs/evidence/**/*.lock
+docs/evidence/**/.stage.*/
+docs/evidence/**/.remove.*/

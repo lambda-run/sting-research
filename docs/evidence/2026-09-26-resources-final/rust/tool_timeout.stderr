@@ -1,0 +1,2 @@
+extension tool fixture_echo: extension invocation timeout: exceeded 30 seconds
+· fixture_echo(...) -> 56 bytes

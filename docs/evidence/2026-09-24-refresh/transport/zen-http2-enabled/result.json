@@ -1,0 +1,34 @@
+{
+  "agent": "zen",
+  "n": 1,
+  "mode": "direct",
+  "label": "zen-http2-enabled",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/transport/zen-http2-enabled/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 139,
+  "timeout": false,
+  "wall_seconds": 1.1646942669904092,
+  "peak_tree_rss_kib": 9828,
+  "peak_tree_pss_kib": 2629,
+  "memory_samples": 23,
+  "verified": 0,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 1,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": false
+    }
+  ],
+  "artifact_bytes": 137208,
+  "artifact_sha256": "418def84a3e7c90f22004a29ff3f86b088ad41ce6b8e5fc866a06ad4ff745dcd",
+  "cpu_user_seconds": 0.01,
+  "cpu_system_seconds": 0.0,
+  "max_process_rss_kib": 8064
+}

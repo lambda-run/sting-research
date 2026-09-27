@@ -1,0 +1,140 @@
+// Project RPC v1: a control thread parses JSON while one worker owns history.
+Agent, Fault, Backoff, Msg, ModelTransport, ArgBad, describe_fault = agent
+Vec = std.collections
+Interaction, EventOutput, start_rpc, raw_request, submit, busy, queued, cancel, finish = std.proc
+ThreadError = std.env
+str = std.text
+Alloc = std.mem
+Jsons, obj = std.json.json_write
+read = std.json.json_read
+loop = std.core
+
+response = (a: Alloc, output: EventOutput, id: str, ok: bool, error: str, control: Interaction, model: str, state: bool) Res<(), Fault> {
+    line ::= a.String().try();
+    root ::= line.obj().try();
+    root.text("type", "response", line).try();
+    root.text("id", id, line).try();
+    root.key("ok", line).try();
+    line.add(ok.match({ true => "true", false => "false" })).try();
+    (!error.is_empty()).then(() { root.text("error", error, line).try(); });
+    state.then(() {
+        root.key("state", line).try();
+        info ::= line.obj().try();
+        info.key("busy", line).try();
+        line.add(control.busy().match({ true => "true", false => "false" })).try();
+        info.key("queued", line).try();
+        line.fmt("{}", control.queued()).try();
+        info.text("model", model, line).try();
+        info.close(line).try();
+    });
+    root.close(line).try();
+    output.write(line.view()).try();
+    Ok(())
+}
+
+dispatch = (a: Alloc, control: Interaction, output: EventOutput, model: str, raw: str) Res<bool, Fault> {
+    tree ::= a.Jsons();
+    root = read(a, tree, raw).try();
+    id = tree.text_at(root, "id").ok_or(ArgBad(field: "request id must be a nonempty string")).try();
+    (!id.is_empty()).ensure(ArgBad(field: "request id must be nonempty")).try();
+    method = tree.text_at(root, "method").ok_or(ArgBad(field: "method must be a string")).try();
+    method.match({
+        "state" => { response(a, output, id, true, "", control, model, true).try(); Ok(false) },
+        "quit" => { response(a, output, id, true, "", control, model, false).try(); Ok(true) },
+        "cancel" => {
+            active = control.cancel();
+            response(a, output, id, active, active.match({ true => "", false => "no active task" }), control, model, false).try();
+            Ok(false)
+        },
+        _ => {
+            (method.eq("prompt") || method.eq("followup") || method.eq("steer")).ensure(ArgBad(field: "unknown RPC method")).try();
+            text = tree.text_at(root, "text").ok_or(ArgBad(field: "text must be a nonempty string")).try();
+            (!text.trim().value_or("").is_empty()).ensure(ArgBad(field: "text must be nonempty")).try();
+            method.eq("steer").match({
+                true => {
+                    control.busy().ensure(ArgBad(field: "no active task to steer")).try();
+                    control.submit(text, true).try();
+                },
+                false => control.submit(raw, false).try(),
+            });
+            response(a, output, id, true, "", control, model, false).try();
+            Ok(false)
+        },
+    })
+}
+
+reader = (env: Env, control: Interaction, output: EventOutput, model: str) Res<(), Fault> {
+    done ::= false;
+    loop(!done, (h) {
+        a ::= env.mem.alloc();
+        control.raw_request(a).try().match({
+            None => { done = true; },
+            Ok(line) => {
+                dispatch(a, control, output, model, line.view()).match({
+                    Ok(quit) => { done = quit; },
+                    Err(error) => {
+                        tree ::= a.Jsons();
+                        id = read(a, tree, line.view()).match({ Ok(root) => tree.text_or(root, "id", ""), Err(_) => "" });
+                        detail = error.describe_fault(a).try();
+                        response(a, output, id, false, detail.view(), control, model, false).try();
+                    },
+                });
+            },
+        });
+    });
+    control.finish();
+    Ok(())
+}
+
+worker = (ag :: Agent, control: Interaction, output: EventOutput, msgs :: Vec<Msg>, transport :: ModelTransport, backoff :: Backoff) Res<i32, Fault> {
+    done ::= false;
+    loop(!done, (h) {
+        control.next(ag.alloc, false).try().match({
+            None => { done = true; },
+            Ok(raw) => {
+                tree ::= ag.alloc.Jsons();
+                node = read(ag.alloc, tree, raw.view()).try();
+                id = tree.text_at(node, "id").ok_or(ArgBad(field: "queued request id")).try();
+                text = tree.text_at(node, "text").ok_or(ArgBad(field: "queued request text")).try();
+                ag.observe(output, id);
+                out ::= ag.alloc.String().try();
+                log ::= ag.alloc.String().try();
+                control.begin();
+                result = ag.submit(transport, backoff, msgs, text, out, log);
+                result.match({
+                    Ok(_) => (),
+                    Err(error) => { detail = error.describe_fault(ag.alloc).try(); ag.env.out.errorln("{}", detail.view()).try(); },
+                });
+            },
+        });
+    });
+    Ok(0)
+}
+
+run_inner = (ag :: Agent, output: EventOutput, control: Interaction) Res<i32, Fault> {
+    msgs ::= ag.history(false).try();
+    log ::= ag.alloc.String().try();
+    transport ::= ag.open_transport(log).try();
+    backoff ::= Backoff.seeded(ag.env.clock.unix().ns);
+    ag.control(control);
+    env = ag.env;
+    model = ag.model;
+    thread = env.threads.spawn(ag.alloc, () Res<i32, ThreadError> {
+        result = reader(env, control, output, model);
+        control.finish();
+        Ok(result.match({ Ok(_) => 0, Err(_) => 1 }))
+    }).try();
+    result = worker(ag, control, output, msgs, transport, backoff);
+    control.finish();
+    thread.join<i32>().try();
+    transport.close(ag.alloc);
+    result
+}
+
+run_rpc* = (ag :: Agent, output: EventOutput) Res<i32, Fault> {
+    control = start_rpc().try();
+    result = run_inner(ag, output, control);
+    control.finish();
+    control.close();
+    result
+}

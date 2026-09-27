@@ -1,0 +1,2864 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-09-26T22:43:04.235417+00:00",
+  "repository": "/home/ubuntu/agentfleet",
+  "collector": {
+    "path": "bench/tools/native_build_inventory.py",
+    "exists": true,
+    "bytes": 17051,
+    "sha256": "290b7b0a8584d57ad9dc45d17125903be8a2f117f19c2f4b013d16e9d44e832d",
+    "mode": "0o664",
+    "mtime_ns": 1790462552719984262
+  },
+  "host": {
+    "system": "Linux",
+    "release": "6.8.0-139-generic",
+    "machine": "x86_64",
+    "python": "3.12.3"
+  },
+  "repository_head": {
+    "argv": [
+      "git",
+      "rev-parse",
+      "HEAD"
+    ],
+    "cwd": "/home/ubuntu/agentfleet",
+    "returncode": 0,
+    "stdout": "127bbd6c4ebee82b8dbc9daf78cf08107d2a51c5\n",
+    "stderr": ""
+  },
+  "tool_versions": {
+    "gcc": {
+      "argv": [
+        "gcc",
+        "--version"
+      ],
+      "cwd": "/home/ubuntu/agentfleet",
+      "returncode": 0,
+      "stdout": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+      "stderr": ""
+    },
+    "go_inspection_command": {
+      "argv": [
+        "/home/ubuntu/.local/go/bin/go",
+        "version"
+      ],
+      "cwd": "/home/ubuntu/agentfleet",
+      "returncode": 0,
+      "stdout": "go version go1.27.0 linux/amd64\n",
+      "stderr": ""
+    },
+    "go_usr_local_launcher": {
+      "argv": [
+        "/usr/local/go/bin/go",
+        "version"
+      ],
+      "cwd": "/home/ubuntu/agentfleet",
+      "returncode": 0,
+      "stdout": "go version go1.23.4 linux/amd64\n",
+      "stderr": ""
+    },
+    "rustc": {
+      "argv": [
+        "/home/ubuntu/.cargo/bin/rustc",
+        "--version",
+        "--verbose"
+      ],
+      "cwd": "/home/ubuntu/agentfleet",
+      "returncode": 0,
+      "stdout": "rustc 1.92.0 (ded5c06cf 2025-12-08)\nbinary: rustc\ncommit-hash: ded5c06cf21d2b93bffd5d884aa6e96934ee4234\ncommit-date: 2025-12-08\nhost: x86_64-unknown-linux-gnu\nrelease: 1.92.0\nLLVM version: 21.1.3\n",
+      "stderr": ""
+    },
+    "cargo": {
+      "argv": [
+        "/home/ubuntu/.cargo/bin/cargo",
+        "--version"
+      ],
+      "cwd": "/home/ubuntu/agentfleet",
+      "returncode": 0,
+      "stdout": "cargo 1.92.0 (344c4567c 2025-10-21)\n",
+      "stderr": ""
+    },
+    "ldd": {
+      "argv": [
+        "ldd",
+        "--version"
+      ],
+      "cwd": "/home/ubuntu/agentfleet",
+      "returncode": 0,
+      "stdout": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\nWritten by Roland McGrath and Ulrich Drepper.\n",
+      "stderr": ""
+    }
+  },
+  "agents": {
+    "c": {
+      "directory": "bench/agent-c",
+      "sdk": "Public agent.h API; libminagent.a links the same native core into a host.",
+      "sources": [
+        {
+          "path": "bench/agent-c/Makefile",
+          "exists": true,
+          "bytes": 1146,
+          "sha256": "72bc9c53a3e6501c8ec70ff3c072ce329f78ebc13431eebf3c105a673cae3869",
+          "mode": "0o664",
+          "mtime_ns": 1790461604228414939
+        },
+        {
+          "path": "bench/agent-c/README.md",
+          "exists": true,
+          "bytes": 18097,
+          "sha256": "75698833f3a8ef61e322d466ca6258c37ce9b8b4e5619eda7fd1a4a02d050332",
+          "mode": "0o664",
+          "mtime_ns": 1790462290945000076
+        },
+        {
+          "path": "bench/agent-c/agent.h",
+          "exists": true,
+          "bytes": 1367,
+          "sha256": "bd59330093df3c6c38592a5d72e7b7d64f36b99abb026476105a4453fe47c080",
+          "mode": "0o664",
+          "mtime_ns": 1790461604228414939
+        },
+        {
+          "path": "bench/agent-c/automation.h",
+          "exists": true,
+          "bytes": 2326,
+          "sha256": "0fec293acfb110bc21f002b5383557e91f499e4301aa13e6f5345244e46d97d8",
+          "mode": "0o664",
+          "mtime_ns": 1790461771549076585
+        },
+        {
+          "path": "bench/agent-c/cli.c",
+          "exists": true,
+          "bytes": 189,
+          "sha256": "a43d80e71e07e9e5e116aa9a4d4e62495f5a5ce8ab4ea86f272f21293ffc29aa",
+          "mode": "0o664",
+          "mtime_ns": 1790460455922915415
+        },
+        {
+          "path": "bench/agent-c/extensions.h",
+          "exists": true,
+          "bytes": 21372,
+          "sha256": "0c7abb9ef95439eca4bed818c91538641c709f7e5ecc5d489e804d9becb2a7ea",
+          "mode": "0o664",
+          "mtime_ns": 1790462088579550220
+        },
+        {
+          "path": "bench/agent-c/interactive.h",
+          "exists": true,
+          "bytes": 11361,
+          "sha256": "e2bba9d7edf09ae19b3065c64ab0d218b1a73100dcad380bc724a708cb0b2784",
+          "mode": "0o664",
+          "mtime_ns": 1790462273362134524
+        },
+        {
+          "path": "bench/agent-c/main.c",
+          "exists": true,
+          "bytes": 84043,
+          "sha256": "34bb5a540e97b5f4fdcf7c10e15cd64357b00ce74e437d2420e613207d83a182",
+          "mode": "0o664",
+          "mtime_ns": 1790461834474574302
+        },
+        {
+          "path": "bench/agent-c/packages.h",
+          "exists": true,
+          "bytes": 13736,
+          "sha256": "5e82bd70ed5e451b9f4bdd5e33f51d646356e92f3883308ba816124fe056a7e5",
+          "mode": "0o664",
+          "mtime_ns": 1790462088590550133
+        },
+        {
+          "path": "bench/agent-c/resources.h",
+          "exists": true,
+          "bytes": 12458,
+          "sha256": "6ddf07fd431dc39c1e33833b81318470f7baf903027f885ae27afed94a83635c",
+          "mode": "0o664",
+          "mtime_ns": 1790462088541550522
+        },
+        {
+          "path": "bench/agent-c/session.h",
+          "exists": true,
+          "bytes": 11016,
+          "sha256": "2618ce7aa63d3c0e811d73a146a8c514ad41257477f9295bcdbbfb7859d0c4a1",
+          "mode": "0o664",
+          "mtime_ns": 1790459079322778931
+        },
+        {
+          "path": "bench/agent-c/themes.h",
+          "exists": true,
+          "bytes": 480,
+          "sha256": "fba949a1910e8aa36692f2ef58ddbc0fb3788add7234986caa90bf5fef442f37",
+          "mode": "0o664",
+          "mtime_ns": 1790461672973864528
+        },
+        {
+          "path": "bench/agent-c/examples/sdk_host.c",
+          "exists": true,
+          "bytes": 1002,
+          "sha256": "58e64f25369bd3687aafa97863b58321e1c17d9f8f02e01128ba2859e04ce0bb",
+          "mode": "0o664",
+          "mtime_ns": 1790461672974864520
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "bench/agent-c/build/minagent-c",
+          "exists": true,
+          "bytes": 97512,
+          "sha256": "3d8ad3162fdb807f037921a3eea6ed02cf640e1e2eaddff7eea1b35b2629ea80",
+          "mode": "0o775",
+          "mtime_ns": 1790462274666124557,
+          "role": "cli",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x167c0 contains 31 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000001 (NEEDED)             Shared library: [libssl.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libcrypto.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libjansson.so.4]\n 0x0000000000000001 (NEEDED)             Shared library: [libnghttp2.so.14]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000000c (INIT)               0x4000\n 0x000000000000000d (FINI)               0x11a58\n 0x0000000000000019 (INIT_ARRAY)         0x16650\n 0x000000000000001b (INIT_ARRAYSZ)       8 (bytes)\n 0x000000000000001a (FINI_ARRAY)         0x16658\n 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)\n 0x000000006ffffef5 (GNU_HASH)           0x3e8\n 0x0000000000000005 (STRTAB)             0x15f8\n 0x0000000000000006 (SYMTAB)             0x410\n 0x000000000000000a (STRSZ)              2583 (bytes)\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000003 (PLTGOT)             0x169f0\n 0x0000000000000002 (PLTRELSZ)           4320 (bytes)\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000017 (JMPREL)             0x2980\n 0x0000000000000007 (RELA)               0x22c0\n 0x0000000000000008 (RELASZ)             1728 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x000000000000001e (FLAGS)              BIND_NOW\n 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE\n 0x000000006ffffffe (VERNEED)            0x2190\n 0x000000006fffffff (VERNEEDNUM)         4\n 0x000000006ffffff0 (VERSYM)             0x2010\n 0x000000006ffffff9 (RELACOUNT)          63\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-c/build/minagent-c"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007ffe2f5ab000)\n\tlibssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3 (0x000072ce4db72000)\n\tlibcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x000072ce4d600000)\n\tlibjansson.so.4 => /lib/x86_64-linux-gnu/libjansson.so.4 (0x000072ce4db61000)\n\tlibnghttp2.so.14 => /lib/x86_64-linux-gnu/libnghttp2.so.14 (0x000072ce4db36000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000072ce4d200000)\n\t/lib64/ld-linux-x86-64.so.2 (0x000072ce4dc4b000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libssl.so.3",
+              "libcrypto.so.3",
+              "libjansson.so.4",
+              "libnghttp2.so.14",
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libssl.so.3",
+                "exists": true,
+                "bytes": 696512,
+                "sha256": "8e49cebd373d90b55f3626da71dd97fe8e95c68dc4c064d8962b27907690736e",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libssl.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libcrypto.so.3",
+                "exists": true,
+                "bytes": 5309400,
+                "sha256": "6a66c3ba6b3749aacc9497973fff00f6ba61c703ba7015d0d7ab3fd9510974b6",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libjansson.so.4",
+                "exists": true,
+                "symlink_target": "libjansson.so.4.14.0",
+                "bytes": 64008,
+                "sha256": "c49935a4b3ac599064281b1f257576087806d0dad7ec46f353bd983b052c5e26",
+                "mode": "0o644",
+                "mtime_ns": 1711848366000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libjansson.so.4.14.0"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libnghttp2.so.14",
+                "exists": true,
+                "symlink_target": "libnghttp2.so.14.26.0",
+                "bytes": 170352,
+                "sha256": "46764ab5b6ca7e353a322054f0bee45d9158a27f3e6a82a2fa4447f2ba9ba268",
+                "mode": "0o644",
+                "mtime_ns": 1782837886000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libnghttp2.so.14.26.0"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          }
+        },
+        {
+          "path": "bench/agent-c/build/sdk_host",
+          "exists": true,
+          "bytes": 77000,
+          "sha256": "3e34f7eeef8bc8bf139a9dae48e5559ca1019c2bd51ae95ace4253da261fc764",
+          "mode": "0o775",
+          "mtime_ns": 1790462275393118999,
+          "role": "sdk_host",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-c/build/sdk_host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x118a0 contains 31 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000001 (NEEDED)             Shared library: [libssl.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libcrypto.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libjansson.so.4]\n 0x0000000000000001 (NEEDED)             Shared library: [libnghttp2.so.14]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000000c (INIT)               0x4000\n 0x000000000000000d (FINI)               0xda90\n 0x0000000000000019 (INIT_ARRAY)         0x11730\n 0x000000000000001b (INIT_ARRAYSZ)       8 (bytes)\n 0x000000000000001a (FINI_ARRAY)         0x11738\n 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)\n 0x000000006ffffef5 (GNU_HASH)           0x3e8\n 0x0000000000000005 (STRTAB)             0x1340\n 0x0000000000000006 (SYMTAB)             0x410\n 0x000000000000000a (STRSZ)              2249 (bytes)\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000003 (PLTGOT)             0x11ad0\n 0x0000000000000002 (PLTRELSZ)           3624 (bytes)\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000017 (JMPREL)             0x2510\n 0x0000000000000007 (RELA)               0x1e80\n 0x0000000000000008 (RELASZ)             1680 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x000000000000001e (FLAGS)              BIND_NOW\n 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE\n 0x000000006ffffffe (VERNEED)            0x1d50\n 0x000000006fffffff (VERNEEDNUM)         4\n 0x000000006ffffff0 (VERSYM)             0x1c0a\n 0x000000006ffffff9 (RELACOUNT)          61\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-c/build/sdk_host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007ffed37f9000)\n\tlibssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3 (0x00007cb8a435e000)\n\tlibcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x00007cb8a3e00000)\n\tlibjansson.so.4 => /lib/x86_64-linux-gnu/libjansson.so.4 (0x00007cb8a434d000)\n\tlibnghttp2.so.14 => /lib/x86_64-linux-gnu/libnghttp2.so.14 (0x00007cb8a4322000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007cb8a3a00000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007cb8a4432000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libssl.so.3",
+              "libcrypto.so.3",
+              "libjansson.so.4",
+              "libnghttp2.so.14",
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libssl.so.3",
+                "exists": true,
+                "bytes": 696512,
+                "sha256": "8e49cebd373d90b55f3626da71dd97fe8e95c68dc4c064d8962b27907690736e",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libssl.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libcrypto.so.3",
+                "exists": true,
+                "bytes": 5309400,
+                "sha256": "6a66c3ba6b3749aacc9497973fff00f6ba61c703ba7015d0d7ab3fd9510974b6",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libjansson.so.4",
+                "exists": true,
+                "symlink_target": "libjansson.so.4.14.0",
+                "bytes": 64008,
+                "sha256": "c49935a4b3ac599064281b1f257576087806d0dad7ec46f353bd983b052c5e26",
+                "mode": "0o644",
+                "mtime_ns": 1711848366000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libjansson.so.4.14.0"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libnghttp2.so.14",
+                "exists": true,
+                "symlink_target": "libnghttp2.so.14.26.0",
+                "bytes": 170352,
+                "sha256": "46764ab5b6ca7e353a322054f0bee45d9158a27f3e6a82a2fa4447f2ba9ba268",
+                "mode": "0o644",
+                "mtime_ns": 1782837886000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libnghttp2.so.14.26.0"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          }
+        },
+        {
+          "path": "bench/agent-c/build/libminagent.a",
+          "exists": true,
+          "bytes": 407838,
+          "sha256": "48016d76c44ebadfe42c58372a03123cfa6610723bfa586ac3f7df71b5e101f2",
+          "mode": "0o664",
+          "mtime_ns": 1790462273696131971,
+          "role": "sdk_static_archive",
+          "dynamic_linking": {
+            "applicable": false,
+            "reason": "Not a standalone ELF executable; archive members are not deployed independently."
+          }
+        }
+      ],
+      "package_metadata": {
+        "pkg_config": {
+          "openssl": {
+            "argv": [
+              "pkg-config",
+              "--modversion",
+              "openssl"
+            ],
+            "cwd": "/home/ubuntu/agentfleet",
+            "returncode": 0,
+            "stdout": "3.0.13\n",
+            "stderr": ""
+          },
+          "jansson": {
+            "argv": [
+              "pkg-config",
+              "--modversion",
+              "jansson"
+            ],
+            "cwd": "/home/ubuntu/agentfleet",
+            "returncode": 0,
+            "stdout": "2.14\n",
+            "stderr": ""
+          },
+          "libnghttp2": {
+            "argv": [
+              "pkg-config",
+              "--modversion",
+              "libnghttp2"
+            ],
+            "cwd": "/home/ubuntu/agentfleet",
+            "returncode": 0,
+            "stdout": "1.59.0\n",
+            "stderr": ""
+          }
+        },
+        "link_flags": {
+          "argv": [
+            "pkg-config",
+            "--libs",
+            "openssl",
+            "jansson",
+            "libnghttp2"
+          ],
+          "cwd": "/home/ubuntu/agentfleet",
+          "returncode": 0,
+          "stdout": "-lssl -lcrypto -ljansson -lnghttp2 \n",
+          "stderr": ""
+        }
+      }
+    },
+    "go": {
+      "directory": "bench/agent-go",
+      "sdk": "Source package API in sdk.go; no separately published library archive.",
+      "sources": [
+        {
+          "path": "bench/agent-go/README.md",
+          "exists": true,
+          "bytes": 11332,
+          "sha256": "5451a1005f04264aee9d7ec899f3f067fb4077627a743e1e1e157e7b2e7d5960",
+          "mode": "0o664",
+          "mtime_ns": 1790462020935088497
+        },
+        {
+          "path": "bench/agent-go/extensions.go",
+          "exists": true,
+          "bytes": 12155,
+          "sha256": "e9263b3fe0359b7c4f4443ef430c7239c646d7f710eca83a08b81374e5cf0511",
+          "mode": "0o664",
+          "mtime_ns": 1790462241000381627
+        },
+        {
+          "path": "bench/agent-go/go.mod",
+          "exists": true,
+          "bytes": 25,
+          "sha256": "8aa139b775cafd754c91ebb3a58bb6d9493dc79e6e1c55b1f1666bf4bfd20288",
+          "mode": "0o664",
+          "mtime_ns": 1790459390106533355
+        },
+        {
+          "path": "bench/agent-go/interactive.go",
+          "exists": true,
+          "bytes": 6492,
+          "sha256": "16dcc434c2a649d3301a574b5d5894cc204dda678e67e2661e1462524a2c03e6",
+          "mode": "0o664",
+          "mtime_ns": 1790461611037360382
+        },
+        {
+          "path": "bench/agent-go/main.go",
+          "exists": true,
+          "bytes": 27339,
+          "sha256": "9b1d07d8c8e8b8f4d52e8121069eb2009295a665e0984a9a3138023496c7ea24",
+          "mode": "0o664",
+          "mtime_ns": 1790461611041360350
+        },
+        {
+          "path": "bench/agent-go/main_test.go",
+          "exists": true,
+          "bytes": 23267,
+          "sha256": "f4ef50090b37b9160f5705e32eb09e11356bb06b381b4130e7567b7560efe8bc",
+          "mode": "0o664",
+          "mtime_ns": 1790460397933429366
+        },
+        {
+          "path": "bench/agent-go/packages.go",
+          "exists": true,
+          "bytes": 11630,
+          "sha256": "a384759e024e1abf50a8b07d927640f3116b91701900a0c9ce4be418e6fd0ed2",
+          "mode": "0o664",
+          "mtime_ns": 1790462020934088505
+        },
+        {
+          "path": "bench/agent-go/rename_linux.go",
+          "exists": true,
+          "bytes": 831,
+          "sha256": "e5bdc0edae8ccea124b5f1ed080524e2593d56ebca789b67c1f219aa9f849964",
+          "mode": "0o664",
+          "mtime_ns": 1790462020941088449
+        },
+        {
+          "path": "bench/agent-go/resources.go",
+          "exists": true,
+          "bytes": 8717,
+          "sha256": "7157dc2a54240c7bf0c60cccf6af95d50407132c92aec3578309b97aeb20265c",
+          "mode": "0o664",
+          "mtime_ns": 1790461611040360358
+        },
+        {
+          "path": "bench/agent-go/rpc.go",
+          "exists": true,
+          "bytes": 3207,
+          "sha256": "91ccd225c3a65a2b5f92106fd30d42aa32731c66867150b076c6bea72dc3a0e5",
+          "mode": "0o664",
+          "mtime_ns": 1790460993865358983
+        },
+        {
+          "path": "bench/agent-go/sdk.go",
+          "exists": true,
+          "bytes": 7260,
+          "sha256": "4edef6cbf66385b2c093ed5f7d149ed4ffe2829c944541140b2bc52b84952cae",
+          "mode": "0o664",
+          "mtime_ns": 1790461611038360374
+        },
+        {
+          "path": "bench/agent-go/session.go",
+          "exists": true,
+          "bytes": 14021,
+          "sha256": "d38409786466061aae25bd8a3b660ae60a142e53a7c78bb421a612de9c2d8ad3",
+          "mode": "0o664",
+          "mtime_ns": 1790462020946088409
+        },
+        {
+          "path": "bench/agent-go/summary.go",
+          "exists": true,
+          "bytes": 2285,
+          "sha256": "dc47edd6f505101f7c5d4b49686c2c00e8bef30231b8e2861f0d4df673d77c72",
+          "mode": "0o664",
+          "mtime_ns": 1790460397932429375
+        },
+        {
+          "path": "bench/agent-go/themes.go",
+          "exists": true,
+          "bytes": 1783,
+          "sha256": "ba95494a8d3a5f9b5bd0fe152fb224049d01243f99247464e86a561738de4a0e",
+          "mode": "0o664",
+          "mtime_ns": 1790461611038360374
+        },
+        {
+          "path": "bench/agent-go/cmd/minagent-go/main.go",
+          "exists": true,
+          "bytes": 68,
+          "sha256": "49451e495b98c9424df662c5aa660307e0e6936c6011dd2494851e1b2cbc1887",
+          "mode": "0o664",
+          "mtime_ns": 1790460397933429366
+        },
+        {
+          "path": "bench/agent-go/examples/sdk_host/main.go",
+          "exists": true,
+          "bytes": 741,
+          "sha256": "6a0843167e301cb461449dd08f26df3f1fa79630d05f09e5d3dbf8240b3680aa",
+          "mode": "0o664",
+          "mtime_ns": 1790461812045753275
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "bench/agent-go/build/minagent-go",
+          "exists": true,
+          "bytes": 6357284,
+          "sha256": "3c75d9e027f2d822287366989d58c2b758404cbf783668ed6353abd69417bf72",
+          "mode": "0o775",
+          "mtime_ns": 1790462241518377675,
+          "role": "cli",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x5c6240 contains 19 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000004 (HASH)               0x7fc880\n 0x0000000000000006 (SYMTAB)             0x7fcbe0\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000005 (STRTAB)             0x7fc960\n 0x000000000000000a (STRSZ)              639 (bytes)\n 0x0000000000000007 (RELA)               0x7fc428\n 0x0000000000000008 (RELASZ)             24 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x0000000000000003 (PLTGOT)             0x9c6380\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000006ffffffb (FLAGS_1)            Flags: None\n 0x000000006ffffffe (VERNEED)            0x7fc820\n 0x000000006fffffff (VERNEEDNUM)         1\n 0x000000006ffffff0 (VERSYM)             0x7fc7c0\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000002 (PLTRELSZ)           888 (bytes)\n 0x0000000000000017 (JMPREL)             0x7fc440\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007ffed7b48000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000717ddd600000)\n\t/lib64/ld-linux-x86-64.so.2 (0x0000717ddd888000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          },
+          "embedded_build_info": {
+            "argv": [
+              "/home/ubuntu/.local/go/bin/go",
+              "version",
+              "-m",
+              "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go"
+            ],
+            "cwd": "/home/ubuntu/agentfleet",
+            "returncode": 0,
+            "stdout": "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go: go1.24.0\n\tpath\tagent-go/cmd/minagent-go\n\tmod\tagent-go\tv0.0.0-20260925034740-127bbd6c4ebe+dirty\t\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=1\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=127bbd6c4ebee82b8dbc9daf78cf08107d2a51c5\n\tbuild\tvcs.time=2026-09-25T03:47:40Z\n\tbuild\tvcs.modified=true\n",
+            "stderr": ""
+          }
+        },
+        {
+          "path": "bench/agent-go/build/sdk-host",
+          "exists": true,
+          "bytes": 6250788,
+          "sha256": "e35247bd7262d69562a4c072eca3543c95b287c64b11d6e869c6d44b568c0269",
+          "mode": "0o775",
+          "mtime_ns": 1790462241789375608,
+          "role": "sdk_host",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-go/build/sdk-host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x5ac240 contains 19 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000004 (HASH)               0x7e94e0\n 0x0000000000000006 (SYMTAB)             0x7e9840\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000005 (STRTAB)             0x7e95c0\n 0x000000000000000a (STRSZ)              639 (bytes)\n 0x0000000000000007 (RELA)               0x7e9088\n 0x0000000000000008 (RELASZ)             24 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x0000000000000003 (PLTGOT)             0x9ac380\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000006ffffffb (FLAGS_1)            Flags: None\n 0x000000006ffffffe (VERNEED)            0x7e9480\n 0x000000006fffffff (VERNEEDNUM)         1\n 0x000000006ffffff0 (VERSYM)             0x7e9420\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000002 (PLTRELSZ)           888 (bytes)\n 0x0000000000000017 (JMPREL)             0x7e90a0\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-go/build/sdk-host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007ffc2702f000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000078d937e00000)\n\t/lib64/ld-linux-x86-64.so.2 (0x000078d938221000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          },
+          "embedded_build_info": {
+            "argv": [
+              "/home/ubuntu/.local/go/bin/go",
+              "version",
+              "-m",
+              "/home/ubuntu/agentfleet/bench/agent-go/build/sdk-host"
+            ],
+            "cwd": "/home/ubuntu/agentfleet",
+            "returncode": 0,
+            "stdout": "/home/ubuntu/agentfleet/bench/agent-go/build/sdk-host: go1.24.0\n\tpath\tagent-go/examples/sdk_host\n\tmod\tagent-go\tv0.0.0-20260925034740-127bbd6c4ebe+dirty\t\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=1\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=127bbd6c4ebee82b8dbc9daf78cf08107d2a51c5\n\tbuild\tvcs.time=2026-09-25T03:47:40Z\n\tbuild\tvcs.modified=true\n",
+            "stderr": ""
+          }
+        }
+      ],
+      "package_metadata": {
+        "go_mod": "module agent-go\n\ngo 1.24\n",
+        "go_sum": {
+          "path": "bench/agent-go/go.sum",
+          "exists": false
+        },
+        "inspected_tool_environment": {
+          "argv": [
+            "/home/ubuntu/.local/go/bin/go",
+            "env",
+            "GOOS",
+            "GOARCH",
+            "GOVERSION",
+            "CGO_ENABLED"
+          ],
+          "cwd": "/home/ubuntu/agentfleet/bench/agent-go",
+          "returncode": 0,
+          "stdout": "linux\namd64\ngo1.27.0\n1\n",
+          "stderr": ""
+        },
+        "scope": "The inspected installed Go command is not necessarily the builder. Per-artifact go version -m records the embedded build toolchain and flags; installed launcher versions may differ from automatically selected build toolchains."
+      }
+    },
+    "rust": {
+      "directory": "bench/agent-rs",
+      "sdk": "Source library API in src/lib.rs and automation module. Cargo-internal rlib is a build artifact, not a CLI runtime dependency.",
+      "sources": [
+        {
+          "path": "bench/agent-rs/Cargo.lock",
+          "exists": true,
+          "bytes": 33891,
+          "sha256": "a0b6212d6fff4a2bc2c2e9554a7de95ab49c022b3446596528658d278dc0d42d",
+          "mode": "0o664",
+          "mtime_ns": 1790461783296982772
+        },
+        {
+          "path": "bench/agent-rs/Cargo.toml",
+          "exists": true,
+          "bytes": 532,
+          "sha256": "0b048f04d6cfd35d72f3e77df1fa816f23ace9389de448367a696c19508a37b6",
+          "mode": "0o664",
+          "mtime_ns": 1790461539798931600
+        },
+        {
+          "path": "bench/agent-rs/README.md",
+          "exists": true,
+          "bytes": 21243,
+          "sha256": "37424a783579a5bd0fd9c1fae91f377732eb0c7e11abd696cf1dbf2d84f585e2",
+          "mode": "0o664",
+          "mtime_ns": 1790462489472473376
+        },
+        {
+          "path": "bench/agent-rs/examples/sdk_host.rs",
+          "exists": true,
+          "bytes": 1222,
+          "sha256": "551658e4d998713dfaccaae036fe9e94b309e794840a3fa43e5908afbc39a959",
+          "mode": "0o664",
+          "mtime_ns": 1790461818373702774
+        },
+        {
+          "path": "bench/agent-rs/src/async_http.rs",
+          "exists": true,
+          "bytes": 5958,
+          "sha256": "827ff42b41e5ba3d379bcf88291e03be6ccb3333812d14c58d6ce834c868a4ea",
+          "mode": "0o664",
+          "mtime_ns": 1790461788871938259
+        },
+        {
+          "path": "bench/agent-rs/src/automation.rs",
+          "exists": true,
+          "bytes": 14614,
+          "sha256": "9857f59c084aa1ab6571bb3f334a86394d0022e3ce73917850bcc7b16dfef770",
+          "mode": "0o664",
+          "mtime_ns": 1790461788874938235
+        },
+        {
+          "path": "bench/agent-rs/src/control.rs",
+          "exists": true,
+          "bytes": 13865,
+          "sha256": "f554c79b77758144f53031f5cb3eabfc62e1e4c8573d28bee7415105b068d4ed",
+          "mode": "0o664",
+          "mtime_ns": 1790461788877938212
+        },
+        {
+          "path": "bench/agent-rs/src/extensions.rs",
+          "exists": true,
+          "bytes": 20114,
+          "sha256": "c3047f4f1cb2f4d19af90dd8aefb1e191e24a20042e6804d1d33a4c448b4e6d0",
+          "mode": "0o664",
+          "mtime_ns": 1790462472927601131
+        },
+        {
+          "path": "bench/agent-rs/src/lib.rs",
+          "exists": true,
+          "bytes": 81676,
+          "sha256": "639a18caf147c0d73612979801b7f24c79c9d5349a5dd121f3c45484a78f6c11",
+          "mode": "0o664",
+          "mtime_ns": 1790462444594819708
+        },
+        {
+          "path": "bench/agent-rs/src/main.rs",
+          "exists": true,
+          "bytes": 43,
+          "sha256": "1be164411103d0a7bad8c8e7a15b48cf9c201b168af7b7fb92c9c113350d094a",
+          "mode": "0o664",
+          "mtime_ns": 1790460353038831751
+        },
+        {
+          "path": "bench/agent-rs/src/packages.rs",
+          "exists": true,
+          "bytes": 14674,
+          "sha256": "19832889feddfb02dafb472fe5274d1e13df9d1b3afd372ebbe5357bc4b8147c",
+          "mode": "0o664",
+          "mtime_ns": 1790461882499191289
+        },
+        {
+          "path": "bench/agent-rs/src/resources.rs",
+          "exists": true,
+          "bytes": 13098,
+          "sha256": "7dd4c323e3be26a9969b06ce14e56cbfad9b5e51915827e3d8fd7bd710fc20d5",
+          "mode": "0o664",
+          "mtime_ns": 1790461788908937964
+        },
+        {
+          "path": "bench/agent-rs/src/session.rs",
+          "exists": true,
+          "bytes": 13832,
+          "sha256": "fc584eb2eae12a994c88d03072124153a4b7307bcc87055637de9164e7a8820c",
+          "mode": "0o664",
+          "mtime_ns": 1790459381787594216
+        },
+        {
+          "path": "bench/agent-rs/src/themes.rs",
+          "exists": true,
+          "bytes": 2504,
+          "sha256": "105c0edb10a4587a1b90776e52ce700e956d6277644c1dee299723bd1dfd0773",
+          "mode": "0o664",
+          "mtime_ns": 1790461788911937940
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "bench/agent-rs/target/release/minagent-rs",
+          "exists": true,
+          "bytes": 2614000,
+          "sha256": "93668c6b11b13bdb6c2fd25691935bd08e4238c10dfb69c5d7fe5d448e5cce26",
+          "mode": "0o775",
+          "mtime_ns": 1790462488003484722,
+          "role": "cli",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x27c4c0 contains 28 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000001e (FLAGS)              BIND_NOW\n 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000007 (RELA)               0x1d98\n 0x0000000000000008 (RELASZ)             117936 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x000000006ffffff9 (RELACOUNT)          4758\n 0x0000000000000017 (JMPREL)             0x1ea48\n 0x0000000000000002 (PLTRELSZ)           72 (bytes)\n 0x0000000000000003 (PLTGOT)             0x27ee20\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000006 (SYMTAB)             0x340\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000005 (STRTAB)             0x1514\n 0x000000000000000a (STRSZ)              2173 (bytes)\n 0x000000006ffffef5 (GNU_HASH)           0x14f8\n 0x0000000000000019 (INIT_ARRAY)         0x268ee8\n 0x000000000000001b (INIT_ARRAYSZ)       16 (bytes)\n 0x000000000000001a (FINI_ARRAY)         0x268ee0\n 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)\n 0x000000000000000c (INIT)               0x267dfc\n 0x000000000000000d (FINI)               0x267e18\n 0x000000006ffffff0 (VERSYM)             0x1228\n 0x000000006ffffffe (VERNEED)            0x1368\n 0x000000006fffffff (VERNEEDNUM)         2\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007fff075a6000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000071a171f3d000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000071a171800000)\n\t/lib64/ld-linux-x86-64.so.2 (0x000071a171f82000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libgcc_s.so.1",
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+                "exists": true,
+                "bytes": 183024,
+                "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
+                "mode": "0o644",
+                "mtime_ns": 1766093810000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          }
+        },
+        {
+          "path": "bench/agent-rs/target/release/examples/sdk_host",
+          "exists": true,
+          "bytes": 2495416,
+          "sha256": "832e93ee0846387d90202cb64083f65887d75ae7436ef3a039ad22bd20960aeb",
+          "mode": "0o775",
+          "mtime_ns": 1790462487437489093,
+          "role": "sdk_host",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-rs/target/release/examples/sdk_host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x25f620 contains 28 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000001e (FLAGS)              BIND_NOW\n 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000007 (RELA)               0x1c00\n 0x0000000000000008 (RELASZ)             112752 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x000000006ffffff9 (RELACOUNT)          4554\n 0x0000000000000017 (JMPREL)             0x1d470\n 0x0000000000000002 (PLTRELSZ)           72 (bytes)\n 0x0000000000000003 (PLTGOT)             0x261f20\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000006 (SYMTAB)             0x340\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000005 (STRTAB)             0x13dc\n 0x000000000000000a (STRSZ)              2082 (bytes)\n 0x000000006ffffef5 (GNU_HASH)           0x13c0\n 0x0000000000000019 (INIT_ARRAY)         0x24cee0\n 0x000000000000001b (INIT_ARRAYSZ)       16 (bytes)\n 0x000000000000001a (FINI_ARRAY)         0x24ced8\n 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)\n 0x000000000000000c (INIT)               0x24bdfc\n 0x000000000000000d (FINI)               0x24be18\n 0x000000006ffffff0 (VERSYM)             0x1108\n 0x000000006ffffffe (VERNEED)            0x1230\n 0x000000006fffffff (VERNEEDNUM)         2\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-rs/target/release/examples/sdk_host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007ffe2c9bf000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000070b8cbe81000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000070b8cb800000)\n\t/lib64/ld-linux-x86-64.so.2 (0x000070b8cbec6000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libgcc_s.so.1",
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+                "exists": true,
+                "bytes": 183024,
+                "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
+                "mode": "0o644",
+                "mtime_ns": 1766093810000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          }
+        },
+        {
+          "path": "bench/agent-rs/target/release/deps/libminagent_rs-9ad5eba3bc3ff8ae.rlib",
+          "exists": true,
+          "bytes": 3296762,
+          "sha256": "3ab15b486256cd368359c68f26e6d200bdeb2b9b90b976c7ddc6f41060f3c6bd",
+          "mode": "0o664",
+          "mtime_ns": 1790462476139576335,
+          "role": "cargo_internal_sdk_archive",
+          "dynamic_linking": {
+            "applicable": false,
+            "reason": "Not a standalone ELF executable; archive members are not deployed independently."
+          }
+        }
+      ],
+      "package_metadata": {
+        "manifest": {
+          "package": {
+            "name": "minagent-rs",
+            "version": "0.1.0",
+            "edition": "2021"
+          },
+          "dependencies": {
+            "ureq": {
+              "version": "2",
+              "default-features": false,
+              "features": [
+                "tls",
+                "json"
+              ]
+            },
+            "serde": {
+              "version": "1",
+              "features": [
+                "derive"
+              ]
+            },
+            "serde_json": "1",
+            "reqwest": {
+              "version": "0.12",
+              "default-features": false,
+              "features": [
+                "rustls-tls-webpki-roots",
+                "stream"
+              ]
+            },
+            "tokio": {
+              "version": "1",
+              "features": [
+                "rt",
+                "time",
+                "sync",
+                "macros",
+                "net"
+              ]
+            },
+            "libc": "0.2",
+            "ring": "0.17"
+          },
+          "profile": {
+            "release": {
+              "opt-level": "z",
+              "lto": true,
+              "codegen-units": 1,
+              "panic": "abort",
+              "strip": true
+            }
+          }
+        },
+        "lockfile_version": 4,
+        "locked_packages": [
+          {
+            "name": "atomic-waker",
+            "version": "1.1.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+          },
+          {
+            "name": "base64",
+            "version": "0.22.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+          },
+          {
+            "name": "base64",
+            "version": "0.23.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+          },
+          {
+            "name": "bitflags",
+            "version": "2.13.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+          },
+          {
+            "name": "bumpalo",
+            "version": "3.20.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
+          },
+          {
+            "name": "bytes",
+            "version": "1.12.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
+          },
+          {
+            "name": "cc",
+            "version": "1.4.4",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "0ad534f4357a5264cce5019c989cf66a4f0dc4e0d1b1d15f8aacec0ff7360273",
+            "dependencies": [
+              "find-msvc-tools",
+              "shlex"
+            ]
+          },
+          {
+            "name": "cfg-if",
+            "version": "1.0.4",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
+          },
+          {
+            "name": "cfg_aliases",
+            "version": "0.2.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+          },
+          {
+            "name": "chacha20",
+            "version": "0.10.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06",
+            "dependencies": [
+              "cfg-if",
+              "cpufeatures",
+              "rand_core"
+            ]
+          },
+          {
+            "name": "cpufeatures",
+            "version": "0.3.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566",
+            "dependencies": [
+              "libc"
+            ]
+          },
+          {
+            "name": "displaydoc",
+            "version": "0.2.7",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 3.0.4"
+            ]
+          },
+          {
+            "name": "find-msvc-tools",
+            "version": "0.1.11",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "d45db016d36b838f563236e9193d0ee6ce38f3f68b6c94e914b4929c96bbb890"
+          },
+          {
+            "name": "form_urlencoded",
+            "version": "1.2.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf",
+            "dependencies": [
+              "percent-encoding"
+            ]
+          },
+          {
+            "name": "futures-channel",
+            "version": "0.3.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4",
+            "dependencies": [
+              "futures-core"
+            ]
+          },
+          {
+            "name": "futures-core",
+            "version": "0.3.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
+          },
+          {
+            "name": "futures-io",
+            "version": "0.3.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
+          },
+          {
+            "name": "futures-macro",
+            "version": "0.3.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 3.0.4"
+            ]
+          },
+          {
+            "name": "futures-sink",
+            "version": "0.3.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
+          },
+          {
+            "name": "futures-task",
+            "version": "0.3.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
+          },
+          {
+            "name": "futures-util",
+            "version": "0.3.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc",
+            "dependencies": [
+              "futures-core",
+              "futures-io",
+              "futures-macro",
+              "futures-sink",
+              "futures-task",
+              "memchr",
+              "pin-project-lite",
+              "slab"
+            ]
+          },
+          {
+            "name": "getrandom",
+            "version": "0.2.17",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0",
+            "dependencies": [
+              "cfg-if",
+              "js-sys",
+              "libc",
+              "wasi",
+              "wasm-bindgen"
+            ]
+          },
+          {
+            "name": "getrandom",
+            "version": "0.4.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099",
+            "dependencies": [
+              "cfg-if",
+              "js-sys",
+              "libc",
+              "r-efi",
+              "rand_core",
+              "wasm-bindgen"
+            ]
+          },
+          {
+            "name": "http",
+            "version": "1.5.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0",
+            "dependencies": [
+              "bytes",
+              "itoa"
+            ]
+          },
+          {
+            "name": "http-body",
+            "version": "1.1.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c",
+            "dependencies": [
+              "bytes",
+              "http"
+            ]
+          },
+          {
+            "name": "http-body-util",
+            "version": "0.1.5",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "23169fe34a5fbcdd3f3862e78fb9b6fccd5f02a6dc6f732547005d45631ce71c",
+            "dependencies": [
+              "bytes",
+              "futures-core",
+              "http",
+              "http-body",
+              "pin-project-lite"
+            ]
+          },
+          {
+            "name": "httparse",
+            "version": "1.10.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
+          },
+          {
+            "name": "hyper",
+            "version": "1.11.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "27b501faa50e7a26c3d3560ca625132f4078a17771f4810baf70475ae48cbe43",
+            "dependencies": [
+              "atomic-waker",
+              "bytes",
+              "futures-channel",
+              "futures-core",
+              "http",
+              "http-body",
+              "httparse",
+              "itoa",
+              "pin-project-lite",
+              "smallvec",
+              "tokio",
+              "want"
+            ]
+          },
+          {
+            "name": "hyper-rustls",
+            "version": "0.27.10",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "dfa8e654703247911e29c23fbeaa261834bd9bb74efba2f9acddc37bfb127f53",
+            "dependencies": [
+              "http",
+              "hyper",
+              "hyper-util",
+              "rustls",
+              "tokio",
+              "tokio-rustls",
+              "tower-service",
+              "webpki-roots 1.0.9"
+            ]
+          },
+          {
+            "name": "hyper-util",
+            "version": "0.1.21",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ddc03d96684f9226b8a787cdb71488417b53ab5ea8fdb1dac946cb9431cc8bff",
+            "dependencies": [
+              "base64 0.23.1",
+              "bytes",
+              "futures-channel",
+              "futures-util",
+              "http",
+              "http-body",
+              "httparse",
+              "hyper",
+              "ipnet",
+              "libc",
+              "percent-encoding",
+              "pin-project-lite",
+              "socket2",
+              "tokio",
+              "tower-service",
+              "tracing"
+            ]
+          },
+          {
+            "name": "icu_collections",
+            "version": "2.3.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "fa68d21081c4a05d5a901a1c62add574c77048b6a1c67be3b50ce0b60d4ca513",
+            "dependencies": [
+              "displaydoc",
+              "potential_utf",
+              "utf8_iter",
+              "yoke",
+              "zerofrom",
+              "zerovec"
+            ]
+          },
+          {
+            "name": "icu_locale_core",
+            "version": "2.3.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "d56e28588da92eee5c3201a6eff33fabdd49b62269c8938d4ff050ce4d900deb",
+            "dependencies": [
+              "displaydoc",
+              "litemap",
+              "tinystr",
+              "writeable",
+              "zerovec"
+            ]
+          },
+          {
+            "name": "icu_normalizer",
+            "version": "2.3.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "12f9cf5f235641ed274641dd81c3f28d870e276763d0797aeeab72317b1c646f",
+            "dependencies": [
+              "icu_collections",
+              "icu_normalizer_data",
+              "icu_properties",
+              "icu_provider",
+              "smallvec",
+              "zerovec"
+            ]
+          },
+          {
+            "name": "icu_normalizer_data",
+            "version": "2.3.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "1563da1ed3e0b3bf3d74c9b85917ac9c56464d2f57242270c09c9e752f8021a0"
+          },
+          {
+            "name": "icu_properties",
+            "version": "2.3.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "7e7ca276ad3145661a65914e6daf131ca5120cd3dcee8f8f3214b8875184a148",
+            "dependencies": [
+              "displaydoc",
+              "icu_collections",
+              "icu_locale_core",
+              "icu_properties_data",
+              "icu_provider",
+              "zerotrie",
+              "zerovec"
+            ]
+          },
+          {
+            "name": "icu_properties_data",
+            "version": "2.3.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "e590f038c1464a96894fd6d10127e90a8be4509f56ff7ecef851b15cee0b7caa"
+          },
+          {
+            "name": "icu_provider",
+            "version": "2.3.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "d27bbb9d3abbefac45d55f647c9de1d44aafcd1186eb91879afef17c396c3e73",
+            "dependencies": [
+              "displaydoc",
+              "icu_locale_core",
+              "writeable",
+              "yoke",
+              "zerofrom",
+              "zerotrie",
+              "zerovec"
+            ]
+          },
+          {
+            "name": "idna",
+            "version": "1.1.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "3b0875f23caa03898994f6ddc501886a45c7d3d62d04d2d90788d47be1b1e4de",
+            "dependencies": [
+              "idna_adapter",
+              "smallvec",
+              "utf8_iter"
+            ]
+          },
+          {
+            "name": "idna_adapter",
+            "version": "1.2.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714",
+            "dependencies": [
+              "icu_normalizer",
+              "icu_properties"
+            ]
+          },
+          {
+            "name": "ipnet",
+            "version": "2.12.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
+          },
+          {
+            "name": "itoa",
+            "version": "1.0.18",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
+          },
+          {
+            "name": "js-sys",
+            "version": "0.3.106",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "7883d941dae510fb2d978fc3fe018c71c9e2892fd38854de3e8b92c2e5ad9cc5",
+            "dependencies": [
+              "cfg-if",
+              "futures-util",
+              "wasm-bindgen"
+            ]
+          },
+          {
+            "name": "libc",
+            "version": "0.2.189",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+          },
+          {
+            "name": "litemap",
+            "version": "0.8.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
+          },
+          {
+            "name": "log",
+            "version": "0.4.34",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+          },
+          {
+            "name": "lru-slab",
+            "version": "0.1.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+          },
+          {
+            "name": "memchr",
+            "version": "2.8.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+          },
+          {
+            "name": "minagent-rs",
+            "version": "0.1.0",
+            "dependencies": [
+              "libc",
+              "reqwest",
+              "ring",
+              "serde",
+              "serde_json",
+              "tokio",
+              "ureq"
+            ]
+          },
+          {
+            "name": "mio",
+            "version": "1.2.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "4b18443e9c262bfe8fa82f51666e2642c53393f7e5c27b3e1aeab922cff5b9d8",
+            "dependencies": [
+              "libc",
+              "wasi",
+              "windows-sys 0.61.2"
+            ]
+          },
+          {
+            "name": "once_cell",
+            "version": "1.21.4",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+          },
+          {
+            "name": "percent-encoding",
+            "version": "2.3.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+          },
+          {
+            "name": "pin-project-lite",
+            "version": "0.2.17",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+          },
+          {
+            "name": "potential_utf",
+            "version": "0.1.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661",
+            "dependencies": [
+              "zerovec"
+            ]
+          },
+          {
+            "name": "proc-macro2",
+            "version": "1.0.107",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
+            "dependencies": [
+              "unicode-ident"
+            ]
+          },
+          {
+            "name": "quinn",
+            "version": "0.11.12",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "4051e23e9185c255a7e33ef59cdbca87a22d359052eecd22fc6b901fb37d9d11",
+            "dependencies": [
+              "bytes",
+              "cfg_aliases",
+              "pin-project-lite",
+              "quinn-proto",
+              "quinn-udp",
+              "rustc-hash",
+              "rustls",
+              "socket2",
+              "thiserror",
+              "tokio",
+              "tracing",
+              "web-time"
+            ]
+          },
+          {
+            "name": "quinn-proto",
+            "version": "0.11.18",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "a9746dbde176634f4f2f1faf2404e30a31b2bc1e9cafb5329c95d8177a18c9fc",
+            "dependencies": [
+              "bytes",
+              "getrandom 0.4.3",
+              "lru-slab",
+              "rand",
+              "rand_pcg",
+              "ring",
+              "rustc-hash",
+              "rustls",
+              "rustls-pki-types",
+              "slab",
+              "thiserror",
+              "tinyvec",
+              "tracing",
+              "web-time"
+            ]
+          },
+          {
+            "name": "quinn-udp",
+            "version": "0.5.15",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "35a133f956daabe89a61a685c2649f13d82d5aa4bd5d12d1277e1072a21c0694",
+            "dependencies": [
+              "cfg_aliases",
+              "libc",
+              "once_cell",
+              "socket2",
+              "tracing",
+              "windows-sys 0.52.0"
+            ]
+          },
+          {
+            "name": "quote",
+            "version": "1.0.47",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+            "dependencies": [
+              "proc-macro2"
+            ]
+          },
+          {
+            "name": "r-efi",
+            "version": "6.0.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+          },
+          {
+            "name": "rand",
+            "version": "0.10.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "65c9fb96cbc91e3478eaae79a69fcd3f1ae4ad052e471fe6732fff548984b4af",
+            "dependencies": [
+              "chacha20",
+              "getrandom 0.4.3",
+              "rand_core"
+            ]
+          },
+          {
+            "name": "rand_core",
+            "version": "0.10.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+          },
+          {
+            "name": "rand_pcg",
+            "version": "0.10.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "caa0f4137e1c0a72f4c651489402276c8e8e1cf081f3b0ba156d2cbeef09e86a",
+            "dependencies": [
+              "rand_core"
+            ]
+          },
+          {
+            "name": "reqwest",
+            "version": "0.12.28",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147",
+            "dependencies": [
+              "base64 0.22.1",
+              "bytes",
+              "futures-core",
+              "futures-util",
+              "http",
+              "http-body",
+              "http-body-util",
+              "hyper",
+              "hyper-rustls",
+              "hyper-util",
+              "js-sys",
+              "log",
+              "percent-encoding",
+              "pin-project-lite",
+              "quinn",
+              "rustls",
+              "rustls-pki-types",
+              "serde",
+              "serde_json",
+              "serde_urlencoded",
+              "sync_wrapper",
+              "tokio",
+              "tokio-rustls",
+              "tokio-util",
+              "tower",
+              "tower-http",
+              "tower-service",
+              "url",
+              "wasm-bindgen",
+              "wasm-bindgen-futures",
+              "wasm-streams",
+              "web-sys",
+              "webpki-roots 1.0.9"
+            ]
+          },
+          {
+            "name": "ring",
+            "version": "0.17.14",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7",
+            "dependencies": [
+              "cc",
+              "cfg-if",
+              "getrandom 0.2.17",
+              "libc",
+              "untrusted",
+              "windows-sys 0.52.0"
+            ]
+          },
+          {
+            "name": "rustc-hash",
+            "version": "2.1.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
+          },
+          {
+            "name": "rustls",
+            "version": "0.23.43",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "0283386ce02abc0151e1761d08802dfe86c173b0b494af5cbc086574e453da06",
+            "dependencies": [
+              "log",
+              "once_cell",
+              "ring",
+              "rustls-pki-types",
+              "rustls-webpki",
+              "subtle",
+              "zeroize"
+            ]
+          },
+          {
+            "name": "rustls-pki-types",
+            "version": "1.15.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "2f4925028c7eb5d1fcdaf196971378ed9d2c1c4efc7dc5d011256f76c99c0a96",
+            "dependencies": [
+              "web-time",
+              "zeroize"
+            ]
+          },
+          {
+            "name": "rustls-webpki",
+            "version": "0.103.15",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "f3c3cf1d8b1e7d4927e2d154c3fcb02979afb9939629c62cd9048d4f07b60ac2",
+            "dependencies": [
+              "ring",
+              "rustls-pki-types",
+              "untrusted"
+            ]
+          },
+          {
+            "name": "rustversion",
+            "version": "1.0.23",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+          },
+          {
+            "name": "ryu",
+            "version": "1.0.23",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+          },
+          {
+            "name": "serde",
+            "version": "1.0.229",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+            "dependencies": [
+              "serde_core",
+              "serde_derive"
+            ]
+          },
+          {
+            "name": "serde_core",
+            "version": "1.0.229",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+            "dependencies": [
+              "serde_derive"
+            ]
+          },
+          {
+            "name": "serde_derive",
+            "version": "1.0.229",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 3.0.4"
+            ]
+          },
+          {
+            "name": "serde_json",
+            "version": "1.0.151",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+            "dependencies": [
+              "itoa",
+              "memchr",
+              "serde",
+              "serde_core",
+              "zmij"
+            ]
+          },
+          {
+            "name": "serde_urlencoded",
+            "version": "0.7.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd",
+            "dependencies": [
+              "form_urlencoded",
+              "itoa",
+              "ryu",
+              "serde"
+            ]
+          },
+          {
+            "name": "shlex",
+            "version": "2.0.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+          },
+          {
+            "name": "slab",
+            "version": "0.4.12",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+          },
+          {
+            "name": "smallvec",
+            "version": "1.15.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
+          },
+          {
+            "name": "socket2",
+            "version": "0.6.5",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
+            "dependencies": [
+              "libc",
+              "windows-sys 0.61.2"
+            ]
+          },
+          {
+            "name": "stable_deref_trait",
+            "version": "1.2.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+          },
+          {
+            "name": "subtle",
+            "version": "2.6.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+          },
+          {
+            "name": "syn",
+            "version": "2.0.119",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "unicode-ident"
+            ]
+          },
+          {
+            "name": "syn",
+            "version": "3.0.4",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "e6275cddf4610d1775e6d1fe9469b2e77d0f39fd98fb7450901b821e0c53649f",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "unicode-ident"
+            ]
+          },
+          {
+            "name": "sync_wrapper",
+            "version": "1.0.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "0bf256ce5efdfa370213c1dabab5935a12e49f2c58d15e9eac2870d3b4f27263",
+            "dependencies": [
+              "futures-core"
+            ]
+          },
+          {
+            "name": "synstructure",
+            "version": "0.13.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "728a70f3dbaf5bab7f0c4b1ac8d7ae5ea60a4b5549c8a5914361c99147a709d2",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 2.0.119"
+            ]
+          },
+          {
+            "name": "thiserror",
+            "version": "2.0.21",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e",
+            "dependencies": [
+              "thiserror-impl"
+            ]
+          },
+          {
+            "name": "thiserror-impl",
+            "version": "2.0.21",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 3.0.4"
+            ]
+          },
+          {
+            "name": "tinystr",
+            "version": "0.8.4",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "b1e27c91459209c2986af3dcf603a5a74a4368754ce37414f59acc971167f643",
+            "dependencies": [
+              "displaydoc",
+              "zerovec"
+            ]
+          },
+          {
+            "name": "tinyvec",
+            "version": "1.13.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+          },
+          {
+            "name": "tokio",
+            "version": "1.53.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed",
+            "dependencies": [
+              "bytes",
+              "libc",
+              "mio",
+              "pin-project-lite",
+              "socket2",
+              "tokio-macros",
+              "windows-sys 0.61.2"
+            ]
+          },
+          {
+            "name": "tokio-macros",
+            "version": "2.7.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 3.0.4"
+            ]
+          },
+          {
+            "name": "tokio-rustls",
+            "version": "0.26.5",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "b0c85f2c3ef0b1cd58b36682f4b17aaa995f0e5db534d85692b4903abce21f67",
+            "dependencies": [
+              "rustls",
+              "tokio"
+            ]
+          },
+          {
+            "name": "tokio-util",
+            "version": "0.7.19",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "494815d09bf52b5548659851081238f0ca39ff638363907596da739561c62c52",
+            "dependencies": [
+              "bytes",
+              "futures-core",
+              "futures-sink",
+              "pin-project-lite",
+              "tokio"
+            ]
+          },
+          {
+            "name": "tower",
+            "version": "0.5.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4",
+            "dependencies": [
+              "futures-core",
+              "futures-util",
+              "pin-project-lite",
+              "sync_wrapper",
+              "tokio",
+              "tower-layer",
+              "tower-service"
+            ]
+          },
+          {
+            "name": "tower-http",
+            "version": "0.6.11",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840",
+            "dependencies": [
+              "bitflags",
+              "bytes",
+              "futures-util",
+              "http",
+              "http-body",
+              "pin-project-lite",
+              "tower",
+              "tower-layer",
+              "tower-service",
+              "url"
+            ]
+          },
+          {
+            "name": "tower-layer",
+            "version": "0.3.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
+          },
+          {
+            "name": "tower-service",
+            "version": "0.3.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
+          },
+          {
+            "name": "tracing",
+            "version": "0.1.44",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100",
+            "dependencies": [
+              "pin-project-lite",
+              "tracing-core"
+            ]
+          },
+          {
+            "name": "tracing-core",
+            "version": "0.1.36",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a",
+            "dependencies": [
+              "once_cell"
+            ]
+          },
+          {
+            "name": "try-lock",
+            "version": "0.2.5",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+          },
+          {
+            "name": "unicode-ident",
+            "version": "1.0.24",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+          },
+          {
+            "name": "untrusted",
+            "version": "0.9.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+          },
+          {
+            "name": "ureq",
+            "version": "2.12.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "02d1a66277ed75f640d608235660df48c8e3c19f3b4edb6a263315626cc3c01d",
+            "dependencies": [
+              "base64 0.22.1",
+              "log",
+              "once_cell",
+              "rustls",
+              "rustls-pki-types",
+              "serde",
+              "serde_json",
+              "url",
+              "webpki-roots 0.26.11"
+            ]
+          },
+          {
+            "name": "url",
+            "version": "2.5.8",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed",
+            "dependencies": [
+              "form_urlencoded",
+              "idna",
+              "percent-encoding",
+              "serde"
+            ]
+          },
+          {
+            "name": "utf8_iter",
+            "version": "1.0.4",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "b6c140620e7ffbb22c2dee59cafe6084a59b5ffc27a8859a5f0d494b5d52b6be"
+          },
+          {
+            "name": "want",
+            "version": "0.3.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "bfa7760aed19e106de2c7c0b581b509f2f25d3dacaf737cb82ac61bc6d760b0e",
+            "dependencies": [
+              "try-lock"
+            ]
+          },
+          {
+            "name": "wasi",
+            "version": "0.11.1+wasi-snapshot-preview1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+          },
+          {
+            "name": "wasm-bindgen",
+            "version": "0.2.129",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "9bb54f33acc68fd454578d9820b0bde1a1a3d17aa17bb7b6595806d02886d409",
+            "dependencies": [
+              "cfg-if",
+              "once_cell",
+              "rustversion",
+              "wasm-bindgen-macro",
+              "wasm-bindgen-shared"
+            ]
+          },
+          {
+            "name": "wasm-bindgen-futures",
+            "version": "0.4.79",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "3cbab34de2d982e9b48e18d216d04c4a6f641066ff19ffb699980f591ee3610e",
+            "dependencies": [
+              "js-sys",
+              "tokio",
+              "wasm-bindgen"
+            ]
+          },
+          {
+            "name": "wasm-bindgen-macro",
+            "version": "0.2.129",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "2e29d0c35b16e224a7eeb5cd2d25e3e1968fbd65604117b44d3b789d00ee8535",
+            "dependencies": [
+              "quote",
+              "wasm-bindgen-macro-support"
+            ]
+          },
+          {
+            "name": "wasm-bindgen-macro-support",
+            "version": "0.2.129",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "6f501a8bc3719dba86ef8ae4728879c08001bea749eb1333ac5b91e040e2a6b7",
+            "dependencies": [
+              "bumpalo",
+              "proc-macro2",
+              "quote",
+              "syn 3.0.4",
+              "wasm-bindgen-shared"
+            ]
+          },
+          {
+            "name": "wasm-bindgen-shared",
+            "version": "0.2.129",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "23f0c9c52aa7cd7d77769a4cfe2a9adb1b331f489a41d912ce14513d5ab995c6",
+            "dependencies": [
+              "unicode-ident"
+            ]
+          },
+          {
+            "name": "wasm-streams",
+            "version": "0.4.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65",
+            "dependencies": [
+              "futures-util",
+              "js-sys",
+              "wasm-bindgen",
+              "wasm-bindgen-futures",
+              "web-sys"
+            ]
+          },
+          {
+            "name": "web-sys",
+            "version": "0.3.106",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "88261b9deccee56594c11a3460c462c41f58d148598fe70ad77070126a68aba4",
+            "dependencies": [
+              "js-sys",
+              "wasm-bindgen"
+            ]
+          },
+          {
+            "name": "web-time",
+            "version": "1.1.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb",
+            "dependencies": [
+              "js-sys",
+              "wasm-bindgen"
+            ]
+          },
+          {
+            "name": "webpki-roots",
+            "version": "0.26.11",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "521bc38abb08001b01866da9f51eb7c5d647a19260e00054a8c7fd5f9e57f7a9",
+            "dependencies": [
+              "webpki-roots 1.0.9"
+            ]
+          },
+          {
+            "name": "webpki-roots",
+            "version": "1.0.9",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a",
+            "dependencies": [
+              "rustls-pki-types"
+            ]
+          },
+          {
+            "name": "windows-link",
+            "version": "0.2.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+          },
+          {
+            "name": "windows-sys",
+            "version": "0.52.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d",
+            "dependencies": [
+              "windows-targets"
+            ]
+          },
+          {
+            "name": "windows-sys",
+            "version": "0.61.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc",
+            "dependencies": [
+              "windows-link"
+            ]
+          },
+          {
+            "name": "windows-targets",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973",
+            "dependencies": [
+              "windows_aarch64_gnullvm",
+              "windows_aarch64_msvc",
+              "windows_i686_gnu",
+              "windows_i686_gnullvm",
+              "windows_i686_msvc",
+              "windows_x86_64_gnu",
+              "windows_x86_64_gnullvm",
+              "windows_x86_64_msvc"
+            ]
+          },
+          {
+            "name": "windows_aarch64_gnullvm",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+          },
+          {
+            "name": "windows_aarch64_msvc",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+          },
+          {
+            "name": "windows_i686_gnu",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
+          },
+          {
+            "name": "windows_i686_gnullvm",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+          },
+          {
+            "name": "windows_i686_msvc",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+          },
+          {
+            "name": "windows_x86_64_gnu",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
+          },
+          {
+            "name": "windows_x86_64_gnullvm",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+          },
+          {
+            "name": "windows_x86_64_msvc",
+            "version": "0.52.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+          },
+          {
+            "name": "writeable",
+            "version": "0.6.4",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+          },
+          {
+            "name": "yoke",
+            "version": "0.8.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "709fe23a0424b6a435d82152b1bd3fdfb0833487d5fa90d05d42762a9891fef5",
+            "dependencies": [
+              "stable_deref_trait",
+              "yoke-derive",
+              "zerofrom"
+            ]
+          },
+          {
+            "name": "yoke-derive",
+            "version": "0.8.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "de844c262c8848816172cef550288e7dc6c7b7814b4ee56b3e1553f275f1858e",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 2.0.119",
+              "synstructure"
+            ]
+          },
+          {
+            "name": "zerofrom",
+            "version": "0.1.8",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272",
+            "dependencies": [
+              "zerofrom-derive"
+            ]
+          },
+          {
+            "name": "zerofrom-derive",
+            "version": "0.1.7",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "11532158c46691caf0f2593ea8358fed6bbf68a0315e80aae9bd41fbade684a1",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 2.0.119",
+              "synstructure"
+            ]
+          },
+          {
+            "name": "zeroize",
+            "version": "1.9.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+          },
+          {
+            "name": "zerotrie",
+            "version": "0.2.5",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f",
+            "dependencies": [
+              "displaydoc",
+              "yoke",
+              "zerofrom"
+            ]
+          },
+          {
+            "name": "zerovec",
+            "version": "0.11.8",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "bb0464e17806c1d976d5cba29399c7f08e516e279e2ba493f63123b5fca67dd8",
+            "dependencies": [
+              "yoke",
+              "zerofrom",
+              "zerovec-derive"
+            ]
+          },
+          {
+            "name": "zerovec-derive",
+            "version": "0.11.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "34df6fc39dbd26ddc9c10e6a2984476e13acce22e64e4487636ef494369225da",
+            "dependencies": [
+              "proc-macro2",
+              "quote",
+              "syn 3.0.4"
+            ]
+          },
+          {
+            "name": "zmij",
+            "version": "1.0.23",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+          }
+        ],
+        "scope": "Lockfile packages are dependency resolution metadata, not proof that every package is linked into each artifact."
+      }
+    },
+    "zen": {
+      "directory": "bench/agent-zen",
+      "sdk": "Native source module src/sdk.zen linked into a host; no separate .a/.so artifact.",
+      "sources": [
+        {
+          "path": "bench/agent-zen/README.md",
+          "exists": true,
+          "bytes": 23537,
+          "sha256": "7c1f0ffd87b1345127795bca6d6e1dc3f91c6672026a0312ca3c610e453ae964",
+          "mode": "0o664",
+          "mtime_ns": 1790462344078592948
+        },
+        {
+          "path": "bench/agent-zen/build.zen",
+          "exists": true,
+          "bytes": 1350,
+          "sha256": "24751fe96b0a857639986affe1a70260cdafff6e3a84e0e7de2b45ab146501c0",
+          "mode": "0o664",
+          "mtime_ns": 1790460703975775899
+        },
+        {
+          "path": "bench/agent-zen/examples/sdk_host.zen",
+          "exists": true,
+          "bytes": 1102,
+          "sha256": "60bb7c8681638b6144e195057ad14e684717b9d566fca274724e1799e5d2a484",
+          "mode": "0o664",
+          "mtime_ns": 1790461874167257719
+        },
+        {
+          "path": "bench/agent-zen/patches/native-interaction.patch",
+          "exists": true,
+          "bytes": 32552,
+          "sha256": "b703d0ba5dc8aeba101ccd8112f6ea698fc67d00673fd6e23aa4a730e93ec48c",
+          "mode": "0o664",
+          "mtime_ns": 1790462372868371861
+        },
+        {
+          "path": "bench/agent-zen/src/agent.zen",
+          "exists": true,
+          "bytes": 106156,
+          "sha256": "c140cc7065626597d822d797d3e413a97f286212a6a4bf74ec6f69b245e0bddd",
+          "mode": "0o664",
+          "mtime_ns": 1790462344077592955
+        },
+        {
+          "path": "bench/agent-zen/src/events.zen",
+          "exists": true,
+          "bytes": 1921,
+          "sha256": "5b1bb1a93b41cc232821ce39ec67723373847191c6e58081eff64089411003bd",
+          "mode": "0o664",
+          "mtime_ns": 1790461888617142513
+        },
+        {
+          "path": "bench/agent-zen/src/main.zen",
+          "exists": true,
+          "bytes": 9379,
+          "sha256": "72d03ef0938537c57a74a0ef9e1918466dd81597de3da1e4fe28f3c9da03c119",
+          "mode": "0o664",
+          "mtime_ns": 1790462048437869594
+        },
+        {
+          "path": "bench/agent-zen/src/resources.zen",
+          "exists": true,
+          "bytes": 32698,
+          "sha256": "203c168fb7f62fd4375a4aa0df10664510e3421ef0ca48768d99c845c5ded8dd",
+          "mode": "0o664",
+          "mtime_ns": 1790462344075592971
+        },
+        {
+          "path": "bench/agent-zen/src/rpc.zen",
+          "exists": true,
+          "bytes": 5913,
+          "sha256": "d07115cf851311ada10dca2895ad042dc603b21845c72f10a9c95502c8384772",
+          "mode": "0o664",
+          "mtime_ns": 1790462344075592971
+        },
+        {
+          "path": "bench/agent-zen/src/sdk.zen",
+          "exists": true,
+          "bytes": 3235,
+          "sha256": "c80a04215d964f6f0d6744700092f1e2a113aa5f17f0d7f816523bbd3f2ccb23",
+          "mode": "0o664",
+          "mtime_ns": 1790461874167257719
+        },
+        {
+          "path": "bench/agent-zen/src/terminal_progress.zen",
+          "exists": true,
+          "bytes": 2788,
+          "sha256": "a79b5fdd7d463489674421f20c22f3688c84757ea52878ac9221505a629a01ae",
+          "mode": "0o664",
+          "mtime_ns": 1790298870978316845
+        },
+        {
+          "path": "bench/agent-zen/src/test.zen",
+          "exists": true,
+          "bytes": 34043,
+          "sha256": "c43bafc0dd7c93b18015d564042e0d504583fff09588272921d8c20b47686335",
+          "mode": "0o664",
+          "mtime_ns": 1790298871054316304
+        },
+        {
+          "path": "bench/agent-zen/src/examples/sdk_host.zen",
+          "exists": true,
+          "symlink_target": "../../examples/sdk_host.zen",
+          "bytes": 1102,
+          "sha256": "60bb7c8681638b6144e195057ad14e684717b9d566fca274724e1799e5d2a484",
+          "mode": "0o664",
+          "mtime_ns": 1790461874167257719
+        },
+        {
+          "path": "bench/agent-zen/toolchain-patches/http2-stream-ownership.patch",
+          "exists": true,
+          "bytes": 515,
+          "sha256": "599e9bbd0a5d2f5d2ca97b336dbdb9320b3eb5c19fb4ba747a9dde3e30d6a561",
+          "mode": "0o664",
+          "mtime_ns": 1790278232498615554
+        },
+        {
+          "path": "bench/agent-zen/toolchain-patches/http2-streaming.patch",
+          "exists": true,
+          "bytes": 12899,
+          "sha256": "2b71a9c8d5cf355dd78a1274276aed82d82df93148cfcc2fa88f1b4805359926",
+          "mode": "0o664",
+          "mtime_ns": 1790280392980907099
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "bench/agent-zen/build/agent-zen",
+          "exists": true,
+          "bytes": 399648,
+          "sha256": "16551426d72d919be1609528296b125f9a4c981882e282924fa850e11f79dd5f",
+          "mode": "0o775",
+          "mtime_ns": 1790462350456543998,
+          "role": "cli",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x60ae0 contains 29 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000001 (NEEDED)             Shared library: [libssl.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libcrypto.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000000c (INIT)               0x2000\n 0x000000000000000d (FINI)               0x55428\n 0x0000000000000019 (INIT_ARRAY)         0x60ac8\n 0x000000000000001b (INIT_ARRAYSZ)       8 (bytes)\n 0x000000000000001a (FINI_ARRAY)         0x60ad0\n 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)\n 0x000000006ffffef5 (GNU_HASH)           0x3e8\n 0x0000000000000005 (STRTAB)             0xda0\n 0x0000000000000006 (SYMTAB)             0x428\n 0x000000000000000a (STRSZ)              1443 (bytes)\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000003 (PLTGOT)             0x60cf0\n 0x0000000000000002 (PLTRELSZ)           2160 (bytes)\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000017 (JMPREL)             0x1658\n 0x0000000000000007 (RELA)               0x1520\n 0x0000000000000008 (RELASZ)             312 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x000000000000001e (FLAGS)              BIND_NOW\n 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE\n 0x000000006ffffffe (VERNEED)            0x1410\n 0x000000006fffffff (VERNEEDNUM)         3\n 0x000000006ffffff0 (VERSYM)             0x1344\n 0x000000006ffffff9 (RELACOUNT)          4\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007ffcfd32f000)\n\tlibssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3 (0x00007b54c8501000)\n\tlibcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x00007b54c7e00000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007b54c7a00000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007b54c8624000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libssl.so.3",
+              "libcrypto.so.3",
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libssl.so.3",
+                "exists": true,
+                "bytes": 696512,
+                "sha256": "8e49cebd373d90b55f3626da71dd97fe8e95c68dc4c064d8962b27907690736e",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libssl.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libcrypto.so.3",
+                "exists": true,
+                "bytes": 5309400,
+                "sha256": "6a66c3ba6b3749aacc9497973fff00f6ba61c703ba7015d0d7ab3fd9510974b6",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          }
+        },
+        {
+          "path": "bench/agent-zen/build/agent-zen-sdk-host",
+          "exists": true,
+          "bytes": 317648,
+          "sha256": "d8a988050d4c00462e724432956dafa8fe7cdb031e7e1a836915d341072f0d5e",
+          "mode": "0o775",
+          "mtime_ns": 1790462358828479719,
+          "role": "sdk_host",
+          "dynamic_linking": {
+            "applicable": true,
+            "readelf": {
+              "argv": [
+                "readelf",
+                "-d",
+                "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen-sdk-host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\nDynamic section at offset 0x4caf0 contains 29 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000001 (NEEDED)             Shared library: [libssl.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libcrypto.so.3]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000000c (INIT)               0x2000\n 0x000000000000000d (FINI)               0x43c68\n 0x0000000000000019 (INIT_ARRAY)         0x4cae0\n 0x000000000000001b (INIT_ARRAYSZ)       8 (bytes)\n 0x000000000000001a (FINI_ARRAY)         0x4cae8\n 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)\n 0x000000006ffffef5 (GNU_HASH)           0x3e8\n 0x0000000000000005 (STRTAB)             0xd50\n 0x0000000000000006 (SYMTAB)             0x420\n 0x000000000000000a (STRSZ)              1431 (bytes)\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000003 (PLTGOT)             0x4cd00\n 0x0000000000000002 (PLTRELSZ)           2112 (bytes)\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000017 (JMPREL)             0x15c8\n 0x0000000000000007 (RELA)               0x14c0\n 0x0000000000000008 (RELASZ)             264 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x000000000000001e (FLAGS)              BIND_NOW\n 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE\n 0x000000006ffffffe (VERNEED)            0x13b0\n 0x000000006fffffff (VERNEEDNUM)         3\n 0x000000006ffffff0 (VERSYM)             0x12e8\n 0x000000006ffffff9 (RELACOUNT)          3\n 0x0000000000000000 (NULL)               0x0\n",
+              "stderr": ""
+            },
+            "ldd": {
+              "argv": [
+                "ldd",
+                "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen-sdk-host"
+              ],
+              "cwd": "/home/ubuntu/agentfleet",
+              "returncode": 0,
+              "stdout": "\tlinux-vdso.so.1 (0x00007ffdd06e4000)\n\tlibssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3 (0x0000742bbca13000)\n\tlibcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x0000742bbc400000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000742bbc000000)\n\t/lib64/ld-linux-x86-64.so.2 (0x0000742bbcb22000)\n",
+              "stderr": ""
+            },
+            "direct_needed": [
+              "libssl.so.3",
+              "libcrypto.so.3",
+              "libc.so.6"
+            ],
+            "resolved_libraries": [
+              {
+                "path": "/lib/x86_64-linux-gnu/libssl.so.3",
+                "exists": true,
+                "bytes": 696512,
+                "sha256": "8e49cebd373d90b55f3626da71dd97fe8e95c68dc4c064d8962b27907690736e",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libssl.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libcrypto.so.3",
+                "exists": true,
+                "bytes": 5309400,
+                "sha256": "6a66c3ba6b3749aacc9497973fff00f6ba61c703ba7015d0d7ab3fd9510974b6",
+                "mode": "0o644",
+                "mtime_ns": 1787055036000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+              },
+              {
+                "path": "/lib/x86_64-linux-gnu/libc.so.6",
+                "exists": true,
+                "bytes": 2129424,
+                "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+              },
+              {
+                "path": "/lib64/ld-linux-x86-64.so.2",
+                "exists": true,
+                "symlink_target": "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+                "bytes": 236616,
+                "sha256": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+                "mode": "0o755",
+                "mtime_ns": 1788444912000000000,
+                "resolved_path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+              }
+            ],
+            "scope": "Host loader resolution, including transitive dependencies. Sizes are individual host files, never added to CLI bytes. dlopen resources, CA certificates and task tools are not exhaustively enumerated."
+          }
+        }
+      ],
+      "package_metadata": {
+        "build_file": {
+          "path": "bench/agent-zen/build.zen",
+          "exists": true,
+          "bytes": 1350,
+          "sha256": "24751fe96b0a857639986affe1a70260cdafff6e3a84e0e7de2b45ab146501c0",
+          "mode": "0o664",
+          "mtime_ns": 1790460703975775899
+        },
+        "scope": "Native Zen compiler/standard library and linked host libraries; toolchain provenance is recorded separately."
+      }
+    }
+  },
+  "warnings": [],
+  "zen_toolchain": {
+    "directory": "/home/ubuntu/zenc",
+    "declared_base_commit": "3e8cc1e31d897c20595d7694f56d15c4a27fa58b",
+    "head": {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/home/ubuntu/zenc",
+      "returncode": 0,
+      "stdout": "3e8cc1e31d897c20595d7694f56d15c4a27fa58b\n",
+      "stderr": ""
+    },
+    "status": {
+      "argv": [
+        "git",
+        "status",
+        "--short"
+      ],
+      "cwd": "/home/ubuntu/zenc",
+      "returncode": 0,
+      "stdout": " M src/std/json/json_write.zen\n M src/std/net/socket.zen\n M src/std/proc/proc.c\n M src/std/proc/proc.zen\n",
+      "stderr": ""
+    },
+    "compiler": {
+      "path": "/home/ubuntu/zenc/zen",
+      "exists": true,
+      "bytes": 4535144,
+      "sha256": "497aefb145ed6a648430582b1b6e2ab5c73191d719c8e95fedf0197b7e3ddbfa",
+      "mode": "0o775",
+      "mtime_ns": 1790449959820070255
+    },
+    "patch": {
+      "path": "bench/agent-zen/patches/native-interaction.patch",
+      "exists": true,
+      "bytes": 32552,
+      "sha256": "b703d0ba5dc8aeba101ccd8112f6ea698fc67d00673fd6e23aa4a730e93ec48c",
+      "mode": "0o664",
+      "mtime_ns": 1790462372868371861
+    },
+    "patched_sources": [
+      {
+        "path": "/home/ubuntu/zenc/src/std/json/json_write.zen",
+        "exists": true,
+        "bytes": 7926,
+        "sha256": "33ca31e9c4246ccfaa3074d1524983a88042407e465188c855eaa1476b6ca52f",
+        "mode": "0o664",
+        "mtime_ns": 1790461951952637772
+      },
+      {
+        "path": "/home/ubuntu/zenc/src/std/net/socket.zen",
+        "exists": true,
+        "bytes": 8329,
+        "sha256": "3e210a5733fbe548801633d47fed0dec1c1dac5a759076cdd728f9fe7529d0ce",
+        "mode": "0o664",
+        "mtime_ns": 1790459717194118746
+      },
+      {
+        "path": "/home/ubuntu/zenc/src/std/proc/proc.c",
+        "exists": true,
+        "bytes": 31614,
+        "sha256": "8ec4da4b011c06bc50b287891fe20956fcdb9ccf993b616ff143a9b243c58264",
+        "mode": "0o664",
+        "mtime_ns": 1790462344075592971
+      },
+      {
+        "path": "/home/ubuntu/zenc/src/std/proc/proc.zen",
+        "exists": true,
+        "bytes": 10991,
+        "sha256": "5d664c476b959229740e603f5a2bd9b63c00cf5cff3ceadaed05e166c6a3a313",
+        "mode": "0o664",
+        "mtime_ns": 1790461694885689255
+      }
+    ],
+    "reverse_patch_check": {
+      "argv": [
+        "git",
+        "apply",
+        "--reverse",
+        "--check",
+        "/home/ubuntu/agentfleet/bench/agent-zen/patches/native-interaction.patch"
+      ],
+      "cwd": "/home/ubuntu/zenc",
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "base_diff": {
+      "argv": [
+        "git",
+        "diff",
+        "--binary",
+        "3e8cc1e31d897c20595d7694f56d15c4a27fa58b",
+        "--",
+        "src/std/json/json_write.zen",
+        "src/std/net/socket.zen",
+        "src/std/proc/proc.c",
+        "src/std/proc/proc.zen"
+      ],
+      "cwd": "/home/ubuntu/zenc",
+      "returncode": 0,
+      "stderr": "",
+      "diff_sha256": "b703d0ba5dc8aeba101ccd8112f6ea698fc67d00673fd6e23aa4a730e93ec48c",
+      "diff_bytes": 32552,
+      "equals_recorded_patch_bytes": true
+    },
+    "scope": "Records the installed compiler, source checkout and required standard-library patch without rebuilding. This is provenance evidence, not a reproducible-build attestation tying the compiler executable to its checkout. Older toolchain-patches files in the source inventory are historical and are not asserted as current requirements."
+  },
+  "consistency": {
+    "unchanged": true,
+    "changed_paths": []
+  },
+  "completed_at": "2026-09-26T22:43:04.573593+00:00"
+}

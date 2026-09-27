@@ -1,0 +1,3 @@
+Commands: /quit, /model NAME, /export FILE, /history, /branch N FILE, /skills, /skill:NAME, /template NAME, /compact, /steer TEXT, /followup TEXT, /cancel, /theme NAME. End a line with \ for multiline input.
+agent-go> Summary saved; original history and two recent turns retained.
+agent-go> 

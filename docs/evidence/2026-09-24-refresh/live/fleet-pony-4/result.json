@@ -1,0 +1,89 @@
+{
+  "agent": "pony",
+  "n": 4,
+  "mode": "relay",
+  "label": "fleet-pony-4",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-pony/bin/minagent-pony",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "--fleet",
+    "4",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/fleet-pony-4/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 12.353113374992972,
+  "peak_tree_rss_kib": 139388,
+  "peak_tree_pss_kib": 132150,
+  "memory_samples": 239,
+  "verified": 4,
+  "verification": [
+    {
+      "slot": "a1",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a2",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a3",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a4",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 735608,
+  "artifact_sha256": "05b13e16dac6566d37cecbb61a26d9dfa68dece220062ece98c1feced99e49bf",
+  "cpu_user_seconds": 2.37,
+  "cpu_system_seconds": 1.01,
+  "max_process_rss_kib": 87936,
+  "requests": 22,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 22,
+  "prompt_tokens": 25890,
+  "completion_tokens": 2413,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.7876110299985157,
+    0.7042345299996668,
+    0.9919408700079657,
+    0.8186278279899852,
+    1.0787139280000702,
+    1.0474160320009105,
+    0.9397453559940914,
+    0.7737209030019585,
+    0.9291930519975722,
+    1.9182543950009858,
+    0.6894815779960481,
+    0.7090299269912066,
+    0.828334667996387,
+    0.88095948001137,
+    0.7612219910079148,
+    1.0055754230124876,
+    0.8263008630019613,
+    0.8484718929976225,
+    2.3485081480030203,
+    1.062713471997995,
+    1.6125465850054752,
+    2.8033348549943184
+  ]
+}

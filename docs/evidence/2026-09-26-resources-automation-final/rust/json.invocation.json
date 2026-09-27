@@ -1,0 +1,15 @@
+{
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+    "-m",
+    "openai/gpt-4.1-mini",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-automation-final/rust/work",
+    "--json",
+    "Use the write tool to create json-result.txt containing exactly JSON_OK_e82820967c61. Then reply exactly JSON_OK_e82820967c61. Do not use bash."
+  ],
+  "exit": 0,
+  "failure": null,
+  "parse_errors": [],
+  "stdin_open_at_exit": false
+}

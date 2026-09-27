@@ -1,0 +1,53 @@
+{
+  "agent": "go",
+  "n": 1,
+  "mode": "relay",
+  "label": "solo-go-1",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-pi-baseline/live/solo-go-1/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 15.305163284006994,
+  "peak_tree_rss_kib": 131052,
+  "peak_tree_pss_kib": 126068,
+  "memory_samples": 300,
+  "peak_agent_pss_kib": 8919,
+  "peak_tool_pss_kib": 117189,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 6889735,
+  "artifact_sha256": "090bcc31717a5014e25537697a646ac14f0816688c52ec722035d775794ccdc9",
+  "cpu_user_seconds": 0.84,
+  "cpu_system_seconds": 0.62,
+  "max_process_rss_kib": 87808,
+  "requests": 6,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 6,
+  "prompt_tokens": 8513,
+  "completion_tokens": 1497,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.8113852759706788,
+    0.7614149029832333,
+    1.7212718930095434,
+    0.7969139390042983,
+    0.840388028009329,
+    0.9628343080403283
+  ]
+}

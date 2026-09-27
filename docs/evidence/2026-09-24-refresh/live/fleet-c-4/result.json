@@ -1,0 +1,89 @@
+{
+  "agent": "c",
+  "n": 4,
+  "mode": "relay",
+  "label": "fleet-c-4",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-c/minagent-c",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "--fleet",
+    "4",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/fleet-c-4/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 10.522462474997155,
+  "peak_tree_rss_kib": 112800,
+  "peak_tree_pss_kib": 108317,
+  "memory_samples": 207,
+  "verified": 4,
+  "verification": [
+    {
+      "slot": "a1",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a2",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a3",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a4",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 43992,
+  "artifact_sha256": "5084d4f113e647986a0d4ff56cc9e70e79ec9192a6aac48def3446e74d6a112a",
+  "cpu_user_seconds": 0.94,
+  "cpu_system_seconds": 0.75,
+  "max_process_rss_kib": 87808,
+  "requests": 22,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 22,
+  "prompt_tokens": 25644,
+  "completion_tokens": 2286,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.8451304560003337,
+    1.1664436040009605,
+    0.8421903080015909,
+    0.9216421060118591,
+    1.2091664059989853,
+    0.7762511930050096,
+    0.9019355170021299,
+    0.7599120100057917,
+    0.9529868399986299,
+    0.9469134339888114,
+    0.7570590320101473,
+    0.7798626660078298,
+    0.7798273759981385,
+    1.118524139004876,
+    0.9260412849980639,
+    0.7106287850037916,
+    0.9604105859907577,
+    3.431262859987328,
+    0.7605259449919686,
+    0.7106443849916104,
+    0.8209500509983627,
+    0.6579412930004764
+  ]
+}

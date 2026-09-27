@@ -1,0 +1,87 @@
+// Supported native SDK: one caller-owned session and buffered event subscription.
+Agent, Msg, ModelTransport, Backoff, Fault*, ArgBad, DEFAULT_URL, DEFAULT_MODEL, MAX_TURNS = agent
+EventOutput = std.proc
+Vec = std.collections
+str, String = std.text
+Alloc = std.mem
+
+Config* = {
+    cwd*: str,
+    key*: str,
+    endpoint* :: str = DEFAULT_URL,
+    model* :: str = DEFAULT_MODEL,
+    reasoning_effort* :: str = "",
+    turns* :: usize = MAX_TURNS,
+    context_files* :: bool = true,
+    extensions* :: bool = false,
+    prefer_h2* :: bool = true,
+}
+
+EventSubscription* = {
+    output: EventOutput,
+    // Nonblocking: None means no events are currently buffered. The subscription
+    // borrows its session; stop consumers before disposing that session.
+    next* = (self: @Self, a: Alloc) Res<Res<String>, Fault> {
+        Ok(self.output.next(a).try())
+    }
+}
+
+PromptResult* = { code*: i32, text*: str }
+
+Session* = {
+    core :: Agent,
+    messages :: Vec<Msg>,
+    transport :: ModelTransport,
+    backoff :: Backoff,
+    output: EventOutput,
+    disposed :: bool = false,
+
+    create* = (env: Env, a: Alloc, config: Config) Res<Session, Fault> {
+        (config.turns > 0 && !config.key.is_empty()).ensure(ArgBad(field: "SDK requires an API key and positive turn budget")).try();
+        core ::= Agent(
+            alloc: a, env: env,
+            cwd: config.cwd.dup(a).try(),
+            url: config.endpoint.dup(a).try(),
+            key: config.key.dup(a).try(),
+            model: config.model.dup(a).try(),
+            reasoning_effort: config.reasoning_effort.dup(a).try(),
+            max_turns: config.turns,
+            prefer_h2: config.prefer_h2,
+            stream: true,
+            extensions: config.extensions,
+            no_context_files: !config.context_files
+        );
+        core.configure_session("", false).try();
+        core.configure_resources("").try();
+        messages = core.history(false).try();
+        log ::= a.String().try();
+        transport ::= core.open_transport(log).try();
+        output = EventOutput.start(false).match({
+            Ok(value) => Ok(value),
+            Err(error) => { transport.close(a); Err(error) },
+        }).try();
+        Ok(Session(core: core, messages: messages, transport: transport, backoff: Backoff.seeded(env.clock.unix().ns), output: output))
+    }
+
+    subscribe* = (self: @Self) Res<EventSubscription, Fault> {
+        (!self.disposed).ensure(ArgBad(field: "SDK session disposed")).try();
+        Ok(EventSubscription(output: self.output))
+    }
+
+    prompt* = (self :: @Self, id: str, text: str) Res<PromptResult, Fault> {
+        (!self.disposed && !id.is_empty()).ensure(ArgBad(field: "SDK session disposed or request id empty")).try();
+        self.core.observe(self.output, id);
+        out ::= self.core.alloc.String().try();
+        log ::= self.core.alloc.String().try();
+        code = self.core.submit(self.transport, self.backoff, self.messages, text, out, log).try();
+        Ok(PromptResult(code: code, text: out.view()))
+    }
+
+    dispose* = (self :: @Self) () {
+        (!self.disposed).then(() {
+            self.transport.close(self.core.alloc);
+            self.output.close();
+            self.disposed = true;
+        });
+    }
+}

@@ -1,0 +1,156 @@
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"1. The","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" garden greets you with a narrow gate of peeling green paint.\n2. Gravel paths wind between beds","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" of dark, turned soil.\n3. A wooden bench sits beneath a spreading apple tree.\n4. Sunlight dap","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"ples the grass in shifting patterns.\n5. Tomatoes climb bamboo stakes in neat","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" rows.\n6. Marigolds border the vegetable patch in orange streaks.\n7. A rain barrel","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" collects water beside the shed.\n8. Ladybirds crawl across the broad leaves of the","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" beans.\n9. A wheelbarrow leans against the fence, rusted but useful.\n10. The air","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" smells of cut grass and warm earth.\n11. Bees drift over the lavender, heavy with","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" pollen.\n12. Stone steps lead down to a small pond.\n13. Koi flicker beneath","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" the surface of the shallow water.\n14. Water lilies open their pale cups in the afternoon sun","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n15. A trowel rests forgotten in a pile of soil.\n16. Seed","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" packets flutter on a nail by the back door.\n17. Compost steams gently in its","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" wooden bin.\n18. Rows of lettuce sprout in careful, even lines.\n19. A cat sleeps in the warmest","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" patch of sunlight.\n20. Ivy climbs the brick wall toward the roofline.\n21. Wind chimes sing","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" softly above the porch.\n22. The fence is tangled with climbing roses.\n23. Petunias spill from a","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" hanging basket by the gate.\n24. Butterflies pause on the snapdragon spikes","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n25. A hose coils loosely near the tap.\n26. Birds nest in the hedge above","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" the gate.\n27. The soil is dark and fragrant after watering.\n28. Sage leaves release their","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" scent when brushed.\n29. A forgotten pair of gloves dries on the fence.\n30. Morning dew","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" weighs down the spider webs.\n31. Wooden stakes support the climbing peas","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n32. A small scarecrow tilts at the edge of the corn.\n33. The corn stands taller than the gardener's knees","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n34. Squash leaves spread wide and shade the ground.\n35. Carrots show only their fe","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"athery green tops.\n36. Raspberries bramble along the far fence line.\n37. An","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" old fountain trickles quietly in the corner.\n38. Moss grows thick along the fountain","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"'s damp rim.\n39. Fallen petals scatter across the stepping stones.\n40. A wooden ladder","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" rests against the apple tree.\n41. Windfalls gather in the grass beneath it.\n42. A scarecrow's","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" hat hangs crooked on its arm.\n43. The garden shed door hangs slightly open.\n44.","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" Twine and stakes line the shed's inner wall.\n45. Hand tools wait in","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" their dusty shadows.\n46. A watering can sits beside the vegetable beds.\n47. Drip","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" lines snake between the rows of beans.\n48. Mulch keeps the soil cool and damp.\n","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"49. A border of shells marks the herb bed.\n50. Rosemary grows tall and silver","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" against the wall.\n51. Thyme creeps along the edge of the stone path.\n52. Mint spreads enthusiastically","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" beyond its border.\n53. Chives bloom with purple pom-poms in June.\n54. Pars","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"ley curls at the corners of the bed.\n55. Basil fills the air with its sweet aroma.\n56. The path","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" curves gently around the old oak.\n57. Oak leaves rustle overhead","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" in the breeze.\n58. A wooden sign creaks on a post by the gate.\n59. The sign reads \"Mind the","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" Step\" in faded letters.\n60. A catbird hops along the fence rail","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n61. Ants march in a line toward the aphids.\n62. Aphids cluster on the rose","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"buds, unwelcome guests.\n63. A spray bottle waits on the kitchen windowsill.\n64. Spent matches and","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" seed tape litter the bench.\n65. A notebook rests open on the armrest","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n66. The pages are filled with lists and small sketches.\n67. Each sketch shows a leaf or a flower","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" in detail.\n68. The handwriting leans forward, hurried and happy.\n69. Pencils lie scattered among the pages","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n70. A stopwatch hangs from a nail inside the shed.\n71. The gardener rises early,","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" before the dew burns off.\n72. Coffee cools on the porch railing, forgotten.\n73. A straw","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" hat hangs from a hook by the door.\n74. Boots stand muddy by the back","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" step.\n75. Wellies dry upside down on the porch rail.\n76. A cat watches the birds","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" from the shed roof.\n77. The shed roof is patched with mismatched tiles.\n78. Nails protrude from the board,","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" sharp and rusty.\n79. A coil of wire hangs beside the door.\n80. The gate swings inward","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" with a long creak.\n81. Squirrels chatter in the branches of the oak.\n82. A bird feeder","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" sways gently from the apple tree.\n83. Sunflower heads nod in the late summer","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" breeze.\n84. The sunflowers tower above the fence.\n85. Their seeds feed the fin","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"ches all winter long.\n86. A row of sunflowers lines the driveway.\n87. Blackbirds","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" perch on the feeder at dawn.\n88. A robin probes the lawn for worms","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n89. The lawn is uneven and full of clover.\n90. Clover blossoms drift across the grass like","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" snow.\n91. Dandelions yellow the corners of the path.\n92. Their seed heads spin in","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" the slightest wind.\n93. A wheelbarrow of mulch waits by the empty bed.\n94. The empty bed awaits autumn planting","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n95. Onions and garlic are set in for the winter.\n96. A cold frame protects the young seedlings.\n97. Cond","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"ensation clouds the inside of the glass lid.\n98. Tiny sprouts reach toward the light beneath it.\n99. Brass","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"icas grow sturdy and blue-green.\n100. Cabbage moths flutter","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" over the brassicas.\n101. A fine mesh net keeps the caterpillars away.\n102. The","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" net is patched in three places with twine.\n103. A slug shelters beneath a fallen flowerpot","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+: OPENROUTER PROCESSING
+
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":".\n104. The flowerpot is cracked but still useful.\n105. An old enamel bucket hangs on the fence.\n106. Inside","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":", a few forgotten bulbs wait for planting.\n107. Tulip leaves push through the soil","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" in early spring.\n108. Daffodils open beside the stone steps.\n109. Their scent","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" carries on the cool morning air.\n110. The pond freezes over on the coldest nights.\n111. Ice","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" cracks and thins as the days lengthen.\n112. Frogs wake beneath the lily","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" pads.\n113. The water clears as the silt settles.\n114. Dragonflies hover above the reeds at","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" noon.\n115. Reeds bend in the breeze along the pond's edge.\n116. A heron stands still at","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" the water's margin.\n117. It waits, patient, for a passing fish.\n118. Ripples spread outward across","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":" the glassy surface.\n119. The garden settles into the rhythm of the seasons.\n120. Everything is tended, and everything is growing.","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"stop"}]}
+
+data: {"id":"gen-1790459420-meloT51JZbpsnDW2PboR","object":"chat.completion.chunk","created":1790459420,"model":"stealth/space-bunny-alpha","provider":"Stealth","service_tier":null,"choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"stop"}],"usage":{"prompt_tokens":861,"completion_tokens":1415,"total_tokens":2276,"cost":0,"is_byok":false,"prompt_tokens_details":{"cached_tokens":141,"cache_write_tokens":0,"audio_tokens":0,"video_tokens":0},"cost_details":{"upstream_inference_cost":0,"upstream_inference_prompt_cost":0,"upstream_inference_completions_cost":0},"completion_tokens_details":{"reasoning_tokens":0,"image_tokens":0,"audio_tokens":0}}}
+
+data: [DONE]
+

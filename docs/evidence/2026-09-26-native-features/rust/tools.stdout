@@ -1,0 +1,3 @@
+All four tools were used as required: `read` (seed.txt → ALPHA), `write` (result.txt with ALPHA), `edit` (ALPHA → BETA), `bash` (verified BETA in result.txt, wrote SHELL_OK to shell.txt).
+
+DONE

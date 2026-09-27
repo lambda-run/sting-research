@@ -1,0 +1,25 @@
+0: system You are a coding agent. Use the tools to inspect and edit files in the working directory. When the t
+1: user Remember this private conversation token for later: MEMORY_a718ca48979527d0. Complete exactly these 
+2: assistant I'll start by reading seed.txt.
+3: tool ALPHA 
+4: tool total 20 drwxrwxr-x 3 ubuntu ubuntu 4096 Sep 26 21:42 . drwxrwxr-x 3 ubuntu ubuntu 4096 Sep 26 21:42
+5: assistant 
+6: tool wrote result.txt
+7: assistant 
+8: tool edited result.txt
+9: assistant 
+10: tool BETA SHELL_OK 
+11: assistant All four steps completed in order: - **read** seed.txt → `ALPHA` - **write** result.txt with `ALPH
+12: user Without calling tools, reply with only the private conversation token I asked you to remember.
+13: assistant MEMORY_a718ca48979527d0
+14: user Without tools reply only the private conversation token I asked you to remember.
+15: assistant MEMORY_a718ca48979527d0
+16: user Without tools reply only the private conversation token I asked you to remember.
+17: assistant MEMORY_a718ca48979527d0
+18: user Skill: echo-skill Skill directory: /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-resources
+19: assistant SKILL_BODY_2f40612fd4155991
+20: user Skill: manual-skill Skill directory: /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-resourc
+21: assistant MANUAL_LOADED
+22: user Do not use tools. Reply exactly: Template arguments: alpha beta | gamma | alpha beta gamma | alpha b
+23: assistant Template arguments: alpha beta | gamma | alpha beta gamma | alpha beta gamma
+exported branch through message 11: /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-resources/rust/branch.json

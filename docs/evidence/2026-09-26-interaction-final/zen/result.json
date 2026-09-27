@@ -1,0 +1,47 @@
+{
+  "agent": "zen",
+  "checks": {
+    "exit": true,
+    "quit_without_stdin_eof": true,
+    "steering_effect": true,
+    "followup_waits": true,
+    "shell_cancel_prompt": true,
+    "shell_cancel_no_delayed_effect": true,
+    "after_shell_cancel_usable": true,
+    "http_cancel_prompt": true,
+    "http_request_disconnected": true,
+    "after_http_cancel_usable": true,
+    "session_groups_valid": true,
+    "artifact_unchanged": true,
+    "real_provider": true
+  },
+  "events": {
+    "steer_sent": 306957.598099359,
+    "followup_seen": 306961.034705542,
+    "shell_cancel_sent": 306961.962850642,
+    "shell_recovered": 306962.625483208,
+    "http_cancel_sent": 306963.239378941,
+    "http_recovered": 306964.023396165
+  },
+  "failure": null,
+  "exit": 0,
+  "artifact_sha256": "88981a8d8ab9e9a5c9675e17df8a0b7eefbe0fe9123f3d0ef475786423f932a8",
+  "harness_sha256": "b8bc1c486292439352cb52d1b73d7e8bee174ea1c93e635ed38a9e58f59ebece",
+  "source_sha256": {
+    "bench/agent-zen/build.zen": "24751fe96b0a857639986affe1a70260cdafff6e3a84e0e7de2b45ab146501c0",
+    "bench/agent-zen/patches/native-interaction.patch": "f70bc4b0204dedb8f9628a3920423f8842e8c53b2ad278801a5f070e5c901daf",
+    "bench/agent-zen/examples/sdk_host.zen": "e2857d5f4ef42a7f5ffaa724e8038dcaebec93d4783d1d87f7c4b56e5974d7eb",
+    "bench/agent-zen/src/sdk.zen": "a5662a1d31b8f4b1e6d6236f539539c321985232f6d68330e3bce61d169f53e2",
+    "bench/agent-zen/src/test.zen": "c43bafc0dd7c93b18015d564042e0d504583fff09588272921d8c20b47686335",
+    "bench/agent-zen/src/events.zen": "b81cf0a6dae4ad00a9af68f1fd12d1ccc9a1a77b26950fb4ab3a5961b9d20d63",
+    "bench/agent-zen/src/rpc.zen": "a8ad54e222d3c06ec3fc586585f601791a00c46783ab2b1949ff41349d922cc5",
+    "bench/agent-zen/src/agent.zen": "b2d0a53617b30fd218ac666162a3bbdc1b49312338aff4e5a099084ea9d798e2",
+    "bench/agent-zen/src/terminal_progress.zen": "a79b5fdd7d463489674421f20c22f3688c84757ea52878ac9221505a629a01ae",
+    "bench/agent-zen/src/main.zen": "9b019c111b598059aa58157d033c2afc7611d6b65fc219f4b981b72a96e88a70",
+    "bench/agent-zen/toolchain-patches/http2-stream-ownership.patch": "599e9bbd0a5d2f5d2ca97b336dbdb9320b3eb5c19fb4ba747a9dde3e30d6a561",
+    "bench/agent-zen/toolchain-patches/http2-streaming.patch": "2b71a9c8d5cf355dd78a1274276aed82d82df93148cfcc2fa88f1b4805359926",
+    "bench/agent-zen/src/examples/sdk_host.zen": "e2857d5f4ef42a7f5ffaa724e8038dcaebec93d4783d1d87f7c4b56e5974d7eb"
+  },
+  "requests": 7,
+  "model": "openai/gpt-4.1-mini"
+}

@@ -1,0 +1,49 @@
+{"request_id":"cli","seq":1,"type":"turn_start"}
+{"arguments":"{\"value\":\"TIMEOUT_VALUE_c9206085b073\"}","name":"fixture_echo","request_id":"cli","seq":2,"tool_call_id":"call_saaRff2SwksRp99S3zoZW5WU","type":"tool_start"}
+{"name":"fixture_echo","output":"error: extension invocation timeout: exceeded 30 seconds","request_id":"cli","seq":3,"tool_call_id":"call_saaRff2SwksRp99S3zoZW5WU","type":"tool_end"}
+{"request_id":"cli","seq":4,"text":"The","type":"text_delta"}
+{"request_id":"cli","seq":5,"text":" call","type":"text_delta"}
+{"request_id":"cli","seq":6,"text":" to","type":"text_delta"}
+{"request_id":"cli","seq":7,"text":" fixture","type":"text_delta"}
+{"request_id":"cli","seq":8,"text":"_echo","type":"text_delta"}
+{"request_id":"cli","seq":9,"text":" with","type":"text_delta"}
+{"request_id":"cli","seq":10,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":11,"text":" value","type":"text_delta"}
+{"request_id":"cli","seq":12,"text":" \"","type":"text_delta"}
+{"request_id":"cli","seq":13,"text":"TIME","type":"text_delta"}
+{"request_id":"cli","seq":14,"text":"OUT","type":"text_delta"}
+{"request_id":"cli","seq":15,"text":"_VALUE","type":"text_delta"}
+{"request_id":"cli","seq":16,"text":"_c","type":"text_delta"}
+{"request_id":"cli","seq":17,"text":"920","type":"text_delta"}
+{"request_id":"cli","seq":18,"text":"608","type":"text_delta"}
+{"request_id":"cli","seq":19,"text":"5","type":"text_delta"}
+{"request_id":"cli","seq":20,"text":"b","type":"text_delta"}
+{"request_id":"cli","seq":21,"text":"073","type":"text_delta"}
+{"request_id":"cli","seq":22,"text":"\"","type":"text_delta"}
+{"request_id":"cli","seq":23,"text":" resulted","type":"text_delta"}
+{"request_id":"cli","seq":24,"text":" in","type":"text_delta"}
+{"request_id":"cli","seq":25,"text":" a","type":"text_delta"}
+{"request_id":"cli","seq":26,"text":" timeout","type":"text_delta"}
+{"request_id":"cli","seq":27,"text":" error","type":"text_delta"}
+{"request_id":"cli","seq":28,"text":",","type":"text_delta"}
+{"request_id":"cli","seq":29,"text":" indicating","type":"text_delta"}
+{"request_id":"cli","seq":30,"text":" that","type":"text_delta"}
+{"request_id":"cli","seq":31,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":32,"text":" operation","type":"text_delta"}
+{"request_id":"cli","seq":33,"text":" exceeded","type":"text_delta"}
+{"request_id":"cli","seq":34,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":35,"text":" allowed","type":"text_delta"}
+{"request_id":"cli","seq":36,"text":" time","type":"text_delta"}
+{"request_id":"cli","seq":37,"text":" limit","type":"text_delta"}
+{"request_id":"cli","seq":38,"text":" of","type":"text_delta"}
+{"request_id":"cli","seq":39,"text":" ","type":"text_delta"}
+{"request_id":"cli","seq":40,"text":"30","type":"text_delta"}
+{"request_id":"cli","seq":41,"text":" seconds","type":"text_delta"}
+{"request_id":"cli","seq":42,"text":" and","type":"text_delta"}
+{"request_id":"cli","seq":43,"text":" was","type":"text_delta"}
+{"request_id":"cli","seq":44,"text":" not","type":"text_delta"}
+{"request_id":"cli","seq":45,"text":" completed","type":"text_delta"}
+{"request_id":"cli","seq":46,"text":" in","type":"text_delta"}
+{"request_id":"cli","seq":47,"text":" time","type":"text_delta"}
+{"request_id":"cli","seq":48,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":49,"status":"completed","text":"The call to fixture_echo with the value \"TIMEOUT_VALUE_c9206085b073\" resulted in a timeout error, indicating that the operation exceeded the allowed time limit of 30 seconds and was not completed in time.","type":"turn_end"}

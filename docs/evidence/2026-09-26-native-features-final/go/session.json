@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "cwd": "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features-final/go/project/work",
+  "model": "openai/gpt-4.1-mini",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call.\n\nProject instructions from /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features-final/go/project/AGENTS.md:\nProject marker: PARENT_b2c3886691ed1bef. Keep answers concise.\n\n\nProject instructions from /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features-final/go/project/work/AGENTS.md:\nProject marker: CHILD_d3fc946d84e21700. Follow the requested file operations.\n"
+    },
+    {
+      "role": "user",
+      "content": "Remember this private conversation token for later: MEMORY_d02b6ab56fc68428. Complete exactly these actions using all four tools: use read to read seed.txt; use write to create result.txt containing ALPHA followed by a newline; use edit to replace ALPHA with BETA in result.txt; use bash to verify result.txt contains BETA and write SHELL_OK followed by a newline to shell.txt. Do not substitute bash for read, write, or edit. Then say DONE."
+    },
+    {
+      "role": "assistant",
+      "content": "I'll start by reading the seed file and then perform the requested operations.",
+      "tool_calls": [
+        {
+          "id": "c6712191-1433-4e32-be95-9d36fec3d71d",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"seed.txt\"}"
+          }
+        },
+        {
+          "id": "95a4a452-464a-44ae-9c02-f2f69c1e5a02",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\": \"ls -la; pwd\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "ALPHA\n",
+      "tool_call_id": "c6712191-1433-4e32-be95-9d36fec3d71d"
+    },
+    {
+      "role": "tool",
+      "content": "total 16\ndrwxrwxr-x 2 ubuntu ubuntu 4096 Sep 26 21:30 .\ndrwxrwxr-x 3 ubuntu ubuntu 4096 Sep 26 21:30 ..\n-rw-rw-r-- 1 ubuntu ubuntu   78 Sep 26 21:30 AGENTS.md\n-rw-rw-r-- 1 ubuntu ubuntu    6 Sep 26 21:30 seed.txt\n/home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features-final/go/project/work\n",
+      "tool_call_id": "95a4a452-464a-44ae-9c02-f2f69c1e5a02"
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "eb25ed01-a7d6-4e3e-8396-870ed974b1ad",
+          "type": "function",
+          "function": {
+            "name": "write",
+            "arguments": "{\"content\": \"ALPHA\\n\", \"path\": \"result.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "wrote result.txt",
+      "tool_call_id": "eb25ed01-a7d6-4e3e-8396-870ed974b1ad"
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "896d08fc-815c-4283-8211-e8fadeff585b",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"new_string\": \"BETA\", \"old_string\": \"ALPHA\", \"path\": \"result.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "edited result.txt",
+      "tool_call_id": "896d08fc-815c-4283-8211-e8fadeff585b"
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "0e79191e-20cc-4150-8353-050cf90232ad",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\": \"grep -q \\\"BETA\\\" result.txt \u0026\u0026 echo \\\"verified BETA\\\" \u0026\u0026 printf 'SHELL_OK\\\\n' \u003e shell.txt \u0026\u0026 cat result.txt shell.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "verified BETA\nBETA\nSHELL_OK\n",
+      "tool_call_id": "0e79191e-20cc-4150-8353-050cf90232ad"
+    },
+    {
+      "role": "assistant",
+      "content": "All four tools were used: `read` (seed.txt → \"ALPHA\"), `write` (result.txt with ALPHA), `edit` (ALPHA → BETA), `bash` (verified BETA, wrote shell.txt with SHELL_OK).\n\nDONE"
+    },
+    {
+      "role": "user",
+      "content": "Without calling tools, reply with only the private conversation token I asked you to remember."
+    },
+    {
+      "role": "assistant",
+      "content": "MEMORY_d02b6ab56fc68428"
+    },
+    {
+      "role": "user",
+      "content": "Without tools reply only the private conversation token I asked you to remember."
+    },
+    {
+      "role": "assistant",
+      "content": "MEMORY_d02b6ab56fc68428"
+    },
+    {
+      "role": "user",
+      "content": "Without tools reply only the private conversation token I asked you to remember."
+    },
+    {
+      "role": "assistant",
+      "content": "MEMORY_d02b6ab56fc68428"
+    }
+  ]
+}

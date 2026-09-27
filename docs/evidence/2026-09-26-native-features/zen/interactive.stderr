@@ -1,0 +1,5 @@
+[transport] http/1.1
+
+[model] turn 1
+[model] stealth/space-bunny-alpha
+[export] /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-features/zen/export.json

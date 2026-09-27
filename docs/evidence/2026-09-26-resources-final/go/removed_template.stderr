@@ -1,0 +1,1 @@
+resource: template package-hello: openat .pi/prompts/package-hello.md: no such file or directory

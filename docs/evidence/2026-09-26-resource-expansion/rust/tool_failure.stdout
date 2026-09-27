@@ -1,0 +1,59 @@
+{"request_id":"cli","seq":1,"type":"turn_start"}
+{"arguments":"{\"value\":\"FAIL_VALUE_769cff7aa8f1\"}","name":"fixture_echo","request_id":"cli","seq":2,"tool_call_id":"call_L2wAnAOctB3T4pYcem109VMo","type":"tool_start"}
+{"name":"fixture_echo","output":"error: extension fixture tool fixture_echo exited exit status: 19","request_id":"cli","seq":3,"tool_call_id":"call_L2wAnAOctB3T4pYcem109VMo","type":"tool_end"}
+{"request_id":"cli","seq":4,"text":"The","type":"text_delta"}
+{"request_id":"cli","seq":5,"text":" attempt","type":"text_delta"}
+{"request_id":"cli","seq":6,"text":" to","type":"text_delta"}
+{"request_id":"cli","seq":7,"text":" call","type":"text_delta"}
+{"request_id":"cli","seq":8,"text":" fixture","type":"text_delta"}
+{"request_id":"cli","seq":9,"text":"_echo","type":"text_delta"}
+{"request_id":"cli","seq":10,"text":" resulted","type":"text_delta"}
+{"request_id":"cli","seq":11,"text":" in","type":"text_delta"}
+{"request_id":"cli","seq":12,"text":" an","type":"text_delta"}
+{"request_id":"cli","seq":13,"text":" error","type":"text_delta"}
+{"request_id":"cli","seq":14,"text":" with","type":"text_delta"}
+{"request_id":"cli","seq":15,"text":" exit","type":"text_delta"}
+{"request_id":"cli","seq":16,"text":" status","type":"text_delta"}
+{"request_id":"cli","seq":17,"text":" ","type":"text_delta"}
+{"request_id":"cli","seq":18,"text":"19","type":"text_delta"}
+{"request_id":"cli","seq":19,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":20,"text":" This","type":"text_delta"}
+{"request_id":"cli","seq":21,"text":" indicates","type":"text_delta"}
+{"request_id":"cli","seq":22,"text":" that","type":"text_delta"}
+{"request_id":"cli","seq":23,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":24,"text":" tool","type":"text_delta"}
+{"request_id":"cli","seq":25,"text":" could","type":"text_delta"}
+{"request_id":"cli","seq":26,"text":" not","type":"text_delta"}
+{"request_id":"cli","seq":27,"text":" complete","type":"text_delta"}
+{"request_id":"cli","seq":28,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":29,"text":" requested","type":"text_delta"}
+{"request_id":"cli","seq":30,"text":" operation","type":"text_delta"}
+{"request_id":"cli","seq":31,"text":" successfully","type":"text_delta"}
+{"request_id":"cli","seq":32,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":33,"text":" There","type":"text_delta"}
+{"request_id":"cli","seq":34,"text":" is","type":"text_delta"}
+{"request_id":"cli","seq":35,"text":" no","type":"text_delta"}
+{"request_id":"cli","seq":36,"text":" retry","type":"text_delta"}
+{"request_id":"cli","seq":37,"text":" as","type":"text_delta"}
+{"request_id":"cli","seq":38,"text":" per","type":"text_delta"}
+{"request_id":"cli","seq":39,"text":" your","type":"text_delta"}
+{"request_id":"cli","seq":40,"text":" instruction","type":"text_delta"}
+{"request_id":"cli","seq":41,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":42,"text":" The","type":"text_delta"}
+{"request_id":"cli","seq":43,"text":" error","type":"text_delta"}
+{"request_id":"cli","seq":44,"text":" may","type":"text_delta"}
+{"request_id":"cli","seq":45,"text":" be","type":"text_delta"}
+{"request_id":"cli","seq":46,"text":" due","type":"text_delta"}
+{"request_id":"cli","seq":47,"text":" to","type":"text_delta"}
+{"request_id":"cli","seq":48,"text":" restrictions","type":"text_delta"}
+{"request_id":"cli","seq":49,"text":" or","type":"text_delta"}
+{"request_id":"cli","seq":50,"text":" issues","type":"text_delta"}
+{"request_id":"cli","seq":51,"text":" with","type":"text_delta"}
+{"request_id":"cli","seq":52,"text":" the","type":"text_delta"}
+{"request_id":"cli","seq":53,"text":" fixture","type":"text_delta"}
+{"request_id":"cli","seq":54,"text":"_echo","type":"text_delta"}
+{"request_id":"cli","seq":55,"text":" tool","type":"text_delta"}
+{"request_id":"cli","seq":56,"text":" execution","type":"text_delta"}
+{"request_id":"cli","seq":57,"text":" environment","type":"text_delta"}
+{"request_id":"cli","seq":58,"text":".","type":"text_delta"}
+{"request_id":"cli","seq":59,"status":"completed","text":"The attempt to call fixture_echo resulted in an error with exit status 19. This indicates that the tool could not complete the requested operation successfully. There is no retry as per your instruction. The error may be due to restrictions or issues with the fixture_echo tool execution environment.","type":"turn_end"}

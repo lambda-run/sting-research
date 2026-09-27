@@ -1,0 +1,50 @@
+{
+  "agent": "pony",
+  "n": 1,
+  "mode": "relay",
+  "label": "solo-pony-3",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-pony/bin/minagent-pony",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/solo-pony-3/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 10.20885491700028,
+  "peak_tree_rss_kib": 121416,
+  "peak_tree_pss_kib": 114287,
+  "memory_samples": 199,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 735608,
+  "artifact_sha256": "05b13e16dac6566d37cecbb61a26d9dfa68dece220062ece98c1feced99e49bf",
+  "cpu_user_seconds": 0.5,
+  "cpu_system_seconds": 0.23,
+  "max_process_rss_kib": 86528,
+  "requests": 5,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 5,
+  "prompt_tokens": 5849,
+  "completion_tokens": 531,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.9041285410057753,
+    1.2394872550066793,
+    0.8031483810045756,
+    2.923170977999689,
+    0.8725955690024421
+  ]
+}

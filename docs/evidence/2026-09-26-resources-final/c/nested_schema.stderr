@@ -1,0 +1,2 @@
+session: invalid extension manifest, tool/schema, name collision or event
+session: extensions: duplicate names/tools, unsafe executable, or malformed resources

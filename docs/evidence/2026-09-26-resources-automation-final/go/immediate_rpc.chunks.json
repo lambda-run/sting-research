@@ -1,0 +1,116 @@
+[
+  {
+    "stream": "stdout",
+    "offset": 0,
+    "bytes": 74,
+    "monotonic": 308468.794547461
+  },
+  {
+    "stream": "stdout",
+    "offset": 74,
+    "bytes": 222,
+    "monotonic": 308468.794572071
+  },
+  {
+    "stream": "stdout",
+    "offset": 296,
+    "bytes": 74,
+    "monotonic": 308468.794591651
+  },
+  {
+    "stream": "stdout",
+    "offset": 370,
+    "bytes": 153,
+    "monotonic": 308469.331428656
+  },
+  {
+    "stream": "stdout",
+    "offset": 523,
+    "bytes": 304,
+    "monotonic": 308469.341416403
+  },
+  {
+    "stream": "stdout",
+    "offset": 827,
+    "bytes": 304,
+    "monotonic": 308469.394109241
+  },
+  {
+    "stream": "stdout",
+    "offset": 1131,
+    "bytes": 76,
+    "monotonic": 308469.444540335
+  },
+  {
+    "stream": "stdout",
+    "offset": 1207,
+    "bytes": 154,
+    "monotonic": 308469.444573225
+  },
+  {
+    "stream": "stdout",
+    "offset": 1361,
+    "bytes": 76,
+    "monotonic": 308469.444685994
+  },
+  {
+    "stream": "stdout",
+    "offset": 1437,
+    "bytes": 152,
+    "monotonic": 308469.5430875
+  },
+  {
+    "stream": "stdout",
+    "offset": 1589,
+    "bytes": 118,
+    "monotonic": 308469.586273506
+  },
+  {
+    "stream": "stdout",
+    "offset": 1707,
+    "bytes": 714,
+    "monotonic": 308469.58708147
+  },
+  {
+    "stream": "stdout",
+    "offset": 2421,
+    "bytes": 171,
+    "monotonic": 308470.111280237
+  },
+  {
+    "stream": "stdout",
+    "offset": 2592,
+    "bytes": 343,
+    "monotonic": 308470.129899983
+  },
+  {
+    "stream": "stdout",
+    "offset": 2935,
+    "bytes": 336,
+    "monotonic": 308470.15499761
+  },
+  {
+    "stream": "stdout",
+    "offset": 3271,
+    "bytes": 254,
+    "monotonic": 308470.19212634
+  },
+  {
+    "stream": "stdout",
+    "offset": 3525,
+    "bytes": 84,
+    "monotonic": 308470.192191731
+  },
+  {
+    "stream": "stdout",
+    "offset": 3609,
+    "bytes": 168,
+    "monotonic": 308470.256277225
+  },
+  {
+    "stream": "stdout",
+    "offset": 3777,
+    "bytes": 130,
+    "monotonic": 308470.30524608
+  }
+]

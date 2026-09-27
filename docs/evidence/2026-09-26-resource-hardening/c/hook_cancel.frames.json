@@ -1,0 +1,76 @@
+[
+  {
+    "type": "response",
+    "id": "hook",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "cancel",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "recovery",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 1,
+    "request_id": "hook"
+  },
+  {
+    "status": "cancelled",
+    "text": "",
+    "type": "turn_end",
+    "seq": 2,
+    "request_id": "hook"
+  },
+  {
+    "type": "turn_start",
+    "seq": 3,
+    "request_id": "recovery"
+  },
+  {
+    "text": "HOOK",
+    "type": "text_delta",
+    "seq": 4,
+    "request_id": "recovery"
+  },
+  {
+    "text": "_CANCEL",
+    "type": "text_delta",
+    "seq": 5,
+    "request_id": "recovery"
+  },
+  {
+    "text": "_REC",
+    "type": "text_delta",
+    "seq": 6,
+    "request_id": "recovery"
+  },
+  {
+    "text": "OVER",
+    "type": "text_delta",
+    "seq": 7,
+    "request_id": "recovery"
+  },
+  {
+    "text": "ED",
+    "type": "text_delta",
+    "seq": 8,
+    "request_id": "recovery"
+  },
+  {
+    "status": "completed",
+    "text": "HOOK_CANCEL_RECOVERED",
+    "type": "turn_end",
+    "seq": 9,
+    "request_id": "recovery"
+  },
+  {
+    "type": "response",
+    "id": "quit",
+    "ok": true
+  }
+]

@@ -1,0 +1,6 @@
+[transport] http/1.1
+
+[model] turn 1
+[progress] receiving model metadata — 5s, 1410 bytes received
+[progress] receiving model metadata — 10s, 2911 bytes received
+[progress] receiving model metadata — 15s, 4464 bytes received

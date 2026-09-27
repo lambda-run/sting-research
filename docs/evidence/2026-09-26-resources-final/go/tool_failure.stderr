@@ -1,0 +1,3 @@
+extension fixture: intentional extension failure
+extension fixture [tool fixture_echo]: exit status 19
+· fixture_echo -> 76 bytes

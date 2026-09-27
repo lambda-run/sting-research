@@ -1,0 +1,718 @@
+diff --git a/src/std/json/json_write.zen b/src/std/json/json_write.zen
+index 713fb63fd..b191c4610 100644
+--- a/src/std/json/json_write.zen
++++ b/src/std/json/json_write.zen
+@@ -62,6 +62,14 @@ Jsons* = {
+         Ok(run);
+     }
+ 
++    // Bounded structural inspection for native JSON Schema/resource validation.
++    member_count* = (self: @Self, id: JsonId) usize {
++        self.at(id).match({ Obj(run) => run.len, _ => 0 })
++    }
++    member* = (self: @Self, id: JsonId, index: usize) Res<Pair> {
++        self.at(id).match({ Obj(run) => (index < run.len).match({ true => self.pairs.get(run.at + index), false => None }), _ => None })
++    }
++
+     // The named member, if id is an object. Duplicate keys use the last value.
+     field* = (self: @Self, id: JsonId, name: str) Res<JsonId> {
+         self.at(id).match({
+diff --git a/src/std/net/socket.zen b/src/std/net/socket.zen
+index 42451b2d9..04bc0d990 100644
+--- a/src/std/net/socket.zen
++++ b/src/std/net/socket.zen
+@@ -29,6 +29,10 @@ AddrInfo = {
+     next: Ptr<AddrInfo>,
+ }
+ 
++zg_proc_cancel_socket_watch = (fd: i32) ()
++zg_proc_cancel_socket_unwatch = (fd: i32) ()
++zg_proc_cancellable_connect = (fd: i32, address: Ptr<u8>, len: u32) i32
++
+ socket = (domain: i32, kind: i32, protocol: i32) i32
+ connect = (fd: i32, address: Ptr<u8>, address_len: u32) i32
+ send = (fd: i32, bytes: Ptr<u8>, len: usize, flags: i32) usize
+@@ -223,13 +227,14 @@ Socket* = {
+                 info.protocol
+             );
+             (candidate >= 0).then(() {
+-                (connect(
++                zg_proc_cancel_socket_watch(candidate);
++                (zg_proc_cancellable_connect(
+                     candidate,
+                     info.address,
+                     info.address_len
+                 ) == 0).match({
+                     true  => { raw = candidate; },
+-                    false => { close(candidate); },
++                    false => { zg_proc_cancel_socket_unwatch(candidate); close(candidate); },
+                 });
+             });
+             at = info.next;
+@@ -267,6 +272,7 @@ Socket* = {
+     close* = (self :: @Self) () {
+         self.open.then(() {
+             self.open = false;
++            zg_proc_cancel_socket_unwatch(self.raw);
+             close(self.raw);
+         });
+     }
+diff --git a/src/std/proc/proc.c b/src/std/proc/proc.c
+index 8da268447..0ba51f8af 100644
+--- a/src/std/proc/proc.c
++++ b/src/std/proc/proc.c
+@@ -18,6 +18,254 @@ typedef struct zg_str {
+ 
+ extern char **environ;
+ 
++/* Native interactive input/cancellation capability. The worker owns all model,
++   TLS and conversation state; this reader owns only lines and cancellation.
++   Socket shutdown never frees TLS or closes/reuses the worker's descriptor. */
++#include <pthread.h>
++#include <sys/socket.h>
++#include <stdio.h>
++
++struct zg_input_line { char *text; size_t len; struct zg_input_line *next; };
++struct zg_interaction {
++    pthread_mutex_t mu;
++    pthread_cond_t ready;
++    pthread_t reader;
++    int wake[2];
++    int closed, stop, active, cancelled, tool_active, rpc, parsed_closed, reserved;
++    int socket_fd;
++    pid_t pgid;
++    struct zg_input_line *first[3], *last[3];
++};
++static _Thread_local struct zg_interaction *zg_current_interaction;
++
++static void zg_interaction_cancel_locked(struct zg_interaction *c) {
++    if (!c->active) return;
++    c->cancelled = 1;
++    if (c->socket_fd >= 0) shutdown(c->socket_fd, SHUT_RDWR);
++    if (c->pgid > 0) kill(-c->pgid, SIGKILL);
++    pthread_cond_broadcast(&c->ready);
++}
++
++static int zg_interaction_line(struct zg_interaction *c, const char *text, size_t len) {
++    int kind = 0;
++    size_t skip = 0;
++    pthread_mutex_lock(&c->mu);
++    if (c->rpc) { kind = 2; goto enqueue; }
++    if ((len == 7 && !memcmp(text, "/cancel", 7))) {
++        zg_interaction_cancel_locked(c);
++        pthread_mutex_unlock(&c->mu);
++        return 0;
++    }
++    if ((len == 5 && !memcmp(text, "/quit", 5)) || (len == 5 && !memcmp(text, "/exit", 5))) {
++        c->closed = 1;
++        pthread_cond_broadcast(&c->ready);
++        pthread_mutex_unlock(&c->mu);
++        return 1;
++    }
++    if (len >= 7 && !memcmp(text, "/steer ", 7)) { skip = 7; kind = c->active ? 1 : 0; }
++    else if (len >= 10 && !memcmp(text, "/followup ", 10)) skip = 10;
++enqueue: ;
++    struct zg_input_line *line = calloc(1, sizeof(*line));
++    if (!line || !(line->text = malloc(len - skip + 1))) {
++        free(line); c->closed = 1; pthread_cond_broadcast(&c->ready);
++        pthread_mutex_unlock(&c->mu); return 1;
++    }
++    line->len = len - skip;
++    memcpy(line->text, text + skip, line->len); line->text[line->len] = 0;
++    if (c->last[kind]) c->last[kind]->next = line;
++    else c->first[kind] = line;
++    c->last[kind] = line;
++    pthread_cond_broadcast(&c->ready);
++    pthread_mutex_unlock(&c->mu);
++    return 0;
++}
++
++static void *zg_interaction_reader(void *arg) {
++    struct zg_interaction *c = arg;
++    char *line = NULL;
++    size_t len = 0, cap = 0;
++    int done = 0, oversized = 0;
++    while (!done) {
++        struct pollfd fds[2] = {{STDIN_FILENO, POLLIN, 0}, {c->wake[0], POLLIN, 0}};
++        int n;
++        do { n = poll(fds, 2, -1); } while (n < 0 && errno == EINTR);
++        if (n < 0 || fds[1].revents) break;
++        if (!fds[0].revents) continue;
++        unsigned char byte;
++        ssize_t got;
++        do { got = read(STDIN_FILENO, &byte, 1); } while (got < 0 && errno == EINTR);
++        if (got <= 0) { if (len) zg_interaction_line(c, line, len); break; }
++        if (oversized) {
++            if (byte == '\n') {
++                done = zg_interaction_line(c, "{input line exceeds 1 MiB}", sizeof("{input line exceeds 1 MiB}") - 1);
++                oversized = 0; len = 0;
++            }
++            continue;
++        }
++        if (byte == '\r') continue;
++        if (byte == '\n') {
++            if (len && line[len - 1] == '\\') { line[len - 1] = '\n'; continue; }
++            done = zg_interaction_line(c, line ? line : "", len);
++            len = 0; continue;
++        }
++        if (len == cap) {
++            size_t next = cap ? cap * 2 : 256;
++            if (next > 1048576) { oversized = 1; len = 0; continue; }
++            char *grown = realloc(line, next);
++            if (!grown) break;
++            line = grown; cap = next;
++        }
++        line[len++] = (char)byte;
++    }
++    free(line);
++    pthread_mutex_lock(&c->mu); c->closed = 1;
++    pthread_cond_broadcast(&c->ready); pthread_mutex_unlock(&c->mu);
++    return NULL;
++}
++
++static void *zg_interaction_start_mode(int rpc) {
++    struct zg_interaction *c = calloc(1, sizeof(*c));
++    if (!c) return NULL;
++    c->socket_fd = -1; c->wake[0] = c->wake[1] = -1; c->rpc = rpc;
++    if (pthread_mutex_init(&c->mu, NULL)) { free(c); return NULL; }
++    if (pthread_cond_init(&c->ready, NULL)) { pthread_mutex_destroy(&c->mu); free(c); return NULL; }
++    if (pipe2(c->wake, O_CLOEXEC | O_NONBLOCK)) goto fail;
++    signal(SIGPIPE, SIG_IGN);
++    if (pthread_create(&c->reader, NULL, zg_interaction_reader, c)) goto fail;
++    zg_current_interaction = c;
++    return c;
++fail:
++    if (c->wake[0] >= 0) close(c->wake[0]);
++    if (c->wake[1] >= 0) close(c->wake[1]);
++    pthread_cond_destroy(&c->ready); pthread_mutex_destroy(&c->mu); free(c);
++    return NULL;
++}
++
++void *zg_proc_interaction_start(void) { return zg_interaction_start_mode(0); }
++
++/* mode 0 waits for idle work, 1 polls steering, 2 reads raw RPC lines. */
++int32_t zg_proc_interaction_next(void *handle, int32_t mode, uint8_t **text, size_t *len) {
++    struct zg_interaction *c = handle;
++    *text = NULL; *len = 0;
++    pthread_mutex_lock(&c->mu);
++    while (mode == 0 && !c->first[0] && (c->rpc || !c->first[1]) && !(c->rpc ? c->parsed_closed : c->closed))
++        pthread_cond_wait(&c->ready, &c->mu);
++    while (mode == 2 && !c->first[2] && !c->closed)
++        pthread_cond_wait(&c->ready, &c->mu);
++    int kind = (!c->rpc && c->first[1]) ? 1 : 0;
++    if (mode == 1) kind = 1;
++    if (mode == 2) kind = 2;
++    struct zg_input_line *line = c->first[kind];
++    if (!line) { pthread_mutex_unlock(&c->mu); return 0; }
++    c->first[kind] = line->next;
++    if (!c->first[kind]) c->last[kind] = NULL;
++    if (c->rpc && mode == 0) {
++        if (!c->active) { c->active = 1; c->cancelled = 0; }
++        c->reserved = 0;
++    }
++    *text = (uint8_t *)line->text; *len = line->len;
++    free(line); pthread_mutex_unlock(&c->mu); return 1;
++}
++
++void zg_proc_interaction_begin(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); if (!c->rpc || !c->active) c->cancelled = 0; c->active = 1; pthread_mutex_unlock(&c->mu);
++}
++void zg_proc_interaction_tool_begin(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); c->tool_active = 1; pthread_mutex_unlock(&c->mu);
++}
++void zg_proc_interaction_tool_end(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); c->tool_active = 0; pthread_mutex_unlock(&c->mu);
++}
++void zg_proc_interaction_end(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu);
++    c->active = 0; c->reserved = 0;
++    if (c->rpc && c->first[0]) { c->active = 1; c->reserved = 1; c->cancelled = 0; }
++    pthread_mutex_unlock(&c->mu);
++}
++int32_t zg_proc_interaction_cancelled(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); int result = c->cancelled; pthread_mutex_unlock(&c->mu); return result;
++}
++void zg_proc_interaction_close(void *handle) {
++    struct zg_interaction *c = handle;
++    if (!c) return;
++    unsigned char byte = 1;
++    ssize_t ignored = write(c->wake[1], &byte, 1);
++    (void)ignored;
++    pthread_join(c->reader, NULL);
++    if (zg_current_interaction == c) zg_current_interaction = NULL;
++    close(c->wake[0]); close(c->wake[1]);
++    for (int i = 0; i < 3; i++) while (c->first[i]) {
++        struct zg_input_line *line = c->first[i]; c->first[i] = line->next;
++        free(line->text); free(line);
++    }
++    pthread_cond_destroy(&c->ready); pthread_mutex_destroy(&c->mu); free(c);
++}
++
++void zg_proc_cancel_socket_watch(int32_t fd) {
++    struct zg_interaction *c = zg_current_interaction;
++    if (!c) return;
++    pthread_mutex_lock(&c->mu); c->socket_fd = fd;
++    if (c->active && c->cancelled) shutdown(fd, SHUT_RDWR);
++    pthread_mutex_unlock(&c->mu);
++}
++void zg_proc_cancel_socket_unwatch(int32_t fd) {
++    struct zg_interaction *c = zg_current_interaction;
++    if (!c) return;
++    pthread_mutex_lock(&c->mu);
++    if (c->socket_fd == fd) c->socket_fd = -1;
++    pthread_mutex_unlock(&c->mu);
++}
++int32_t zg_proc_cancelled(void) {
++    struct zg_interaction *c = zg_current_interaction;
++    return c ? zg_proc_interaction_cancelled(c) : 0;
++}
++int32_t zg_proc_cancellable_connect(int32_t fd, void *address, uint32_t length) {
++    if (!zg_current_interaction) return connect(fd, address, length);
++    int flags = fcntl(fd, F_GETFL, 0), result = -1;
++    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) return -1;
++    if (!zg_proc_cancelled()) {
++        result = connect(fd, address, length);
++        if (result < 0 && errno == EINPROGRESS) {
++            struct pollfd p = {fd, POLLOUT, 0};
++            while (!zg_proc_cancelled()) {
++                int ready = poll(&p, 1, 50);
++                if (ready < 0 && errno == EINTR) continue;
++                if (ready < 0) break;
++                if (!ready) continue;
++                int error = 0; socklen_t size = sizeof(error);
++                result = getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size);
++                if (result == 0 && error) { errno = error; result = -1; }
++                break;
++            }
++        }
++    }
++    if (zg_proc_cancelled()) { errno = ECANCELED; result = -1; }
++    (void)fcntl(fd, F_SETFL, flags); return result;
++}
++
++static int zg_proc_cancel_group_enabled(void) {
++    struct zg_interaction *c = zg_current_interaction;
++    if (!c) return 0;
++    pthread_mutex_lock(&c->mu); int enabled = c->active && c->tool_active; pthread_mutex_unlock(&c->mu); return enabled;
++}
++static void zg_proc_cancel_group_watch(pid_t pgid) {
++    struct zg_interaction *c = zg_current_interaction;
++    if (!c) return;
++    pthread_mutex_lock(&c->mu); c->pgid = pgid;
++    if (c->active && c->cancelled) kill(-pgid, SIGKILL);
++    pthread_mutex_unlock(&c->mu);
++}
++static void zg_proc_cancel_group_unwatch(pid_t pgid) {
++    struct zg_interaction *c = zg_current_interaction;
++    if (!c) return;
++    pthread_mutex_lock(&c->mu); if (c->pgid == pgid) c->pgid = 0; pthread_mutex_unlock(&c->mu);
++}
++
+ static char *
+ strndup_zg(zg_str s)
+ {
+@@ -133,8 +381,30 @@ struct proc_stream {
+     int out_fd;
+     int err_fd;
+     int next;
++    pid_t pgid;
+ };
+ 
++/* Reap and unregister while holding the cancellation lock so a reused PID
++   can never receive a late cancellation intended for the completed child. */
++static int wait_stream(struct proc_stream *s, int *status) {
++    struct zg_interaction *c = zg_current_interaction;
++    if (!c || s->pgid <= 0) return wait_for(s->pid, status);
++    for (;;) {
++        pthread_mutex_lock(&c->mu);
++        pid_t got = waitpid(s->pid, status, WNOHANG);
++        int error = errno;
++        if (got == s->pid || (got < 0 && error != EINTR)) {
++            if (c->pgid == s->pgid) c->pgid = 0;
++            s->pgid = 0;
++            pthread_mutex_unlock(&c->mu);
++            return got == s->pid ? 0 : -1;
++        }
++        pthread_mutex_unlock(&c->mu);
++        struct timespec delay = {0, 10000000};
++        nanosleep(&delay, NULL);
++    }
++}
++
+ static struct proc_stream *
+ stream_start(const char *cwd, const char *file, char *const argv[])
+ {
+@@ -153,7 +423,16 @@ stream_start(const char *cwd, const char *file, char *const argv[])
+             posix_spawn_file_actions_addclose(&fa, pipes[i][0]) ||
+             posix_spawn_file_actions_addclose(&fa, pipes[i][1])) goto fail;
+     }
+-    if (posix_spawnp(&s->pid, file, &fa, NULL, argv, environ)) goto fail;
++    posix_spawnattr_t attr;
++    int grouped = zg_proc_cancel_group_enabled();
++    if (posix_spawnattr_init(&attr)) goto fail;
++    if (grouped && (posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP) || posix_spawnattr_setpgroup(&attr, 0))) {
++        posix_spawnattr_destroy(&attr); goto fail;
++    }
++    int spawned = posix_spawnp(&s->pid, file, &fa, &attr, argv, environ);
++    posix_spawnattr_destroy(&attr);
++    if (spawned) goto fail;
++    if (grouped) { s->pgid = s->pid; zg_proc_cancel_group_watch(s->pgid); }
+     posix_spawn_file_actions_destroy(&fa);
+     close(pipes[0][1]); close(pipes[1][1]);
+     s->out_fd = pipes[0][0]; s->err_fd = pipes[1][0];
+@@ -216,7 +495,8 @@ zg_proc_stream_wait(void *handle, int32_t *code)
+ {
+     struct proc_stream *s = handle;
+     int status;
+-    if (!s || s->pid < 0 || wait_for(s->pid, &status)) return 2;
++    if (!s || s->pid < 0 || wait_stream(s, &status)) return 2;
++    if (s->pgid > 0) { zg_proc_cancel_group_unwatch(s->pgid); s->pgid = 0; }
+     s->pid = -1;
+     *code = exit_code(status);
+     return 0;
+@@ -230,7 +510,11 @@ zg_proc_stream_close(void *handle)
+     if (!s) return;
+     if (s->out_fd >= 0) close(s->out_fd);
+     if (s->err_fd >= 0) close(s->err_fd);
+-    if (s->pid >= 0) { kill(s->pid, SIGKILL); wait_for(s->pid, &status); }
++    if (s->pid >= 0) {
++        kill(s->pgid > 0 ? -s->pgid : s->pid, SIGKILL);
++        wait_stream(s, &status);
++    }
++    if (s->pgid > 0) zg_proc_cancel_group_unwatch(s->pgid);
+     free(s);
+ }
+ 
+@@ -350,3 +634,202 @@ done:
+     argv_free(argv, argc);
+     return ret;
+ }
++/* Serialized machine output, with an optional in-process subscription queue. */
++struct zg_event_output {
++    pthread_mutex_t mu;
++    uint64_t seq;
++    int terminal;
++    struct zg_input_line *first, *last;
++};
++void *zg_proc_output_start(int32_t terminal) {
++    struct zg_event_output *out = calloc(1, sizeof(*out));
++    if (!out) return NULL;
++    if (pthread_mutex_init(&out->mu, NULL)) { free(out); return NULL; }
++    out->terminal = terminal;
++    return out;
++}
++uint64_t zg_proc_output_seq(void *handle) {
++    struct zg_event_output *out = handle;
++    pthread_mutex_lock(&out->mu); uint64_t seq = ++out->seq;
++    pthread_mutex_unlock(&out->mu); return seq;
++}
++int32_t zg_proc_output_write(void *handle, zg_str text) {
++    struct zg_event_output *out = handle;
++    int32_t result = 0;
++    pthread_mutex_lock(&out->mu);
++    if (out->terminal) {
++        size_t at = 0;
++        while (at < text.len) {
++            ssize_t n = write(STDOUT_FILENO, text.data + at, text.len - at);
++            if (n < 0 && errno == EINTR) continue;
++            if (n <= 0) { result = -1; break; }
++            at += (size_t)n;
++        }
++        if (!result) {
++            ssize_t n;
++            do { n = write(STDOUT_FILENO, "\n", 1); } while (n < 0 && errno == EINTR);
++            if (n != 1) result = -1;
++        }
++    } else {
++        struct zg_input_line *line = calloc(1, sizeof(*line));
++        if (!line || !(line->text = malloc(text.len + 1))) { free(line); result = -1; }
++        else {
++            memcpy(line->text, text.data, text.len); line->text[text.len] = 0; line->len = text.len;
++            if (out->last) out->last->next = line; else out->first = line;
++            out->last = line;
++        }
++    }
++    pthread_mutex_unlock(&out->mu); return result;
++}
++int32_t zg_proc_output_next(void *handle, uint8_t **text, size_t *len) {
++    struct zg_event_output *out = handle;
++    *text = NULL; *len = 0;
++    pthread_mutex_lock(&out->mu);
++    struct zg_input_line *line = out->first;
++    if (!line) { pthread_mutex_unlock(&out->mu); return 0; }
++    out->first = line->next; if (!out->first) out->last = NULL;
++    *text = (uint8_t *)line->text; *len = line->len; free(line);
++    pthread_mutex_unlock(&out->mu); return 1;
++}
++void zg_proc_output_close(void *handle) {
++    struct zg_event_output *out = handle;
++    if (!out) return;
++    while (out->first) { struct zg_input_line *line = out->first; out->first = line->next; free(line->text); free(line); }
++    pthread_mutex_destroy(&out->mu); free(out);
++}
++
++/* RPC is parsed in Zen on a control thread. Native reader only frames JSONL;
++   parsed prompt/steer work is delivered to the existing conversation queue. */
++void *zg_proc_interaction_start_rpc(void) {
++    return zg_interaction_start_mode(1);
++}
++int32_t zg_proc_interaction_submit(void *handle, int32_t kind, zg_str text) {
++    struct zg_interaction *c = handle;
++    struct zg_input_line *line = calloc(1, sizeof(*line));
++    if (!line || !(line->text = malloc(text.len + 1))) { free(line); return -1; }
++    memcpy(line->text, text.data, text.len); line->text[text.len] = 0; line->len = text.len;
++    pthread_mutex_lock(&c->mu);
++    if (kind == 1 && !c->active) { pthread_mutex_unlock(&c->mu); free(line->text); free(line); return -1; }
++    if (kind == 0 && !c->active) { c->active = 1; c->reserved = 1; c->cancelled = 0; }
++    if (c->last[kind]) c->last[kind]->next = line; else c->first[kind] = line;
++    c->last[kind] = line;
++    pthread_cond_broadcast(&c->ready); pthread_mutex_unlock(&c->mu); return 0;
++}
++int32_t zg_proc_interaction_busy(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); int active = c->active; pthread_mutex_unlock(&c->mu); return active;
++}
++int32_t zg_proc_interaction_queued(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); int n = 0;
++    for (int i = 0; i < 2; i++) for (struct zg_input_line *line = c->first[i]; line; line = line->next) n++;
++    if (c->reserved && c->first[0] && n > 0) n--;
++    pthread_mutex_unlock(&c->mu); return n;
++}
++int32_t zg_proc_interaction_cancel(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); int active = c->active; zg_interaction_cancel_locked(c); pthread_mutex_unlock(&c->mu); return active;
++}
++void zg_proc_interaction_finish(void *handle) {
++    struct zg_interaction *c = handle;
++    pthread_mutex_lock(&c->mu); c->parsed_closed = 1; pthread_cond_broadcast(&c->ready); pthread_mutex_unlock(&c->mu);
++    unsigned char byte = 1; ssize_t ignored = write(c->wake[1], &byte, 1); (void)ignored;
++}
++
++/* Bounded executable-resource invocation. No shell or global environment mutation.
++   Fresh cleanup ignores the cancelled turn, but retains deadline/output bounds. */
++int32_t zg_proc_resource_run(zg_str cwd, zg_str *args, size_t argc,
++                            zg_str input, zg_str directory, int32_t cleanup,
++                            int32_t *code_out, uint8_t **out_buf, size_t *out_len,
++                            uint8_t **err_buf, size_t *err_len) {
++    char *cwd_c = NULL, *directory_c = NULL, **argv = NULL, **envp = NULL;
++    int pipes[3][2] = {{-1,-1},{-1,-1},{-1,-1}};
++    posix_spawn_file_actions_t fa; posix_spawnattr_t attr;
++    int fi = 0, ai = 0, rc = 1, status = 0, failure = 0, reaped = 0;
++    pid_t pid = -1; size_t sent = 0, nenv = 0;
++    struct capture out = {0}, err = {0};
++    struct zg_interaction *control = cleanup ? NULL : zg_current_interaction;
++    struct timespec started, now;
++    if (invalid_string(cwd) || invalid_string(directory) || input.len > 1048576) goto done;
++    cwd_c = strndup_zg(cwd); argv = argv_copy(args, argc);
++    directory_c = malloc(sizeof("AGENT_EXTENSION_DIR=") + directory.len);
++    if (!cwd_c || !argv || !directory_c) goto done;
++    memcpy(directory_c, "AGENT_EXTENSION_DIR=", 20);
++    memcpy(directory_c + 20, directory.data, directory.len); directory_c[20 + directory.len] = 0;
++    while (environ[nenv]) nenv++;
++    envp = calloc(nenv + 2, sizeof(char *)); if (!envp) goto done;
++    size_t j = 0;
++    for (size_t i = 0; i < nenv; i++) if (strncmp(environ[i], "AGENT_EXTENSION_DIR=", 20)) envp[j++] = environ[i];
++    envp[j] = directory_c;
++    for (int i = 0; i < 3; i++) if (pipe2(pipes[i], O_CLOEXEC)) goto done;
++    if (posix_spawn_file_actions_init(&fa)) goto done; fi = 1;
++    if (posix_spawnattr_init(&attr)) goto done; ai = 1;
++    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP); posix_spawnattr_setpgroup(&attr, 0);
++    posix_spawn_file_actions_addchdir_np(&fa, cwd_c);
++    posix_spawn_file_actions_adddup2(&fa, pipes[0][0], 0);
++    posix_spawn_file_actions_adddup2(&fa, pipes[1][1], 1);
++    posix_spawn_file_actions_adddup2(&fa, pipes[2][1], 2);
++    for (int i = 0; i < 3; i++) for (int k = 0; k < 2; k++) posix_spawn_file_actions_addclose(&fa, pipes[i][k]);
++    signal(SIGPIPE, SIG_IGN);
++    if (control) pthread_mutex_lock(&control->mu);
++    int spawned = posix_spawn(&pid, argv[0], &fa, &attr, argv, envp);
++    if (!spawned && control) { control->pgid = pid; if (control->cancelled) kill(-pid, SIGKILL); }
++    if (control) pthread_mutex_unlock(&control->mu);
++    if (spawned) { pid = -1; goto done; }
++    close(pipes[0][0]); pipes[0][0] = -1;
++    close(pipes[1][1]); pipes[1][1] = -1; close(pipes[2][1]); pipes[2][1] = -1;
++    fcntl(pipes[0][1], F_SETFL, O_NONBLOCK); fcntl(pipes[1][0], F_SETFL, O_NONBLOCK); fcntl(pipes[2][0], F_SETFL, O_NONBLOCK);
++    clock_gettime(CLOCK_MONOTONIC, &started);
++    while (!reaped || pipes[1][0] >= 0 || pipes[2][0] >= 0) {
++        clock_gettime(CLOCK_MONOTONIC, &now);
++        if (now.tv_sec - started.tv_sec >= 30) failure = 124;
++        if (control) { pthread_mutex_lock(&control->mu); if (control->cancelled) failure = 130; pthread_mutex_unlock(&control->mu); }
++        if (failure) { if (!reaped) kill(-pid, SIGKILL); break; }
++        if (sent == input.len && pipes[0][1] >= 0) { close(pipes[0][1]); pipes[0][1] = -1; }
++        struct pollfd fds[3] = {{pipes[0][1], POLLOUT, 0}, {pipes[1][0], POLLIN, 0}, {pipes[2][0], POLLIN, 0}};
++        int polled; do { polled = poll(fds, 3, 25); } while (polled < 0 && errno == EINTR);
++        if (polled < 0) { failure = 125; continue; }
++        if (fds[0].revents) { ssize_t n = write(pipes[0][1], input.data + sent, input.len - sent); if (n > 0) sent += (size_t)n; else if (n < 0 && errno != EAGAIN && errno != EINTR) { close(pipes[0][1]); pipes[0][1] = -1; } }
++        for (int i = 1; i < 3; i++) if (fds[i].revents) {
++            unsigned char bytes[4096]; ssize_t n = read(pipes[i][0], bytes, sizeof(bytes));
++            if (n > 0) { struct capture *buffer = i == 1 ? &out : &err; if (buffer->len + (size_t)n > 1048576 || capture_append(buffer, bytes, (size_t)n)) failure = 125; }
++            else if (!n || (errno != EAGAIN && errno != EINTR)) { close(pipes[i][0]); pipes[i][0] = -1; }
++        }
++        if (!reaped) {
++            if (control) pthread_mutex_lock(&control->mu);
++            siginfo_t info = {0};
++            if (!waitid(P_PID, (id_t)pid, &info, WEXITED | WNOHANG | WNOWAIT) && info.si_pid == pid) {
++                /* The unreaped leader reserves its PID until group cleanup. */
++                kill(-pid, SIGKILL);
++                if (wait_for(pid, &status) == 0) reaped = 1;
++                if (control && control->pgid == pid) control->pgid = 0;
++            }
++            if (control) pthread_mutex_unlock(&control->mu);
++        }
++    }
++    if (!reaped) {
++        if (control) pthread_mutex_lock(&control->mu);
++        wait_for(pid, &status); if (control && control->pgid == pid) control->pgid = 0;
++        if (control) pthread_mutex_unlock(&control->mu);
++    }
++    /* A finished extension may not leave descendants running. */
++    pid = -1;
++    if (control) { pthread_mutex_lock(&control->mu); if (control->cancelled) failure = 130; pthread_mutex_unlock(&control->mu); }
++    *code_out = failure ? failure : exit_code(status);
++    *out_buf = out.data; *out_len = out.len; *err_buf = err.data; *err_len = err.len;
++    out.data = err.data = NULL; rc = 0;
++done:
++    if (pid > 0) { kill(-pid, SIGKILL); wait_for(pid, &status); }
++    for (int i = 0; i < 3; i++) for (int k = 0; k < 2; k++) if (pipes[i][k] >= 0) close(pipes[i][k]);
++    if (ai) posix_spawnattr_destroy(&attr); if (fi) posix_spawn_file_actions_destroy(&fa);
++    capture_free(&out); capture_free(&err); free(cwd_c); free(directory_c); free(envp); argv_free(argv, argc);
++    return rc;
++}
++
++/* Linux atomic publication for both private snapshots and package directories. */
++int32_t zg_proc_resource_publish(zg_str from, zg_str to) {
++    if (invalid_string(from) || invalid_string(to)) return 1;
++    char *source = strndup_zg(from), *target = strndup_zg(to);
++    int result = (!source || !target) ? -1 : renameat2(AT_FDCWD, source, AT_FDCWD, target, RENAME_NOREPLACE);
++    free(source); free(target); return result ? 1 : 0;
++}
+diff --git a/src/std/proc/proc.zen b/src/std/proc/proc.zen
+index 4f98e6e3e..cb7b4840f 100644
+--- a/src/std/proc/proc.zen
++++ b/src/std/proc/proc.zen
+@@ -47,6 +47,8 @@ zg_proc_stream_next = (
+ zg_proc_stream_wait = (handle: Ptr<()>, code: Ptr<i32>) i32
+ zg_proc_stream_close = (handle: Ptr<()>) ()
+ 
++zg_proc_resource_run = (cwd: str, argv: Ptr<str>, argc: usize, input: str, directory: str, cleanup: i32, code: Ptr<i32>, out: Ptr<Ptr<u8>>, out_n: Ptr<usize>, err: Ptr<Ptr<u8>>, err_n: Ptr<usize>) i32
++
+ free = (p: Ptr<()>) ()
+ 
+ ProcError* = SpawnFailed | WaitFailed | ReadFailed
+@@ -119,6 +121,12 @@ Capture = {
+ }
+ 
+ Process* = {
++    resource_run* = (self: @Self, a: Alloc, cwd: str, argv: Vec<str>, input: str, directory: str, cleanup: bool) Res<ProcOutput, ProcError> {
++        slots = Capture.reserve(a).try();
++        rc = zg_proc_resource_run(cwd, argv.ptr(), argv.len, input, directory, cleanup.match({ true => 1, false => 0 }), slots.code, slots.out, slots.out_n, slots.err, slots.err_n);
++        slots.result(a, rc)
++    }
++
+     run* = (self: @Self, a: Alloc, cwd: str, cmd: str) Res<ProcOutput, ProcError> {
+         slots = Capture.reserve(a).try();
+         rc    = zg_proc_run(
+@@ -186,3 +194,98 @@ Process* = {
+         Ok(code.read(0))
+     }
+ }
++
++// One native input reader; the caller remains the sole conversation worker.
++// Control lines are queued except active cancellation, which interrupts the
++// registered socket/process group without touching worker-owned TLS state.
++zg_proc_interaction_start = () Ptr<()>
++zg_proc_interaction_next = (handle: Ptr<()>, mode: i32, text: Ptr<Ptr<u8>>, len: Ptr<usize>) i32
++zg_proc_interaction_begin = (handle: Ptr<()>) ()
++zg_proc_interaction_end = (handle: Ptr<()>) ()
++zg_proc_interaction_tool_begin = (handle: Ptr<()>) ()
++zg_proc_interaction_tool_end = (handle: Ptr<()>) ()
++zg_proc_interaction_cancelled = (handle: Ptr<()>) i32
++zg_proc_interaction_close = (handle: Ptr<()>) ()
++
++Interaction* = {
++    handle: Ptr<()>,
++
++    start* = () Res<Interaction, ProcError> {
++        handle = zg_proc_interaction_start();
++        (!handle.is_null()).ensure(ProcError.SpawnFailed).try();
++        Ok(Interaction(handle: handle))
++    }
++
++    next* = (self: @Self, a: Alloc, steering: bool) Res<Res<String>, ProcError> {
++        text = a.create<Ptr<u8>>().try(ProcError.ReadFailed);
++        len = a.create<usize>().try(ProcError.ReadFailed);
++        mode = steering.match({ true => 1, false => 0 });
++        result = zg_proc_interaction_next(self.handle, mode, text, len);
++        (result == 0).match({
++            true => Ok(None),
++            false => Ok(Ok(string_from_c(a, text.read(0), len.read(0)).try())),
++        })
++    }
++
++    begin* = (self: @Self) () { zg_proc_interaction_begin(self.handle); }
++    end* = (self: @Self) () { zg_proc_interaction_end(self.handle); }
++    tool_begin* = (self: @Self) () { zg_proc_interaction_tool_begin(self.handle); }
++    tool_end* = (self: @Self) () { zg_proc_interaction_tool_end(self.handle); }
++    cancelled* = (self: @Self) bool { zg_proc_interaction_cancelled(self.handle) != 0 }
++    close* = (self: @Self) () { zg_proc_interaction_close(self.handle); }
++}
++
++zg_proc_output_start = (terminal: i32) Ptr<()>
++zg_proc_output_seq = (handle: Ptr<()>) u64
++zg_proc_output_write = (handle: Ptr<()>, text: str) i32
++zg_proc_output_next = (handle: Ptr<()>, text: Ptr<Ptr<u8>>, len: Ptr<usize>) i32
++zg_proc_output_close = (handle: Ptr<()>) ()
++zg_proc_interaction_start_rpc = () Ptr<()>
++zg_proc_interaction_submit = (handle: Ptr<()>, kind: i32, text: str) i32
++zg_proc_interaction_busy = (handle: Ptr<()>) i32
++zg_proc_interaction_queued = (handle: Ptr<()>) i32
++zg_proc_interaction_cancel = (handle: Ptr<()>) i32
++zg_proc_interaction_finish = (handle: Ptr<()>) ()
++
++EventOutput* = {
++    handle: Ptr<()>,
++    start* = (terminal: bool) Res<EventOutput, ProcError> {
++        handle = zg_proc_output_start(terminal.match({ true => 1, false => 0 }));
++        (!handle.is_null()).ensure(ProcError.SpawnFailed).try();
++        Ok(EventOutput(handle: handle))
++    }
++    sequence* = (self: @Self) u64 { zg_proc_output_seq(self.handle) }
++    write* = (self: @Self, text: str) Res<(), ProcError> {
++        (zg_proc_output_write(self.handle, text) == 0).ensure(ProcError.ReadFailed)
++    }
++    next* = (self: @Self, a: Alloc) Res<Res<String>, ProcError> {
++        text = a.create<Ptr<u8>>().try(ProcError.ReadFailed);
++        len = a.create<usize>().try(ProcError.ReadFailed);
++        (zg_proc_output_next(self.handle, text, len) == 0).match({
++            true => Ok(None),
++            false => Ok(Ok(string_from_c(a, text.read(0), len.read(0)).try())),
++        })
++    }
++    close* = (self: @Self) () { zg_proc_output_close(self.handle); }
++}
++
++start_rpc* = () Res<Interaction, ProcError> {
++    handle = zg_proc_interaction_start_rpc();
++    (!handle.is_null()).ensure(ProcError.SpawnFailed).try();
++    Ok(Interaction(handle: handle))
++}
++raw_request* = (self: Interaction, a: Alloc) Res<Res<String>, ProcError> {
++    text = a.create<Ptr<u8>>().try(ProcError.ReadFailed);
++    len = a.create<usize>().try(ProcError.ReadFailed);
++    (zg_proc_interaction_next(self.handle, 2, text, len) == 0).match({
++        true => Ok(None),
++        false => Ok(Ok(string_from_c(a, text.read(0), len.read(0)).try())),
++    })
++}
++submit* = (self: Interaction, text: str, steering: bool) Res<(), ProcError> {
++    (zg_proc_interaction_submit(self.handle, steering.match({ true => 1, false => 0 }), text) == 0).ensure(ProcError.ReadFailed)
++}
++busy* = (self: Interaction) bool { zg_proc_interaction_busy(self.handle) != 0 }
++queued* = (self: Interaction) i32 { zg_proc_interaction_queued(self.handle) }
++cancel* = (self: Interaction) bool { zg_proc_interaction_cancel(self.handle) != 0 }
++finish* = (self: Interaction) () { zg_proc_interaction_finish(self.handle); }

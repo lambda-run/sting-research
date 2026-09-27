@@ -1,0 +1,220 @@
+[
+  {
+    "type": "response",
+    "id": "early1",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "early-state1",
+    "ok": true,
+    "state": {
+      "busy": true,
+      "queued": 0,
+      "model": "openai/gpt-4.1-mini"
+    }
+  },
+  {
+    "type": "response",
+    "id": "early-steer",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 1,
+    "request_id": "early1"
+  },
+  {
+    "text": "EAR",
+    "type": "text_delta",
+    "seq": 2,
+    "request_id": "early1"
+  },
+  {
+    "text": "LY",
+    "type": "text_delta",
+    "seq": 3,
+    "request_id": "early1"
+  },
+  {
+    "text": "_ST",
+    "type": "text_delta",
+    "seq": 4,
+    "request_id": "early1"
+  },
+  {
+    "text": "E",
+    "type": "text_delta",
+    "seq": 5,
+    "request_id": "early1"
+  },
+  {
+    "text": "ER",
+    "type": "text_delta",
+    "seq": 6,
+    "request_id": "early1"
+  },
+  {
+    "text": "_b",
+    "type": "text_delta",
+    "seq": 7,
+    "request_id": "early1"
+  },
+  {
+    "text": "97",
+    "type": "text_delta",
+    "seq": 8,
+    "request_id": "early1"
+  },
+  {
+    "text": "a",
+    "type": "text_delta",
+    "seq": 9,
+    "request_id": "early1"
+  },
+  {
+    "text": "511",
+    "type": "text_delta",
+    "seq": 10,
+    "request_id": "early1"
+  },
+  {
+    "text": "324",
+    "type": "text_delta",
+    "seq": 11,
+    "request_id": "early1"
+  },
+  {
+    "text": "00",
+    "type": "text_delta",
+    "seq": 12,
+    "request_id": "early1"
+  },
+  {
+    "status": "completed",
+    "text": "EARLY_STEER_b97a51132400",
+    "type": "turn_end",
+    "seq": 13,
+    "request_id": "early1"
+  },
+  {
+    "type": "response",
+    "id": "early2",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "early-state2",
+    "ok": true,
+    "state": {
+      "busy": true,
+      "queued": 0,
+      "model": "openai/gpt-4.1-mini"
+    }
+  },
+  {
+    "type": "response",
+    "id": "early-cancel",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "early-recovery",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "early-quit",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 14,
+    "request_id": "early2"
+  },
+  {
+    "status": "cancelled",
+    "text": "",
+    "type": "turn_end",
+    "seq": 15,
+    "request_id": "early2"
+  },
+  {
+    "type": "turn_start",
+    "seq": 16,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "EAR",
+    "type": "text_delta",
+    "seq": 17,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "LY",
+    "type": "text_delta",
+    "seq": 18,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "_REC",
+    "type": "text_delta",
+    "seq": 19,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "OVER",
+    "type": "text_delta",
+    "seq": 20,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "ED",
+    "type": "text_delta",
+    "seq": 21,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "_b",
+    "type": "text_delta",
+    "seq": 22,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "97",
+    "type": "text_delta",
+    "seq": 23,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "a",
+    "type": "text_delta",
+    "seq": 24,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "511",
+    "type": "text_delta",
+    "seq": 25,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "324",
+    "type": "text_delta",
+    "seq": 26,
+    "request_id": "early-recovery"
+  },
+  {
+    "text": "00",
+    "type": "text_delta",
+    "seq": 27,
+    "request_id": "early-recovery"
+  },
+  {
+    "status": "completed",
+    "text": "EARLY_RECOVERED_b97a51132400",
+    "type": "turn_end",
+    "seq": 28,
+    "request_id": "early-recovery"
+  }
+]

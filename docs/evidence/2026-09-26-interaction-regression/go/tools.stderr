@@ -1,0 +1,4 @@
+· read -> 6 bytes
+· write -> 16 bytes
+· edit -> 17 bytes
+· bash -> 14 bytes

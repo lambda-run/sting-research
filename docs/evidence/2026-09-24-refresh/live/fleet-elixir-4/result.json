@@ -1,0 +1,90 @@
+{
+  "agent": "elixir",
+  "n": 4,
+  "mode": "relay",
+  "label": "fleet-elixir-4",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-ex/minagent-ex",
+    "--stream",
+    "--fleet",
+    "4",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/fleet-elixir-4/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 11.562437346990919,
+  "peak_tree_rss_kib": 172816,
+  "peak_tree_pss_kib": 155806,
+  "memory_samples": 222,
+  "verified": 4,
+  "verification": [
+    {
+      "slot": "a1",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a2",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a3",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a4",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 1216788,
+  "artifact_sha256": "ba53bc6202c5fa5655c63fd5cfdc38e14a834de83e2f1339e63f8e2f4d6c2356",
+  "cpu_user_seconds": 0.3,
+  "cpu_system_seconds": 0.22,
+  "max_process_rss_kib": 52204,
+  "requests": 25,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 25,
+  "prompt_tokens": 28410,
+  "completion_tokens": 2575,
+  "cost": 0,
+  "first_delta_seconds": [
+    1.0750935419928282,
+    0.7196579310111701,
+    0.7809462000004714,
+    0.9383815269975457,
+    0.782131831991137,
+    0.7436417680000886,
+    0.9136166259995662,
+    0.7514991909993114,
+    0.8519979479897302,
+    0.7195094310009154,
+    1.638677066002856,
+    0.8466732870001579,
+    1.5193585550005082,
+    0.6953497750073439,
+    0.8751500910002505,
+    1.1336322210117942,
+    0.9806200830062153,
+    1.1651024569873698,
+    1.6424543220055057,
+    0.8597428319917526,
+    0.8977111280109966,
+    1.0045779799984302,
+    0.9122864840028342,
+    0.857517108990578,
+    0.7900843929965049
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "agent": "elixir",
+  "n": 1,
+  "mode": "relay",
+  "label": "solo-elixir-3",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-ex/minagent-ex",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/solo-elixir-3/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 9.807482609990984,
+  "peak_tree_rss_kib": 124552,
+  "peak_tree_pss_kib": 107639,
+  "memory_samples": 189,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 1216788,
+  "artifact_sha256": "ba53bc6202c5fa5655c63fd5cfdc38e14a834de83e2f1339e63f8e2f4d6c2356",
+  "cpu_user_seconds": 0.23,
+  "cpu_system_seconds": 0.19,
+  "max_process_rss_kib": 48080,
+  "requests": 6,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 6,
+  "prompt_tokens": 6926,
+  "completion_tokens": 632,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.6880351460131351,
+    1.205848767000134,
+    0.8768583070050227,
+    1.019862317989464,
+    1.1445426999998745,
+    0.7329795929981628
+  ]
+}

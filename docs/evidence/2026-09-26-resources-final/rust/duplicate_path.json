@@ -1,0 +1,1 @@
+{"schema_version": 1, "name": "fixture-pack", "version": "1.0.0", "files": [{"path": "prompts/package-hello.md", "content": "Do not use tools. Reply exactly PACKAGE_TEMPLATE_c9206085b073. Argument: $1\n"}, {"path": "prompts/package-hello.md", "content": "Do not use tools. Reply exactly PACKAGE_TEMPLATE_c9206085b073. Argument: $1\n"}]}

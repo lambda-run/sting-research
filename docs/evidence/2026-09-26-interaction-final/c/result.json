@@ -1,0 +1,41 @@
+{
+  "agent": "c",
+  "checks": {
+    "exit": false,
+    "quit_without_stdin_eof": false,
+    "steering_effect": true,
+    "followup_waits": true,
+    "shell_cancel_prompt": true,
+    "shell_cancel_no_delayed_effect": true,
+    "after_shell_cancel_usable": true,
+    "http_cancel_prompt": false,
+    "http_request_disconnected": false,
+    "after_http_cancel_usable": false,
+    "session_groups_valid": true,
+    "artifact_unchanged": true,
+    "real_provider": true
+  },
+  "events": {
+    "steer_sent": 306812.253630447,
+    "followup_seen": 306815.856137696,
+    "shell_cancel_sent": 306816.923304295,
+    "shell_recovered": 306817.712478117
+  },
+  "failure": "TimeoutError: interactive acceptance deadline",
+  "exit": -9,
+  "artifact_sha256": "c6746cf6339a6edd11cf8a44e9afa66bb52884b164f6c015ff755b884a579ea2",
+  "harness_sha256": "b8bc1c486292439352cb52d1b73d7e8bee174ea1c93e635ed38a9e58f59ebece",
+  "source_sha256": {
+    "bench/agent-c/cli.c": "a43d80e71e07e9e5e116aa9a4d4e62495f5a5ce8ab4ea86f272f21293ffc29aa",
+    "bench/agent-c/session.h": "2618ce7aa63d3c0e811d73a146a8c514ad41257477f9295bcdbbfb7859d0c4a1",
+    "bench/agent-c/agent.h": "ecf4d36126c45829d57b7764826ec1e01fd3b94c20cef000ede0430f4690887e",
+    "bench/agent-c/resources.h": "f7eba09f2d031498a41974ea4b2651e4e9c79dd3f7442dcf0c05f9c0fe4d3efc",
+    "bench/agent-c/interactive.h": "1a9e60ec94368147cbfb67f20f6f865c5b6eaf7cb555cc8df47cf6dd3bf567a7",
+    "bench/agent-c/main.c": "ac4eb1db93b70496ed033d7a71c88ca9345299a3bacc348406b997b66bc16801",
+    "bench/agent-c/automation.h": "baac5be84474df16526daab31d5aa6d3429495af42ecafd6692df0a6f9fa989c",
+    "bench/agent-c/Makefile": "754177434d3cffd17827a85bbf9048c9c888fe3112aca5ec76b330b2af489b09",
+    "bench/agent-c/examples/sdk_host.c": "e326adc4dafa92f31592c2622322a68b1f03ade9640a53617563dba827ac5df5"
+  },
+  "requests": 6,
+  "model": "openai/gpt-4.1-mini"
+}

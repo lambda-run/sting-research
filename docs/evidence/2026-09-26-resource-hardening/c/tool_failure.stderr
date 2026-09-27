@@ -1,0 +1,4 @@
+intentional extension failure
+extension fixture tool failed (exit failure, status 4864)
+
+· fixture_echo({"value":"FAIL_VALUE_b5b5aa62b827"}) -> 58 bytes

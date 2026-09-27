@@ -1,0 +1,4 @@
+{"type":"turn_start","seq":1,"request_id":"cli"}
+{"type":"tool_start","seq":2,"request_id":"cli","tool_call_id":"call_HAwVM6QSu8E8I2fYeuvy0dof","name":"fixture_echo","arguments":"{\"value\":\"TIMEOUT_VALUE_8a7693913a2b\"}"}
+{"type":"tool_end","seq":3,"request_id":"cli","tool_call_id":"call_HAwVM6QSu8E8I2fYeuvy0dof","name":"fixture_echo","output":"extension tool fixture_echo failed (exit 124): "}
+{"type":"turn_end","seq":4,"request_id":"cli","text":"","status":"error","error":"resource: extension lifecycle or tool failed"}

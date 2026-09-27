@@ -1,0 +1,418 @@
+{
+  "agent": "go",
+  "model": "openai/gpt-4.1-mini",
+  "checks": {
+    "wrong_hash_rejected": true,
+    "path_traversal_rejected": true,
+    "absolute_path_rejected": true,
+    "malformed_theme_rejected": true,
+    "duplicate_path_rejected": true,
+    "package_install": true,
+    "package_list_pin": true,
+    "package_no_install_code": true,
+    "existing_install_rejected": true,
+    "installed_template": true,
+    "installed_skill_catalog": true,
+    "extensions_disabled_by_default": true,
+    "installed_skill": true,
+    "extension_live": true,
+    "extension_tool_arguments": true,
+    "extension_clean_json": true,
+    "extension_lifecycle_order": true,
+    "extension_hook_payloads": true,
+    "extension_cleanup": true,
+    "sdk_extension_tool": true,
+    "sdk_extension_cleanup": true,
+    "extension_tool_failure_reported": true,
+    "extension_cancelled": true,
+    "extension_cancel_recovery": true,
+    "extension_cancel_cleanup": true,
+    "extension_cancel_no_delayed_effect": true,
+    "local_precedence": true,
+    "theme_real_pty": true,
+    "theme_initial_palette": true,
+    "theme_switch_palette": true,
+    "theme_invalid_preserves": true,
+    "theme_off": true,
+    "theme_live_requests": true,
+    "extension_init_failure": true,
+    "extension_collision_rejected": true,
+    "modified_uninstall_rejected": true,
+    "package_remove": true,
+    "removed_from_list": true,
+    "removed_template_unavailable": true,
+    "removed_skill_catalog": true,
+    "package_actions_no_network": true,
+    "real_provider": true,
+    "artifact_unchanged": true,
+    "sdk_artifact_unchanged": true,
+    "sources_unchanged": true,
+    "no_timeouts": true
+  },
+  "passed": 46,
+  "total": 46,
+  "artifact_sha256": "80fecf1a0a623150062521f0a7400669ffb756418faee72ba49dcc9c1c3d507d",
+  "sdk_artifact_sha256": "6046a141bd1bb66cec9f18d472d12dabac34f28b11f5f54e28e3734804afa67d",
+  "source_sha256": {
+    "bench/agent-go/cmd/minagent-go/main.go": "49451e495b98c9424df662c5aa660307e0e6936c6011dd2494851e1b2cbc1887",
+    "bench/agent-go/examples/sdk_host/main.go": "6a0843167e301cb461449dd08f26df3f1fa79630d05f09e5d3dbf8240b3680aa",
+    "bench/agent-go/extensions.go": "92133b2a820e66176a5fe6fc022629e6d675e61137d82e74650a9349a938ba6d",
+    "bench/agent-go/go.mod": "8aa139b775cafd754c91ebb3a58bb6d9493dc79e6e1c55b1f1666bf4bfd20288",
+    "bench/agent-go/interactive.go": "16dcc434c2a649d3301a574b5d5894cc204dda678e67e2661e1462524a2c03e6",
+    "bench/agent-go/main.go": "9b1d07d8c8e8b8f4d52e8121069eb2009295a665e0984a9a3138023496c7ea24",
+    "bench/agent-go/main_test.go": "f4ef50090b37b9160f5705e32eb09e11356bb06b381b4130e7567b7560efe8bc",
+    "bench/agent-go/packages.go": "229b3997d93b5687996cba66c8b4505fc2cb91af73b10e6fa313bcb64e1e9bf9",
+    "bench/agent-go/resources.go": "7157dc2a54240c7bf0c60cccf6af95d50407132c92aec3578309b97aeb20265c",
+    "bench/agent-go/rpc.go": "91ccd225c3a65a2b5f92106fd30d42aa32731c66867150b076c6bea72dc3a0e5",
+    "bench/agent-go/sdk.go": "4edef6cbf66385b2c093ed5f7d149ed4ffe2829c944541140b2bc52b84952cae",
+    "bench/agent-go/session.go": "d83389d5bf01b36b0fa8931fc3e6d33fbfa18e3a743035c44256a2b45e5c3ecd",
+    "bench/agent-go/summary.go": "dc47edd6f505101f7c5d4b49686c2c00e8bef30231b8e2861f0d4df673d77c72",
+    "bench/agent-go/themes.go": "ba95494a8d3a5f9b5bd0fe152fb224049d01243f99247464e86a561738de4a0e"
+  },
+  "harness_sha256": "bd237898a17767194414b40c238cf1a5ed4db84fa886489f3b8063a3d54fc104",
+  "requests": 16,
+  "failures": [],
+  "invocations": [
+    {
+      "stage": "wrong_hash",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/bundle.json",
+        "--sha256",
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.003153575991746038,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "path_traversal",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/path_traversal.json",
+        "--sha256",
+        "61962fe2166c55744ef69e1c673e4905150cca0b59a5c51ff5c4541a5c27b379"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.002852617995813489,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "absolute_path",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/absolute_path.json",
+        "--sha256",
+        "fe0bac31b346313c8cc292887ad89214fae75c14677f6678ceec0282629d28a3"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0034074049908667803,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "malformed_theme",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/malformed_theme.json",
+        "--sha256",
+        "0c39a87fa48440d4658aa730f82f0a358b25dd4512aae8815e605a585fedc6f7"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0034008239745162427,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "duplicate_path",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/duplicate_path.json",
+        "--sha256",
+        "85a6f5199a20d7368e15b82b885b345cd1d03e29d8c0b95fead2811325de43e4"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0029373089782893658,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "install",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/bundle.json",
+        "--sha256",
+        "ea993a80fb80a1f10b6fcff256d539769ac465ef7b0c95748b39b516d2e6cdd5"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.004376536002382636,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "list",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-list"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.003668001969344914,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "existing",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/bundle.json",
+        "--sha256",
+        "ea993a80fb80a1f10b6fcff256d539769ac465ef7b0c95748b39b516d2e6cdd5"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.003306945029180497,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "template",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "/template package-hello argument"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.9378353710053489,
+      "requests_before": 0,
+      "requests_after": 1
+    },
+    {
+      "stage": "skill",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "/skill:package-skill"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.6709307380369864,
+      "requests_before": 1,
+      "requests_after": 2
+    },
+    {
+      "stage": "extension",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--extensions",
+        "--json",
+        "Use only fixture_echo exactly once with value \"EXT_VALUE_dd461c98f180\". Then report its result and reply EXT_DONE_dd461c98f180."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 2.7816580740036443,
+      "requests_before": 2,
+      "requests_after": 4
+    },
+    {
+      "stage": "sdk_extension",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/sdk-host",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "openai/gpt-4.1-mini",
+        "Use fixture_echo exactly once with value \"SDK_VALUE_dd461c98f180\". Then reply SDK_EXTENSION_DONE."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 1.334062107023783,
+      "requests_before": 4,
+      "requests_after": 6
+    },
+    {
+      "stage": "tool_failure",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--extensions",
+        "--json",
+        "Call fixture_echo exactly once with value \"FAIL_VALUE_dd461c98f180\". Do not retry. Explain any tool error."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 1.716252398036886,
+      "requests_before": 6,
+      "requests_after": 8
+    },
+    {
+      "stage": "local_override",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "/template package-hello"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.8364427990163676,
+      "requests_before": 10,
+      "requests_after": 11
+    },
+    {
+      "stage": "init_failure",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.005548766988795251,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "collision",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.00464962498517707,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "modified_remove",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-remove",
+        "fixture-pack"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0031233769841492176,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "remove",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-remove",
+        "fixture-pack"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.003585483005736023,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "removed_list",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "--package-list"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.0025136510375887156,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "removed_template",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "/template package-hello"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0033353359904140234,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "removed_catalog",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-go/build/minagent-go",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/go/work",
+        "Do not use tools. Reply exactly REMOVED_OK."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.5864623590023257,
+      "requests_before": 15,
+      "requests_after": 16
+    }
+  ]
+}

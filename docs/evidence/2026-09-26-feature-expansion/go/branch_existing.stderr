@@ -1,0 +1,3 @@
+Commands: /quit, /model NAME, /export FILE, /history, /compact, /branch N FILE, /skills, /skill:NAME, /template NAME. End a line with \ for multiline input.
+agent-go> branch: link /home/ubuntu/agentfleet/docs/evidence/2026-09-26-feature-expansion/go/.agent-session-154345002 /home/ubuntu/agentfleet/docs/evidence/2026-09-26-feature-expansion/go/branch.json: file exists
+agent-go> 

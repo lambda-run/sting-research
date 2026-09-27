@@ -1,0 +1,23 @@
+0 system
+1 user
+2 assistant
+3 tool
+4 tool
+5 assistant
+6 tool
+7 assistant
+8 tool
+9 assistant (settled)
+10 user
+11 assistant (settled)
+12 user
+13 assistant (settled)
+14 user
+15 assistant (settled)
+16 user
+17 assistant (settled)
+18 user
+19 assistant (settled)
+20 user
+21 assistant (settled)
+branched through 9 to /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-final/c/branch.json

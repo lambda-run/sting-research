@@ -1,0 +1,2 @@
+Commands: /quit, /model NAME, /export FILE, /history, /branch N FILE, /skills, /skill:NAME, /template NAME. End a line with \ for multiline input.
+agent-go> agent-go> 

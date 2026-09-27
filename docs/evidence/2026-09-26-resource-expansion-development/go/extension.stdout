@@ -1,0 +1,52 @@
+{"type":"turn_start","seq":1,"request_id":"cli","text":"","output":""}
+{"type":"tool_start","seq":2,"request_id":"cli","text":"","tool_call_id":"call_4Hfs6ujHdwHQbPiZ4MsMX3Bn","name":"fixture_echo","arguments":"{\"value\":\"EXT_VALUE_4cd7147c295a\"}","output":""}
+{"type":"tool_end","seq":3,"request_id":"cli","text":"","tool_call_id":"call_4Hfs6ujHdwHQbPiZ4MsMX3Bn","name":"fixture_echo","output":"EXT_TOOL_OK {\"value\":\"EXT_VALUE_4cd7147c295a\"}\n"}
+{"type":"text_delta","seq":4,"request_id":"cli","text":"The","output":""}
+{"type":"text_delta","seq":5,"request_id":"cli","text":" fixture","output":""}
+{"type":"text_delta","seq":6,"request_id":"cli","text":"_echo","output":""}
+{"type":"text_delta","seq":7,"request_id":"cli","text":" was","output":""}
+{"type":"text_delta","seq":8,"request_id":"cli","text":" called","output":""}
+{"type":"text_delta","seq":9,"request_id":"cli","text":" with","output":""}
+{"type":"text_delta","seq":10,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":11,"request_id":"cli","text":" value","output":""}
+{"type":"text_delta","seq":12,"request_id":"cli","text":" \"","output":""}
+{"type":"text_delta","seq":13,"request_id":"cli","text":"EXT","output":""}
+{"type":"text_delta","seq":14,"request_id":"cli","text":"_VALUE","output":""}
+{"type":"text_delta","seq":15,"request_id":"cli","text":"_","output":""}
+{"type":"text_delta","seq":16,"request_id":"cli","text":"4","output":""}
+{"type":"text_delta","seq":17,"request_id":"cli","text":"cd","output":""}
+{"type":"text_delta","seq":18,"request_id":"cli","text":"714","output":""}
+{"type":"text_delta","seq":19,"request_id":"cli","text":"7","output":""}
+{"type":"text_delta","seq":20,"request_id":"cli","text":"c","output":""}
+{"type":"text_delta","seq":21,"request_id":"cli","text":"295","output":""}
+{"type":"text_delta","seq":22,"request_id":"cli","text":"a","output":""}
+{"type":"text_delta","seq":23,"request_id":"cli","text":"\"","output":""}
+{"type":"text_delta","seq":24,"request_id":"cli","text":" and","output":""}
+{"type":"text_delta","seq":25,"request_id":"cli","text":" it","output":""}
+{"type":"text_delta","seq":26,"request_id":"cli","text":" returned","output":""}
+{"type":"text_delta","seq":27,"request_id":"cli","text":" the","output":""}
+{"type":"text_delta","seq":28,"request_id":"cli","text":" expected","output":""}
+{"type":"text_delta","seq":29,"request_id":"cli","text":" result","output":""}
+{"type":"text_delta","seq":30,"request_id":"cli","text":" \"","output":""}
+{"type":"text_delta","seq":31,"request_id":"cli","text":"EXT","output":""}
+{"type":"text_delta","seq":32,"request_id":"cli","text":"_VALUE","output":""}
+{"type":"text_delta","seq":33,"request_id":"cli","text":"_","output":""}
+{"type":"text_delta","seq":34,"request_id":"cli","text":"4","output":""}
+{"type":"text_delta","seq":35,"request_id":"cli","text":"cd","output":""}
+{"type":"text_delta","seq":36,"request_id":"cli","text":"714","output":""}
+{"type":"text_delta","seq":37,"request_id":"cli","text":"7","output":""}
+{"type":"text_delta","seq":38,"request_id":"cli","text":"c","output":""}
+{"type":"text_delta","seq":39,"request_id":"cli","text":"295","output":""}
+{"type":"text_delta","seq":40,"request_id":"cli","text":"a","output":""}
+{"type":"text_delta","seq":41,"request_id":"cli","text":"\".","output":""}
+{"type":"text_delta","seq":42,"request_id":"cli","text":" EXT","output":""}
+{"type":"text_delta","seq":43,"request_id":"cli","text":"_DONE","output":""}
+{"type":"text_delta","seq":44,"request_id":"cli","text":"_","output":""}
+{"type":"text_delta","seq":45,"request_id":"cli","text":"4","output":""}
+{"type":"text_delta","seq":46,"request_id":"cli","text":"cd","output":""}
+{"type":"text_delta","seq":47,"request_id":"cli","text":"714","output":""}
+{"type":"text_delta","seq":48,"request_id":"cli","text":"7","output":""}
+{"type":"text_delta","seq":49,"request_id":"cli","text":"c","output":""}
+{"type":"text_delta","seq":50,"request_id":"cli","text":"295","output":""}
+{"type":"text_delta","seq":51,"request_id":"cli","text":"a","output":""}
+{"type":"turn_end","seq":52,"request_id":"cli","text":"The fixture_echo was called with the value \"EXT_VALUE_4cd7147c295a\" and it returned the expected result \"EXT_VALUE_4cd7147c295a\". EXT_DONE_4cd7147c295a","output":"","status":"completed"}

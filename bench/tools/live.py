@@ -10,6 +10,7 @@ import threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from footprint import AGENTS, descendants
+from pi_baseline import PiBaseline
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = 'stealth/space-bunny-alpha'
@@ -21,11 +22,15 @@ for k in ('BAI_API_KEY', 'BAI_URL', 'OPENAI_API_KEY', 'OPENAI_URL', 'HTTP_TRACE'
 ENV.update(MODEL=MODEL, ZEN_HTTP2='0', ZIG_HTTP2='0', REASONING_EFFORT='')
 
 class Relay:
-    def __init__(self, output):
+    def __init__(self, output, observe_request=None, allowed_models=None, observe_response=None, abort_on_disconnect=False):
         self.output = output
         self.rows = []
         self.lock = threading.Lock()
         self.active = 0
+        self.abort_on_disconnect = abort_on_disconnect
+        self.observe_response = observe_response
+        self.observe_request = observe_request
+        self.allowed_models = set(allowed_models) if allowed_models is not None else {MODEL}
         self.idle = threading.Event(); self.idle.set()
         owner = self
         class Handler(BaseHTTPRequestHandler):
@@ -42,8 +47,11 @@ class Relay:
                        'tool_results': sum(m.get('role') == 'tool' for m in req.get('messages', []))}
                 conn = http.client.HTTPSConnection('openrouter.ai', timeout=120)
                 try:
-                    if req.get('model') != MODEL:
+                    if req.get('model') not in owner.allowed_models:
                         raise ValueError('Unexpected model: ' + str(req.get('model')))
+                    if owner.observe_request:
+                        row['started_monotonic'] = start
+                        row['observation'] = owner.observe_request(req)
                     conn.request('POST', '/api/v1/chat/completions', body,
                                  {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + os.environ['OPENROUTER_API_KEY']})
                     response = conn.getresponse()
@@ -65,7 +73,9 @@ class Relay:
                         if not disconnected:
                             try:
                                 self.wfile.write(('%x\r\n' % len(chunk)).encode()+chunk+b'\r\n'); self.wfile.flush()
-                            except (BrokenPipeError, ConnectionResetError): disconnected = True
+                            except (BrokenPipeError, ConnectionResetError):
+                                disconnected = True
+                                if owner.abort_on_disconnect: break
                         while b'\n' in buffer:
                             line, buffer = buffer.split(b'\n', 1)
                             if not line.startswith(b'data: '): continue
@@ -80,6 +90,7 @@ class Relay:
                                     row.setdefault('first_delta_seconds', now)
                                 if c.get('finish_reason'): row['finish_reason'] = c['finish_reason']
                     raw = b''.join(chunks)
+                    if owner.observe_response: owner.observe_response(req, raw, row)
                     if not req.get('stream') or response.status != 200:
                         try:
                             event = json.loads(raw)
@@ -96,6 +107,7 @@ class Relay:
                 finally:
                     conn.close(); self.close_connection = True
                     row['wall_seconds'] = time.monotonic()-start
+                    if owner.observe_request: row['completed_monotonic'] = time.monotonic()
                     with owner.lock:
                         owner.rows.append(row)
                         with owner.output.open('a') as f: f.write(json.dumps(row)+'\n')
@@ -127,6 +139,9 @@ def memory(pid):
     return rss, pss, agent_pss, tool_pss
 
 def command(a, work, n):
+    if a.name == 'pi':
+        if n != 1: raise ValueError('Upstream Pi baseline supports solo runs only')
+        return a.command(MODEL, PROMPT)
     cmd = [str(a.artifact)]
     if a.name not in ('elixir', 'zen'):
         cmd += ['--model' if a.name == 'zig' else '-m', MODEL]
@@ -134,6 +149,15 @@ def command(a, work, n):
     if n == 1: cmd += ['-C', str(work), PROMPT]
     else: cmd += ['--fleet', str(n), str(work), PROMPT]
     return cmd
+
+def cpu_usage(path):
+    """GNU time may leave an empty file when its process group is killed."""
+    try:
+        user, system, maxrss=path.read_text().splitlines()[-1].split()
+        return dict(cpu_user_seconds=float(user),cpu_system_seconds=float(system),
+                    max_process_rss_kib=int(maxrss))
+    except (ValueError, OSError, IndexError):
+        return {}
 
 def run(a, n, mode, label, output):
     d = output / label; d.mkdir(parents=True, exist_ok=False)
@@ -143,10 +167,11 @@ def run(a, n, mode, label, output):
     relay = Relay(d/'requests.jsonl') if mode == 'relay' else None
     env = dict(ENV, OPENROUTER_URL=relay.url if relay else 'https://openrouter.ai/api/v1/chat/completions')
     if relay: env['OPENROUTER_API_KEY'] = 'local-benchmark-relay'
+    if a.name == 'pi': a.prepare(d, env, MODEL)
     cmd = command(a, work, n)
     peak_rss = peak_pss = peak_agent_pss = peak_tool_pss = samples = 0; started = time.monotonic(); timed_out = False
     with (d/'out.txt').open('w') as log:
-        p = subprocess.Popen(['/usr/bin/time', '-f', '%U %S %M', '-o', str(d/'time.txt'), *cmd], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        p = subprocess.Popen(['/usr/bin/time', '-f', '%U %S %M', '-o', str(d/'time.txt'), *cmd], cwd=work if a.name == 'pi' else None, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         while p.poll() is None:
             if time.monotonic()-started > 240:
                 timed_out = True; os.killpg(p.pid, signal.SIGKILL); p.wait(); break
@@ -179,10 +204,8 @@ def run(a, n, mode, label, output):
          'peak_agent_pss_kib':peak_agent_pss,'peak_tool_pss_kib':peak_tool_pss,
          'verified':sum(v['pass'] for v in verifies),'verification':verifies,'artifact_bytes':a.artifact.stat().st_size,
          'artifact_sha256':hashlib.sha256(a.artifact.read_bytes()).hexdigest()}
-    try:
-        user, system, maxrss=(d/'time.txt').read_text().splitlines()[-1].split()
-        row.update(cpu_user_seconds=float(user),cpu_system_seconds=float(system),max_process_rss_kib=int(maxrss))
-    except (ValueError, OSError): pass
+    if a.name == 'pi': row['baseline'] = a.provenance()
+    row.update(cpu_usage(d/'time.txt'))
     if relay:
         rs=relay.rows
         row.update(requests=len(rs),http_429=sum(r.get('status')==429 for r in rs),
@@ -216,13 +239,20 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--stage',choices=['direct','solo','fleet'],required=True)
-    parser.add_argument('--agents',nargs='+',default=[a.name for a in AGENTS])
+    parser.add_argument('--agents',nargs='+',help='Default: all eleven for solo/direct; native agents for fleets')
     parser.add_argument('--repeats',type=int,default=3)
     args=parser.parse_args(); out=args.output.resolve(); out.mkdir(parents=True,exist_ok=True)
-    unknown=set(args.agents)-{a.name for a in AGENTS}
+    available = [*AGENTS, PiBaseline()]
+    if args.agents is None:
+        args.agents = [a.name for a in (AGENTS if args.stage == 'fleet' else available)]
+    unknown=set(args.agents)-{a.name for a in available}
     if unknown: parser.error('Unknown agents: '+', '.join(sorted(unknown)))
     if args.repeats < 1: parser.error('--repeats must be positive')
-    agents=[a for a in AGENTS if a.name in args.agents]
+    agents=[a for a in available if a.name in args.agents]
+    if args.stage == 'fleet' and 'pi' in args.agents:
+        parser.error('Pi is a solo baseline; it has no equivalent native fleet mode')
+    for a in agents:
+        if not a.artifact.exists(): parser.error(f'Missing {a.name} artifact: {a.artifact}')
     if not os.environ.get('OPENROUTER_API_KEY'): parser.error('OPENROUTER_API_KEY is required')
     jobs=[]
     if args.stage=='direct': jobs=[(a,1,'direct',f'direct-{a.name}') for a in agents]

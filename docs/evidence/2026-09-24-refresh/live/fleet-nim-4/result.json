@@ -1,0 +1,90 @@
+{
+  "agent": "nim",
+  "n": 4,
+  "mode": "relay",
+  "label": "fleet-nim-4",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-nim/minagent-nim",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "--fleet",
+    "4",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/fleet-nim-4/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 9.81209407201095,
+  "peak_tree_rss_kib": 112832,
+  "peak_tree_pss_kib": 106113,
+  "memory_samples": 193,
+  "verified": 4,
+  "verification": [
+    {
+      "slot": "a1",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a2",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a3",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a4",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 170272,
+  "artifact_sha256": "26dd94c414b4f4f1b44d12242adde5b6a2d3a585286269923c2c5dd92eefcdba",
+  "cpu_user_seconds": 1.21,
+  "cpu_system_seconds": 0.8,
+  "max_process_rss_kib": 87168,
+  "requests": 23,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 23,
+  "prompt_tokens": 26333,
+  "completion_tokens": 2369,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.9581170449964702,
+    0.9560540999955265,
+    0.8632920570089482,
+    1.3242916089948267,
+    0.60215974599123,
+    0.8123963030084269,
+    0.8770936170039931,
+    0.6549661879980704,
+    0.8755285689985612,
+    0.6879573080077535,
+    0.8327324179990683,
+    1.0184302709967596,
+    0.8422247889975552,
+    0.8692901839967817,
+    0.8398615850019269,
+    0.9060232699994231,
+    0.849190629000077,
+    0.8200701180030592,
+    1.3528115630033426,
+    1.7112743530014995,
+    0.9971021640085382,
+    1.2783143889973871,
+    1.0584532320062863
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "agent": "rust",
+  "n": 4,
+  "mode": "relay",
+  "label": "fleet-rust-4",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "--fleet",
+    "4",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/fleet-rust-4/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 11.683131197001785,
+  "peak_tree_rss_kib": 220696,
+  "peak_tree_pss_kib": 155738,
+  "memory_samples": 230,
+  "verified": 4,
+  "verification": [
+    {
+      "slot": "a1",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a2",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a3",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    },
+    {
+      "slot": "a4",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 1802432,
+  "artifact_sha256": "683131b3529a67f3949afc3f922da9299b99e346855b3ee6883d2ca3fb19bbfb",
+  "cpu_user_seconds": 0.94,
+  "cpu_system_seconds": 0.71,
+  "max_process_rss_kib": 87680,
+  "requests": 25,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 25,
+  "prompt_tokens": 28468,
+  "completion_tokens": 2663,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.9245245960046304,
+    0.8921910290082451,
+    0.9526001229969552,
+    0.6746977529983269,
+    1.6377069619920803,
+    0.9739451799978269,
+    0.7983104640006786,
+    1.1081413540086942,
+    0.8860652230068808,
+    0.8923359460022766,
+    0.6239792190026492,
+    1.3597265429998515,
+    0.9857559950032737,
+    0.6561060969979735,
+    1.0033819870004663,
+    0.8074165080033708,
+    0.70636733599531,
+    0.8675446859997464,
+    0.9095427829888649,
+    0.7145491960109212,
+    0.7573511990049155,
+    0.7360700920107774,
+    1.033382932000677,
+    0.9442879739945056,
+    2.737515316999634
+  ]
+}

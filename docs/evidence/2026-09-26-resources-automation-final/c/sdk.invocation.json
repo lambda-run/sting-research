@@ -1,0 +1,11 @@
+{
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-c/build/sdk_host",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-automation-final/c/work",
+    "Use the write tool to create sdk-result.txt containing exactly SDK_OK_b97a51132400. Then reply exactly SDK_OK_b97a51132400. Do not use bash."
+  ],
+  "exit": 0,
+  "failure": null,
+  "parse_errors": [],
+  "stdin_open_at_exit": false
+}

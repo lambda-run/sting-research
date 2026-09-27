@@ -1,0 +1,36 @@
+{
+  "agent": "erlang",
+  "n": 1,
+  "mode": "direct",
+  "label": "direct-erlang",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-erl/minagent-erl",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/direct-erlang/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 11.485027054994134,
+  "peak_tree_rss_kib": 162556,
+  "peak_tree_pss_kib": 139421,
+  "memory_samples": 220,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 48204,
+  "artifact_sha256": "4bb98529896308414f5158b1710f467c4deb50314d74a4664e5e57f8b296ab5c",
+  "cpu_user_seconds": 0.67,
+  "cpu_system_seconds": 0.2,
+  "max_process_rss_kib": 64388
+}

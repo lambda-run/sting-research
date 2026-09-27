@@ -1,0 +1,27 @@
+{
+  "agent": "go",
+  "checks": {
+    "exit": false,
+    "steering_effect": true,
+    "followup_waits": true,
+    "shell_cancel_prompt": false,
+    "shell_cancel_no_delayed_effect": false,
+    "after_shell_cancel_usable": false,
+    "http_cancel_prompt": false,
+    "http_request_disconnected": false,
+    "after_http_cancel_usable": false,
+    "session_groups_valid": true,
+    "artifact_unchanged": true,
+    "real_provider": true
+  },
+  "events": {
+    "steer_sent": 305898.101334479,
+    "followup_seen": 305903.908193744
+  },
+  "failure": "TimeoutError: interactive acceptance deadline",
+  "exit": -9,
+  "artifact_sha256": "bf243397984f8b654231524af5105b17002c093ba2dc3fe634842cd3ff303402",
+  "harness_sha256": "d35b62c68948b9348b4bc0edc00ee9b65dd96710b59468bec4a7790653924701",
+  "requests": 5,
+  "model": "stealth/space-bunny-alpha"
+}

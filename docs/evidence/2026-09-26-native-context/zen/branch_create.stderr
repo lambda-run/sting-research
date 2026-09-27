@@ -1,0 +1,26 @@
+[transport] http/1.1
+
+0 system
+1 user
+2 assistant
+3 tool
+4 assistant
+5 tool
+6 assistant
+7 tool
+8 assistant
+9 tool
+10 assistant
+11 user
+12 assistant
+13 user
+14 assistant
+15 user
+16 assistant
+17 user
+18 assistant
+19 user
+20 assistant
+21 user
+22 assistant
+[branch] /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-context/zen/branch.json through message 10

@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "cwd": "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-interaction-final/rust/work",
+  "model": "openai/gpt-4.1-mini",
+  "messages": [
+    {
+      "content": "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call.",
+      "role": "system"
+    },
+    {
+      "content": "Use bash exactly once to run: printf 'ACTIVE_STEER\\n'; sleep 2; printf 'FIRST_DONE\\n'. Then do not call tools again and reply INITIAL_DONE.",
+      "role": "user"
+    },
+    {
+      "content": "",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"cmd\":\"printf 'ACTIVE_STEER\\\\n'; sleep 2; printf 'FIRST_DONE\\\\n'\"}",
+            "name": "bash"
+          },
+          "id": "call_S7CKqXHhkxAerZuxSl02HqRw",
+          "type": "function"
+        }
+      ]
+    },
+    {
+      "content": "ACTIVE_STEER\nFIRST_DONE\n",
+      "role": "tool",
+      "tool_call_id": "call_S7CKqXHhkxAerZuxSl02HqRw"
+    },
+    {
+      "content": "Do not call more tools. Reply exactly STEERED_3d5ca10f7414.",
+      "role": "user"
+    },
+    {
+      "content": "STEERED_3d5ca10f7414",
+      "role": "assistant"
+    },
+    {
+      "content": "Do not call tools. Reply exactly FOLLOWUP_3d5ca10f7414.",
+      "role": "user"
+    },
+    {
+      "content": "FOLLOWUP_3d5ca10f7414",
+      "role": "assistant"
+    },
+    {
+      "content": "Use bash to run exactly: echo $$ > shell.pid; printf 'CANCEL_READY\\n'; sleep 15; printf BAD > must-not-exist.txt. Then reply LATE_DONE.",
+      "role": "user"
+    },
+    {
+      "content": "",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "function": {
+            "arguments": "{\"cmd\":\"echo $$ > shell.pid; printf 'CANCEL_READY\\\\n'; sleep 15; printf BAD > must-not-exist.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_w4eGG1NDO1DlXTBS3SwOtjkw",
+          "type": "function"
+        }
+      ]
+    },
+    {
+      "content": "cancelled by user; command process group terminated\nCANCEL_READY\n",
+      "role": "tool",
+      "tool_call_id": "call_w4eGG1NDO1DlXTBS3SwOtjkw"
+    },
+    {
+      "content": "Do not use tools. Reply exactly RECOVERED_3d5ca10f7414.",
+      "role": "user"
+    },
+    {
+      "content": "RECOVERED_3d5ca10f7414",
+      "role": "assistant"
+    },
+    {
+      "content": "Do not use tools. Write 500 numbered short sentences about a garden. Start immediately with 1. MODEL_STREAM_START_3d5ca10f7414. Then continue to 500 without stopping.",
+      "role": "user"
+    },
+    {
+      "content": "Do not use tools. Reply exactly HTTP_RECOVERED_3d5ca10f7414.",
+      "role": "user"
+    },
+    {
+      "content": "HTTP_RECOVERED_3d5ca10f7414",
+      "role": "assistant"
+    }
+  ]
+}

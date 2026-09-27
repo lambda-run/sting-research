@@ -1,0 +1,45 @@
+{
+  "agent": "go",
+  "checks": {
+    "exit": true,
+    "quit_without_stdin_eof": true,
+    "steering_effect": true,
+    "followup_waits": true,
+    "shell_cancel_prompt": true,
+    "shell_cancel_no_delayed_effect": true,
+    "after_shell_cancel_usable": true,
+    "http_cancel_prompt": true,
+    "http_request_disconnected": true,
+    "after_http_cancel_usable": true,
+    "session_groups_valid": true,
+    "artifact_unchanged": true,
+    "real_provider": true
+  },
+  "events": {
+    "steer_sent": 307176.645110429,
+    "followup_seen": 307179.914606134,
+    "shell_cancel_sent": 307180.886205655,
+    "shell_recovered": 307181.528444307,
+    "http_cancel_sent": 307182.215082365,
+    "http_recovered": 307183.10914274
+  },
+  "failure": null,
+  "exit": 0,
+  "artifact_sha256": "4b98a57d2c6fc87da2cccd9a660d244e339cf27b04e4a67985ab40ba0d0c4bcb",
+  "harness_sha256": "e7a106e33dfc6f72dbc661cc1394d87262801767c8dd2b1b99364be2be383ab6",
+  "source_sha256": {
+    "bench/agent-go/resources.go": "9ae7a52afc637e6324d1cbf4cf1f13444728277bc593dcb5a894b15e3d41affa",
+    "bench/agent-go/interactive.go": "b30c583cb4ee1d5c24c0d5f1354417a84a9c588a96538eab99fdbbc07bff6177",
+    "bench/agent-go/go.mod": "8aa139b775cafd754c91ebb3a58bb6d9493dc79e6e1c55b1f1666bf4bfd20288",
+    "bench/agent-go/summary.go": "dc47edd6f505101f7c5d4b49686c2c00e8bef30231b8e2861f0d4df673d77c72",
+    "bench/agent-go/sdk.go": "e7b4fe46219af2b48ab66cca443db26e74f9e8f569ce7fbc87ef598d78f6dde0",
+    "bench/agent-go/main.go": "f13e01e716deb67c9aa9b2bea168ba7255a2dd69d252d263795ddd6368f5bc6c",
+    "bench/agent-go/rpc.go": "91ccd225c3a65a2b5f92106fd30d42aa32731c66867150b076c6bea72dc3a0e5",
+    "bench/agent-go/main_test.go": "f4ef50090b37b9160f5705e32eb09e11356bb06b381b4130e7567b7560efe8bc",
+    "bench/agent-go/session.go": "762be523ae594c87fcb81a36b6e864e26deea6982bb31d3bf709962a323ee008",
+    "bench/agent-go/cmd/minagent-go/main.go": "49451e495b98c9424df662c5aa660307e0e6936c6011dd2494851e1b2cbc1887",
+    "bench/agent-go/examples/sdk_host/main.go": "59bf6f8f2875b157badb86cbae838ab190da173e717049db1e0bcc59e5bf537b"
+  },
+  "requests": 7,
+  "model": "openai/gpt-4.1-mini"
+}

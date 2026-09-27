@@ -1,0 +1,417 @@
+{
+  "agent": "rust",
+  "model": "openai/gpt-4.1-mini",
+  "checks": {
+    "wrong_hash_rejected": true,
+    "path_traversal_rejected": true,
+    "absolute_path_rejected": true,
+    "malformed_theme_rejected": true,
+    "duplicate_path_rejected": true,
+    "package_install": true,
+    "package_list_pin": true,
+    "package_no_install_code": true,
+    "existing_install_rejected": true,
+    "installed_template": true,
+    "installed_skill_catalog": true,
+    "extensions_disabled_by_default": true,
+    "installed_skill": true,
+    "extension_live": true,
+    "extension_tool_arguments": true,
+    "extension_clean_json": true,
+    "extension_lifecycle_order": true,
+    "extension_hook_payloads": true,
+    "extension_cleanup": true,
+    "sdk_extension_tool": true,
+    "sdk_extension_cleanup": true,
+    "extension_tool_failure_reported": true,
+    "extension_cancelled": true,
+    "extension_cancel_recovery": true,
+    "extension_cancel_cleanup": true,
+    "extension_cancel_no_delayed_effect": true,
+    "local_precedence": true,
+    "theme_real_pty": true,
+    "theme_initial_palette": true,
+    "theme_switch_palette": true,
+    "theme_invalid_preserves": true,
+    "theme_off": true,
+    "theme_live_requests": true,
+    "extension_init_failure": true,
+    "extension_collision_rejected": true,
+    "modified_uninstall_rejected": true,
+    "package_remove": true,
+    "removed_from_list": true,
+    "removed_template_unavailable": true,
+    "removed_skill_catalog": true,
+    "package_actions_no_network": true,
+    "real_provider": true,
+    "artifact_unchanged": true,
+    "sdk_artifact_unchanged": true,
+    "sources_unchanged": true,
+    "no_timeouts": true
+  },
+  "passed": 46,
+  "total": 46,
+  "artifact_sha256": "108ff6c94a8fd677cdd8a13a20cbd40a98f1f3a4e0e3cf6fb07aaf31b319b08a",
+  "sdk_artifact_sha256": "8065702ee7a2b109bdfc2cc47f206a9cbc8417e0af34468a2f96746e81be9408",
+  "source_sha256": {
+    "bench/agent-rs/Cargo.lock": "a0b6212d6fff4a2bc2c2e9554a7de95ab49c022b3446596528658d278dc0d42d",
+    "bench/agent-rs/Cargo.toml": "0b048f04d6cfd35d72f3e77df1fa816f23ace9389de448367a696c19508a37b6",
+    "bench/agent-rs/examples/sdk_host.rs": "551658e4d998713dfaccaae036fe9e94b309e794840a3fa43e5908afbc39a959",
+    "bench/agent-rs/src/async_http.rs": "827ff42b41e5ba3d379bcf88291e03be6ccb3333812d14c58d6ce834c868a4ea",
+    "bench/agent-rs/src/automation.rs": "9857f59c084aa1ab6571bb3f334a86394d0022e3ce73917850bcc7b16dfef770",
+    "bench/agent-rs/src/control.rs": "f554c79b77758144f53031f5cb3eabfc62e1e4c8573d28bee7415105b068d4ed",
+    "bench/agent-rs/src/extensions.rs": "0f4d60b9cb436c151d5d25eda435836936e4c1eab80df3ae20a39165d22eb382",
+    "bench/agent-rs/src/lib.rs": "ef2641dbcc483b08c78158563deba62c0a672b8a979db3c532935580cbf46701",
+    "bench/agent-rs/src/main.rs": "1be164411103d0a7bad8c8e7a15b48cf9c201b168af7b7fb92c9c113350d094a",
+    "bench/agent-rs/src/packages.rs": "19832889feddfb02dafb472fe5274d1e13df9d1b3afd372ebbe5357bc4b8147c",
+    "bench/agent-rs/src/resources.rs": "7dd4c323e3be26a9969b06ce14e56cbfad9b5e51915827e3d8fd7bd710fc20d5",
+    "bench/agent-rs/src/session.rs": "fc584eb2eae12a994c88d03072124153a4b7307bcc87055637de9164e7a8820c",
+    "bench/agent-rs/src/themes.rs": "105c0edb10a4587a1b90776e52ce700e956d6277644c1dee299723bd1dfd0773"
+  },
+  "harness_sha256": "bd237898a17767194414b40c238cf1a5ed4db84fa886489f3b8063a3d54fc104",
+  "requests": 16,
+  "failures": [],
+  "invocations": [
+    {
+      "stage": "wrong_hash",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/bundle.json",
+        "--sha256",
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.001549098000396043,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "path_traversal",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/path_traversal.json",
+        "--sha256",
+        "61962fe2166c55744ef69e1c673e4905150cca0b59a5c51ff5c4541a5c27b379"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0012709510046988726,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "absolute_path",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/absolute_path.json",
+        "--sha256",
+        "fe0bac31b346313c8cc292887ad89214fae75c14677f6678ceec0282629d28a3"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0011516010272316635,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "malformed_theme",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/malformed_theme.json",
+        "--sha256",
+        "0c39a87fa48440d4658aa730f82f0a358b25dd4512aae8815e605a585fedc6f7"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.003953840991016477,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "duplicate_path",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/duplicate_path.json",
+        "--sha256",
+        "430b9f9b3a8ccca13491ff99dce7f3181c0794e9a63327ebcf12ce97bf8ccc58"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0017961759585887194,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "install",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/bundle.json",
+        "--sha256",
+        "2663f7e05d62d44b77bdfca83e17941f138a0b3671f78619e6d04eebde03c068"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.0072576249949634075,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "list",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-list"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.001798016019165516,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "existing",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-install",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/bundle.json",
+        "--sha256",
+        "2663f7e05d62d44b77bdfca83e17941f138a0b3671f78619e6d04eebde03c068"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0012521609896793962,
+      "requests_before": 0,
+      "requests_after": 0
+    },
+    {
+      "stage": "template",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "/template package-hello argument"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.8397546269698068,
+      "requests_before": 0,
+      "requests_after": 1
+    },
+    {
+      "stage": "skill",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "/skill:package-skill"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.7651184000424109,
+      "requests_before": 1,
+      "requests_after": 2
+    },
+    {
+      "stage": "extension",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--extensions",
+        "--json",
+        "Use only fixture_echo exactly once with value \"EXT_VALUE_769cff7aa8f1\". Then report its result and reply EXT_DONE_769cff7aa8f1."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 1.6784141340176575,
+      "requests_before": 2,
+      "requests_after": 4
+    },
+    {
+      "stage": "sdk_extension",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/examples/sdk_host",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "openai/gpt-4.1-mini",
+        "Use fixture_echo exactly once with value \"SDK_VALUE_769cff7aa8f1\". Then reply SDK_EXTENSION_DONE."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 1.692157281038817,
+      "requests_before": 4,
+      "requests_after": 6
+    },
+    {
+      "stage": "tool_failure",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--extensions",
+        "--json",
+        "Call fixture_echo exactly once with value \"FAIL_VALUE_769cff7aa8f1\". Do not retry. Explain any tool error."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 2.0333914440125227,
+      "requests_before": 6,
+      "requests_after": 8
+    },
+    {
+      "stage": "local_override",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "/template package-hello"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.7013471159734763,
+      "requests_before": 10,
+      "requests_after": 11
+    },
+    {
+      "stage": "init_failure",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.012890673999208957,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "collision",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--extensions",
+        "Reply SHOULD_NOT_RUN"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0025941309868358076,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "modified_remove",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-remove",
+        "fixture-pack"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.0015302979736588895,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "remove",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-remove",
+        "fixture-pack"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.002897608035709709,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "removed_list",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "--package-list"
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.0012328200391493738,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "removed_template",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "/template package-hello"
+      ],
+      "exit": 1,
+      "timeout": false,
+      "seconds": 0.001459269959013909,
+      "requests_before": 15,
+      "requests_after": 15
+    },
+    {
+      "stage": "removed_catalog",
+      "command": [
+        "/home/ubuntu/agentfleet/bench/agent-rs/target/release/minagent-rs",
+        "-m",
+        "openai/gpt-4.1-mini",
+        "-C",
+        "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-expansion/rust/work",
+        "Do not use tools. Reply exactly REMOVED_OK."
+      ],
+      "exit": 0,
+      "timeout": false,
+      "seconds": 0.6638116480316967,
+      "requests_before": 15,
+      "requests_after": 16
+    }
+  ]
+}

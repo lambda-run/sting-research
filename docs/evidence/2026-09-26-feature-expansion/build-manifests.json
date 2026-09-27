@@ -1,0 +1,15 @@
+{
+  "go": {
+    "bench/agent-go/go.mod": "8aa139b775cafd754c91ebb3a58bb6d9493dc79e6e1c55b1f1666bf4bfd20288"
+  },
+  "rust": {
+    "bench/agent-rs/Cargo.toml": "79f733c5ab4a5a6f7cc25f090156bad6ef563748183a940b99f965a3bcff8eff",
+    "bench/agent-rs/Cargo.lock": "9ebf4dd69f6d91b2c2b94042d10bc5a8b3732725064485e189ad4755fa3b2e45"
+  },
+  "c": {
+    "bench/agent-c/Makefile": "f640816dbd1dd826258057082afcc664466b384dab5292df3f942ffd4f8427db"
+  },
+  "zen": {
+    "bench/agent-zen/build.zen": "9c556d36766a7392479b80aa9fc11f6918a616c40db7385cb536dfd0b5ea1c17"
+  }
+}

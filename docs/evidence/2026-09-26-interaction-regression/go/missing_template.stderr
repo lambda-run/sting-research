@@ -1,0 +1,1 @@
+resource: template does-not-exist: openat .pi/prompts/does-not-exist.md: no such file or directory

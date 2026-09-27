@@ -1,0 +1,12 @@
+{
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen-sdk-host",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resource-automation/zen/work",
+    "Use the write tool to create sdk-result.txt containing exactly SDK_OK_7958ab6931c6. Then reply exactly SDK_OK_7958ab6931c6. Do not use bash."
+  ],
+  "exit": 0,
+  "failure": null,
+  "parse_errors": [],
+  "stdin_open_at_exit": false
+}

@@ -1,0 +1,2 @@
+model: openai/gpt-4.1-mini
+exported session: /home/ubuntu/agentfleet/docs/evidence/2026-09-26-native-resources/rust/export.json

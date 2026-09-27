@@ -1,0 +1,8 @@
+extension fixture tool failed (leader exited with live descendants, status 9)
+
+extension fixture event failed (canceled, status 9)
+
+extension fixture event failed (canceled, status 9)
+
+· fixture_echo({"value":"SLOW_VALUE_744003539e0a"}) -> 118 bytes
+turn canceled; conversation retained

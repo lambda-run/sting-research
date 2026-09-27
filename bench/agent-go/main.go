@@ -3,11 +3,12 @@
 // chat-completions protocol with only the standard library, exposes four
 // tools (bash, read, write, edit), and loops until the model answers without
 // a tool call or the turn limit is hit.
-package main
+package agent
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -346,7 +347,7 @@ func compact(ms []Message) []Message {
 		i++
 	}
 	dropped := false
-	for totalSize(out) > budget && i < len(out)-keepTail && out[i].Role == "assistant" {
+	for totalSize(out) > budget && i < len(out)-keepTail {
 		j := groupEnd(out, i)
 		if j > len(out)-keepTail { // group reaches into the protected tail
 			break
@@ -365,14 +366,25 @@ func compact(ms []Message) []Message {
 // config is everything shared by all agents in the process: endpoint,
 // credentials, model, the pooled HTTP client, and the loop limits.
 type config struct {
-	client   *http.Client
-	endpoint string
-	key      string
-	model    string
-	stream   bool
-	maxTurns int
-	retries  int
-	sseIdle  time.Duration // R7.5 stall bound for streaming replies
+	enableExtensions  bool
+	themeName         string
+	theme             *terminalTheme
+	events            *eventEmitter
+	requestID         string
+	jsonMode, rpcMode bool
+	client            *http.Client
+	endpoint          string
+	key               string
+	model             string
+	stream            bool
+	maxTurns          int
+	retries           int
+	sseIdle           time.Duration // R7.5 stall bound for streaming replies
+	liveText          io.Writer
+	ctx               context.Context
+	steering          <-chan string
+	finishSteering    func(*Session) bool
+	closeSteering     func()
 }
 
 // call POSTs body to the endpoint, retrying with jittered exponential backoff
@@ -383,6 +395,9 @@ type config struct {
 func (cfg config) call(body []byte) (Response, error) {
 	for attempt := 0; ; attempt++ {
 		r, err := cfg.attempt(body)
+		if cfg.ctx != nil && cfg.ctx.Err() != nil {
+			return Response{}, cfg.ctx.Err()
+		}
 		var perm *permanentError
 		switch {
 		case err == nil:
@@ -392,7 +407,18 @@ func (cfg config) call(body []byte) (Response, error) {
 		case attempt >= cfg.retries:
 			return Response{}, err
 		}
-		time.Sleep(backoff(attempt))
+		if cfg.liveText != nil {
+			fmt.Fprintln(os.Stderr, "\n[retrying model response; any prior partial text is incomplete]")
+		}
+		if cfg.ctx == nil {
+			time.Sleep(backoff(attempt))
+		} else {
+			select {
+			case <-time.After(backoff(attempt)):
+			case <-cfg.ctx.Done():
+				return Response{}, cfg.ctx.Err()
+			}
+		}
 	}
 }
 
@@ -409,7 +435,11 @@ func (e *permanentError) Error() string { return e.err.Error() }
 // absent from the incoming JSON untouched, so reusing one value across
 // attempts once kept a stale Error alive forever (validator scenario V5).
 func (cfg config) attempt(body []byte) (Response, error) {
-	req, err := http.NewRequest(http.MethodPost, cfg.endpoint, bytes.NewReader(body))
+	ctx := cfg.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return Response{}, &permanentError{fmt.Errorf("build request: %w", err)}
 	}
@@ -427,7 +457,7 @@ func (cfg config) attempt(body []byte) (Response, error) {
 	var r Response
 	if cfg.stream {
 		// truncated/stalled streams are decode-class failures: retryable
-		if r, err = assembleSSE(newIdleReader(resp.Body, cfg.sseIdle)); err != nil {
+		if r, err = assembleSSETo(newIdleReader(resp.Body, cfg.sseIdle), cfg.liveText); err != nil {
 			return Response{}, err
 		}
 	} else {
@@ -442,6 +472,9 @@ func (cfg config) attempt(body []byte) (Response, error) {
 			return Response{}, err
 		}
 		return Response{}, &permanentError{err}
+	}
+	if len(r.Choices) == 0 || strings.TrimSpace(r.Choices[0].Message.Content) == "" && len(r.Choices[0].Message.ToolCalls) == 0 {
+		return Response{}, fmt.Errorf("decode: empty assistant response without tool calls")
 	}
 	return r, nil
 }
@@ -519,6 +552,10 @@ type sseChunk struct {
 // bare [DONE] — is a decode-class error, which the caller retries with the
 // same backoff.
 func assembleSSE(stream io.Reader) (Response, error) {
+	return assembleSSETo(stream, nil)
+}
+
+func assembleSSETo(stream io.Reader, liveText io.Writer) (Response, error) {
 	var (
 		content string
 		calls   = map[int]*ToolCall{}
@@ -551,6 +588,11 @@ func assembleSSE(stream io.Reader) (Response, error) {
 			finish = c.FinishReason
 		}
 		content += c.Delta.Content
+		if liveText != nil && c.Delta.Content != "" {
+			if _, err := io.WriteString(liveText, c.Delta.Content); err != nil {
+				return Response{}, err
+			}
+		}
 		for _, d := range c.Delta.ToolCalls {
 			tc := calls[d.Index]
 			if tc == nil {
@@ -620,39 +662,12 @@ func tuneRuntime(fleetN int) {
 // diagnostics (tool trace and errors) to log. Returns the exit code:
 // 0 done, 1 for API failure or the turn limit.
 func runAgent(cfg config, cwd, prompt string, out, log io.Writer) int {
-	msgs := []Message{
-		{Role: "system", Content: systemPrompt},
-		{Role: "user", Content: prompt},
+	s, err := newSession(cwd, cfg.model, false)
+	if err != nil {
+		fmt.Fprintln(log, err)
+		return 1
 	}
-	for turn := 0; turn < cfg.maxTurns; turn++ {
-		msgs = compact(msgs)
-		body, _ := json.Marshal(Request{Model: cfg.model, Messages: msgs, Stream: cfg.stream, Tools: tools})
-		r, err := cfg.call(body)
-		if err != nil {
-			fmt.Fprintln(log, "failed:", err)
-			return 1
-		}
-		if len(r.Choices) == 0 {
-			fmt.Fprintln(log, "no choices")
-			return 1
-		}
-		m := r.Choices[0].Message
-		m.Role = "assistant" // some providers omit it; the echo back must not
-		msgs = append(msgs, m)
-
-		if len(m.ToolCalls) == 0 { // no tool call means the model is done
-			fmt.Fprintln(out, m.Content)
-			return 0
-		}
-		for _, tc := range m.ToolCalls {
-			o := dispatch(cwd, tc.Function.Name, tc.Function.Args)
-			fmt.Fprintf(log, "· %s(%s) -> %d bytes\n",
-				tc.Function.Name, truncate(tc.Function.Args, logArgLimit), len(o))
-			msgs = append(msgs, Message{Role: "tool", ToolCallID: tc.ID, Content: truncate(o, toolOutputLimit)})
-		}
-	}
-	fmt.Fprintln(log, "turn limit")
-	return 1
+	return runConversation(cfg, s, prompt, out, log)
 }
 
 // runFleet (R9.FLEET) runs n agents concurrently in ONE process, one
@@ -702,14 +717,84 @@ func fleetAgent(cfg config, wd, prompt string) (code int) {
 	return runAgent(cfg, wd, prompt, f, f)
 }
 
-func main() {
+func Main() {
 	cwd := flag.String("C", ".", "working directory")
 	model := flag.String("m", "stealth/ox-alpha", "model")
 	maxTurns := flag.Int("turns", 20, "max turns")
 	retries := flag.Int("retries", 8, "retries on 429/5xx")
 	stream := flag.Bool("stream", false, "request SSE streaming responses")
 	fleet := flag.Int("fleet", 0, "run N agents concurrently in one process: --fleet N <fleetdir> <prompt>")
+	sessionPath := flag.String("session", "", "create a persistent session")
+	resumePath := flag.String("resume", "", "resume a saved session")
+	noContext := flag.Bool("no-context-files", false, "disable AGENTS.md discovery")
+	jsonMode := flag.Bool("json", false, "emit JSON lifecycle events")
+	rpcMode := flag.Bool("rpc", false, "serve native JSONL RPC v1")
+	extensions := flag.Bool("extensions", false, "enable trusted project executable extensions")
+	theme := flag.String("theme", "", "human terminal theme")
+	packageInstall := flag.String("package-install", "", "install pinned native resource bundle")
+	packageRemove := flag.String("package-remove", "", "remove unmodified native resource package")
+	packageList := flag.Bool("package-list", false, "list installed native resource packages")
+	packageSHA := flag.String("sha256", "", "exact package bundle SHA-256")
 	flag.Parse()
+	packageModes := 0
+	if *packageInstall != "" {
+		packageModes++
+	}
+	if *packageRemove != "" {
+		packageModes++
+	}
+	if *packageList {
+		packageModes++
+	}
+	if packageModes > 0 {
+		if packageModes != 1 || flag.NArg() != 0 || *sessionPath != "" || *resumePath != "" || *jsonMode || *rpcMode || *fleet > 0 || *extensions || *theme != "" || (*packageInstall == "" && *packageSHA != "") {
+			fmt.Fprintln(os.Stderr, "invalid package mode combination")
+			os.Exit(2)
+		}
+		var err error
+		if *packageInstall != "" {
+			err = installPackage(*cwd, *packageInstall, *packageSHA)
+		} else if *packageRemove != "" {
+			err = removePackage(*cwd, *packageRemove)
+		} else {
+			var roots []string
+			roots, err = packageRoots(*cwd)
+			if err == nil {
+				for _, root := range roots {
+					pkg, sha, e := installedPackage(root)
+					if e != nil {
+						err = e
+						break
+					}
+					fmt.Printf("%s %s %s\n", pkg.Name, pkg.Version, sha)
+				}
+			}
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "package:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *packageSHA != "" || (*theme != "" && (*jsonMode || *rpcMode || *fleet > 0)) || (*extensions && *fleet > 0) {
+		fmt.Fprintln(os.Stderr, "invalid resource mode combination")
+		os.Exit(2)
+	}
+	if (*jsonMode && *rpcMode) || ((*jsonMode || *rpcMode) && *fleet > 0) || (*rpcMode && flag.NArg() > 0) || (*jsonMode && flag.NArg() == 0) {
+		fmt.Fprintln(os.Stderr, "invalid automation mode or prompt")
+		os.Exit(2)
+	}
+	if *sessionPath != "" && *resumePath != "" {
+		fmt.Fprintln(os.Stderr, "choose --session or --resume")
+		os.Exit(2)
+	}
+	modelSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "m" {
+			modelSet = true
+		}
+	})
+
 	tuneRuntime(*fleet)
 
 	key := os.Getenv("OPENROUTER_API_KEY")
@@ -731,6 +816,8 @@ func main() {
 	}
 	cfg := config{
 		client:   &http.Client{Timeout: 180 * time.Second, Transport: transport},
+		jsonMode: *jsonMode, rpcMode: *rpcMode,
+		enableExtensions: *extensions, themeName: *theme,
 		endpoint: endpoint,
 		key:      key,
 		model:    *model,
@@ -742,11 +829,19 @@ func main() {
 
 	args := flag.Args()
 	if *fleet > 0 {
+		if *sessionPath != "" || *resumePath != "" || *noContext {
+			fmt.Fprintln(os.Stderr, "session options are solo-only")
+			os.Exit(2)
+		}
 		if len(args) < 2 {
 			fmt.Fprintln(os.Stderr, "--fleet needs <fleetdir> <prompt>")
 			os.Exit(1)
 		}
 		os.Exit(runFleet(cfg, *fleet, args[0], strings.Join(args[1:], " ")))
 	}
-	os.Exit(runAgent(cfg, *cwd, strings.Join(args, " "), os.Stdout, os.Stderr))
+	path := *sessionPath
+	if *resumePath != "" {
+		path = *resumePath
+	}
+	os.Exit(sessionCLI(cfg, *cwd, strings.Join(args, " "), path, *resumePath != "", *noContext, modelSet))
 }

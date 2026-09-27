@@ -1,0 +1,6 @@
+[extension fixture] intentional hook failure
+
+[extension fixture turn_start] failed exit 29 (timeout=124, output limit=125, cancellation=130)
+[extension fixture] turn_start hook failed
+resource: extension lifecycle or tool failed
+resource: extension lifecycle or tool failed

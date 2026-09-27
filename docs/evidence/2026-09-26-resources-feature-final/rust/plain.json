@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "cwd": "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-resources-feature-final/rust/project/work",
+  "model": "openai/gpt-4.1-mini",
+  "messages": [
+    {
+      "content": "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call.\n\nAvailable project skills (.pi/skills; metadata only):\n- echo-skill: SKILL_DESCRIPTION_28652593c1064ab8\n",
+      "role": "system"
+    },
+    {
+      "content": "Reply only HELLO. Do not use tools.",
+      "role": "user"
+    },
+    {
+      "content": "HELLO",
+      "role": "assistant"
+    }
+  ]
+}

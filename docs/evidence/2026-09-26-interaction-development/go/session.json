@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "cwd": "/home/ubuntu/agentfleet/docs/evidence/2026-09-26-interaction-development/go/work",
+  "model": "stealth/space-bunny-alpha",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding agent. Use the tools to inspect and edit files in the working directory. When the task is done, reply with a short summary and no tool call."
+    },
+    {
+      "role": "user",
+      "content": "Use bash exactly once to run: printf 'ACTIVE_STEER\\n'; sleep 2; printf 'FIRST_DONE\\n'. Then do not call tools again and reply INITIAL_DONE."
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "0beb8353-9acd-467c-8593-8cde8a574383",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\": \"printf 'ACTIVE_STEER\\\\n'; sleep 2; printf 'FIRST_DONE\\\\n'\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "ACTIVE_STEER\nFIRST_DONE\n",
+      "tool_call_id": "0beb8353-9acd-467c-8593-8cde8a574383"
+    },
+    {
+      "role": "user",
+      "content": "Steering: Do not call more tools. Reply exactly STEERED_d5cd7ff8c283."
+    },
+    {
+      "role": "assistant",
+      "content": "STEERED_d5cd7ff8c283"
+    },
+    {
+      "role": "user",
+      "content": "Do not call tools. Reply exactly FOLLOWUP_d5cd7ff8c283."
+    },
+    {
+      "role": "assistant",
+      "content": "FOLLOWUP_d5cd7ff8c283"
+    },
+    {
+      "role": "user",
+      "content": "Use bash to run exactly: echo $$ \u003e shell.pid; printf 'CANCEL_READY\\n'; sleep 15; printf BAD \u003e must-not-exist.txt. Then reply LATE_DONE."
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "a8f54698-e668-4c4a-a038-9dc2eba0b838",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"cmd\": \"echo $$ \u003e shell.pid; printf 'CANCEL_READY\\\\n'; sleep 15; printf BAD \u003e must-not-exist.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "CANCEL_READY\n",
+      "tool_call_id": "a8f54698-e668-4c4a-a038-9dc2eba0b838"
+    },
+    {
+      "role": "assistant",
+      "content": "LATE_DONE"
+    }
+  ]
+}

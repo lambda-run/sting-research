@@ -1,0 +1,49 @@
+{
+  "agent": "zen",
+  "n": 1,
+  "mode": "relay",
+  "label": "solo-zen-3",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-zen/build/agent-zen",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/solo-zen-3/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 7.989756850001868,
+  "peak_tree_rss_kib": 91300,
+  "peak_tree_pss_kib": 85420,
+  "memory_samples": 158,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": "0",
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 137208,
+  "artifact_sha256": "418def84a3e7c90f22004a29ff3f86b088ad41ce6b8e5fc866a06ad4ff745dcd",
+  "cpu_user_seconds": 0.23,
+  "cpu_system_seconds": 0.19,
+  "max_process_rss_kib": 86656,
+  "requests": 6,
+  "http_429": 0,
+  "http_errors": 0,
+  "usage_responses": 6,
+  "prompt_tokens": 7241,
+  "completion_tokens": 559,
+  "cost": 0,
+  "first_delta_seconds": [
+    0.7396665499982191,
+    0.8226161119964672,
+    0.8796906510106055,
+    0.7480927199940197,
+    0.881278740009293,
+    0.7504003929934697
+  ]
+}

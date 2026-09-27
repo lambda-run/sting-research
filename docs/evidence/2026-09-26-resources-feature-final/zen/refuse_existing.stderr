@@ -1,0 +1,2 @@
+usage: agent-zen [--stream] [--json | --rpc] [--turns N] [--fleet N] [--session FILE | --resume FILE] [--no-context-files] [-C] <workdir> [prompt]
+invalid argument: session already exists; use --resume

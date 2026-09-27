@@ -1,0 +1,434 @@
+[
+  {
+    "type": "response",
+    "id": null,
+    "ok": false,
+    "error": "request needs nonempty string id and method"
+  },
+  {
+    "type": "response",
+    "id": "state0",
+    "ok": true,
+    "state": {
+      "busy": false,
+      "queued": 0,
+      "model": "openai/gpt-4.1-mini"
+    }
+  },
+  {
+    "type": "response",
+    "id": "p1",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 1,
+    "request_id": "p1"
+  },
+  {
+    "tool_call_id": "call_U1BO0ppAq5LkCUJ7KgJpNQtu",
+    "name": "bash",
+    "arguments": "{\"cmd\":\"printf 'ACTIVE' > rpc-active.txt; sleep 2; printf 'DONE' > rpc-first.txt\"}",
+    "type": "tool_start",
+    "seq": 2,
+    "request_id": "p1"
+  },
+  {
+    "type": "response",
+    "id": "q1",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "s1",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "busy",
+    "ok": true,
+    "state": {
+      "busy": true,
+      "queued": 1,
+      "model": "openai/gpt-4.1-mini"
+    }
+  },
+  {
+    "tool_call_id": "call_U1BO0ppAq5LkCUJ7KgJpNQtu",
+    "name": "bash",
+    "output": "",
+    "type": "tool_end",
+    "seq": 3,
+    "request_id": "p1"
+  },
+  {
+    "text": "STE",
+    "type": "text_delta",
+    "seq": 4,
+    "request_id": "p1"
+  },
+  {
+    "text": "ER",
+    "type": "text_delta",
+    "seq": 5,
+    "request_id": "p1"
+  },
+  {
+    "text": "ED",
+    "type": "text_delta",
+    "seq": 6,
+    "request_id": "p1"
+  },
+  {
+    "text": "_",
+    "type": "text_delta",
+    "seq": 7,
+    "request_id": "p1"
+  },
+  {
+    "text": "296",
+    "type": "text_delta",
+    "seq": 8,
+    "request_id": "p1"
+  },
+  {
+    "text": "d",
+    "type": "text_delta",
+    "seq": 9,
+    "request_id": "p1"
+  },
+  {
+    "text": "276",
+    "type": "text_delta",
+    "seq": 10,
+    "request_id": "p1"
+  },
+  {
+    "text": "3",
+    "type": "text_delta",
+    "seq": 11,
+    "request_id": "p1"
+  },
+  {
+    "text": "f",
+    "type": "text_delta",
+    "seq": 12,
+    "request_id": "p1"
+  },
+  {
+    "text": "068",
+    "type": "text_delta",
+    "seq": 13,
+    "request_id": "p1"
+  },
+  {
+    "status": "completed",
+    "text": "STEERED_296d2763f068",
+    "type": "turn_end",
+    "seq": 14,
+    "request_id": "p1"
+  },
+  {
+    "type": "turn_start",
+    "seq": 15,
+    "request_id": "q1"
+  },
+  {
+    "text": "FOLLOW",
+    "type": "text_delta",
+    "seq": 16,
+    "request_id": "q1"
+  },
+  {
+    "text": "UP",
+    "type": "text_delta",
+    "seq": 17,
+    "request_id": "q1"
+  },
+  {
+    "text": "_",
+    "type": "text_delta",
+    "seq": 18,
+    "request_id": "q1"
+  },
+  {
+    "text": "296",
+    "type": "text_delta",
+    "seq": 19,
+    "request_id": "q1"
+  },
+  {
+    "text": "d",
+    "type": "text_delta",
+    "seq": 20,
+    "request_id": "q1"
+  },
+  {
+    "text": "276",
+    "type": "text_delta",
+    "seq": 21,
+    "request_id": "q1"
+  },
+  {
+    "text": "3",
+    "type": "text_delta",
+    "seq": 22,
+    "request_id": "q1"
+  },
+  {
+    "text": "f",
+    "type": "text_delta",
+    "seq": 23,
+    "request_id": "q1"
+  },
+  {
+    "text": "068",
+    "type": "text_delta",
+    "seq": 24,
+    "request_id": "q1"
+  },
+  {
+    "status": "completed",
+    "text": "FOLLOWUP_296d2763f068",
+    "type": "turn_end",
+    "seq": 25,
+    "request_id": "q1"
+  },
+  {
+    "type": "response",
+    "id": "p2",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 26,
+    "request_id": "p2"
+  },
+  {
+    "tool_call_id": "call_lSKpVU27HRj5FWRhNEfkYb3I",
+    "name": "bash",
+    "arguments": "{\"cmd\":\"printf 'READY' > rpc-cancel-ready.txt; sleep 15; printf 'BAD' > rpc-delayed-bad.txt\"}",
+    "type": "tool_start",
+    "seq": 27,
+    "request_id": "p2"
+  },
+  {
+    "type": "response",
+    "id": "c2",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "r2",
+    "ok": true
+  },
+  {
+    "tool_call_id": "call_lSKpVU27HRj5FWRhNEfkYb3I",
+    "name": "bash",
+    "output": "Canceled by user during tool execution.\nexit error: signal 9\n",
+    "type": "tool_end",
+    "seq": 28,
+    "request_id": "p2"
+  },
+  {
+    "status": "cancelled",
+    "text": "",
+    "type": "turn_end",
+    "seq": 29,
+    "request_id": "p2"
+  },
+  {
+    "type": "turn_start",
+    "seq": 30,
+    "request_id": "r2"
+  },
+  {
+    "text": "REC",
+    "type": "text_delta",
+    "seq": 31,
+    "request_id": "r2"
+  },
+  {
+    "text": "OVER",
+    "type": "text_delta",
+    "seq": 32,
+    "request_id": "r2"
+  },
+  {
+    "text": "ED",
+    "type": "text_delta",
+    "seq": 33,
+    "request_id": "r2"
+  },
+  {
+    "text": "_",
+    "type": "text_delta",
+    "seq": 34,
+    "request_id": "r2"
+  },
+  {
+    "text": "296",
+    "type": "text_delta",
+    "seq": 35,
+    "request_id": "r2"
+  },
+  {
+    "text": "d",
+    "type": "text_delta",
+    "seq": 36,
+    "request_id": "r2"
+  },
+  {
+    "text": "276",
+    "type": "text_delta",
+    "seq": 37,
+    "request_id": "r2"
+  },
+  {
+    "text": "3",
+    "type": "text_delta",
+    "seq": 38,
+    "request_id": "r2"
+  },
+  {
+    "text": "f",
+    "type": "text_delta",
+    "seq": 39,
+    "request_id": "r2"
+  },
+  {
+    "text": "068",
+    "type": "text_delta",
+    "seq": 40,
+    "request_id": "r2"
+  },
+  {
+    "status": "completed",
+    "text": "RECOVERED_296d2763f068",
+    "type": "turn_end",
+    "seq": 41,
+    "request_id": "r2"
+  },
+  {
+    "type": "response",
+    "id": "p3",
+    "ok": true
+  },
+  {
+    "type": "turn_start",
+    "seq": 42,
+    "request_id": "p3"
+  },
+  {
+    "text": "MODEL",
+    "type": "text_delta",
+    "seq": 43,
+    "request_id": "p3"
+  },
+  {
+    "text": "_STREAM",
+    "type": "text_delta",
+    "seq": 44,
+    "request_id": "p3"
+  },
+  {
+    "type": "response",
+    "id": "c3",
+    "ok": true
+  },
+  {
+    "type": "response",
+    "id": "r3",
+    "ok": true
+  },
+  {
+    "status": "cancelled",
+    "text": "",
+    "type": "turn_end",
+    "seq": 45,
+    "request_id": "p3"
+  },
+  {
+    "type": "turn_start",
+    "seq": 46,
+    "request_id": "r3"
+  },
+  {
+    "text": "HTTP",
+    "type": "text_delta",
+    "seq": 47,
+    "request_id": "r3"
+  },
+  {
+    "text": "_REC",
+    "type": "text_delta",
+    "seq": 48,
+    "request_id": "r3"
+  },
+  {
+    "text": "OVER",
+    "type": "text_delta",
+    "seq": 49,
+    "request_id": "r3"
+  },
+  {
+    "text": "ED",
+    "type": "text_delta",
+    "seq": 50,
+    "request_id": "r3"
+  },
+  {
+    "text": "_",
+    "type": "text_delta",
+    "seq": 51,
+    "request_id": "r3"
+  },
+  {
+    "text": "296",
+    "type": "text_delta",
+    "seq": 52,
+    "request_id": "r3"
+  },
+  {
+    "text": "d",
+    "type": "text_delta",
+    "seq": 53,
+    "request_id": "r3"
+  },
+  {
+    "text": "276",
+    "type": "text_delta",
+    "seq": 54,
+    "request_id": "r3"
+  },
+  {
+    "text": "3",
+    "type": "text_delta",
+    "seq": 55,
+    "request_id": "r3"
+  },
+  {
+    "text": "f",
+    "type": "text_delta",
+    "seq": 56,
+    "request_id": "r3"
+  },
+  {
+    "text": "068",
+    "type": "text_delta",
+    "seq": 57,
+    "request_id": "r3"
+  },
+  {
+    "status": "completed",
+    "text": "HTTP_RECOVERED_296d2763f068",
+    "type": "turn_end",
+    "seq": 58,
+    "request_id": "r3"
+  },
+  {
+    "type": "response",
+    "id": "quit",
+    "ok": true
+  }
+]

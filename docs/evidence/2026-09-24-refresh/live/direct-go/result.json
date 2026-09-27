@@ -1,0 +1,36 @@
+{
+  "agent": "go",
+  "n": 1,
+  "mode": "direct",
+  "label": "direct-go",
+  "command": [
+    "/home/ubuntu/agentfleet/bench/agent-go/minagent2",
+    "-m",
+    "stealth/space-bunny-alpha",
+    "--stream",
+    "-C",
+    "/home/ubuntu/agentfleet/docs/evidence/2026-09-24-refresh/live/direct-go/work",
+    "Implement the Median function in stats.go so that `go test ./...` passes. Read the test file first. Do not modify the tests. Run go test yourself to verify before you finish."
+  ],
+  "exit": 0,
+  "timeout": false,
+  "wall_seconds": 7.075891924992902,
+  "peak_tree_rss_kib": 111928,
+  "peak_tree_pss_kib": 109019,
+  "memory_samples": 139,
+  "verified": 1,
+  "verification": [
+    {
+      "slot": "work",
+      "test_exit": 0,
+      "tests_unchanged": true,
+      "agent_exit": null,
+      "pass": true
+    }
+  ],
+  "artifact_bytes": 6889735,
+  "artifact_sha256": "003072e1a75aea134e16b638b97993a8bfdb3470dca6b830c0525e9a1b921cb3",
+  "cpu_user_seconds": 0.33,
+  "cpu_system_seconds": 0.17,
+  "max_process_rss_kib": 86656
+}
